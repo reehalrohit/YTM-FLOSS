@@ -10,9 +10,9 @@ import java.util.concurrent.TimeUnit
 
 class OkHttpDownloader private constructor() : Downloader() {
 
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .readTimeout(30, TimeUnit.SECONDS)
-        .connectTimeout(30, TimeUnit.SECONDS)
+    val sharedClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
         .build()
 
     override fun execute(request: Request): Response {
@@ -38,7 +38,7 @@ class OkHttpDownloader private constructor() : Downloader() {
             values.forEach { value -> requestBuilder.addHeader(key, value) }
         }
 
-        client.newCall(requestBuilder.build()).execute().use { response ->
+        sharedClient.newCall(requestBuilder.build()).execute().use { response ->
             if (response.code == 429) {
                 throw ReCaptchaException("reCaptcha Challenge requested", url)
             }
@@ -57,7 +57,7 @@ class OkHttpDownloader private constructor() : Downloader() {
     }
 
     companion object {
-        private const val USER_AGENT =
+        const val USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
 
         @Volatile

@@ -1,15 +1,51 @@
 package com.musicplayer.app.player
 
+import android.app.PendingIntent
 import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import com.musicplayer.app.MainActivity
+import com.musicplayer.app.data.OkHttpDownloader
+import com.musicplayer.app.data.TrackItem
+import com.musicplayer.app.data.YtMusicRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
+@OptIn(UnstableApi::class)
 class MusicPlaybackService : MediaSessionService() {
 
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val repository by lazy { YtMusicRepository() }
+
     private var mediaSession: MediaSession? = null
+    private var exoPlayer: ExoPlayer? = null
+    private var resolveJob: Job? = null
+    private var sleepTimerJob: Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -18,12 +54,274 @@ class MusicPlaybackService : MediaSessionService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
+        val httpDataSourceFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent(OkHttpDownloader.USER_AGENT)
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(20_000)
+
         val player = ExoPlayer.Builder(this)
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(httpDataSourceFactory))
             .build()
 
-        mediaSession = MediaSession.Builder(this, player).build()
+        player.addListener(playerListener)
+        exoPlayer = player
+
+        val forwardingPlayer = object : ForwardingPlayer(player) {
+            override fun getAvailableCommands(): Player.Commands {
+                return super.getAvailableCommands().buildUpon()
+                    .addAll(
+                        Player.COMMAND_SEEK_TO_NEXT,
+                        Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                        Player.COMMAND_SEEK_TO_PREVIOUS,
+                        Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM
+                    )
+                    .build()
+            }
+
+            override fun isCommandAvailable(command: Int): Boolean = when (command) {
+                Player.COMMAND_SEEK_TO_NEXT,
+                Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> PlaybackStore.hasNext()
+                Player.COMMAND_SEEK_TO_PREVIOUS,
+                Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> PlaybackStore.hasPrevious()
+                else -> super.isCommandAvailable(command)
+            }
+
+            override fun hasNextMediaItem(): Boolean = PlaybackStore.hasNext()
+
+            override fun hasPreviousMediaItem(): Boolean = PlaybackStore.hasPrevious()
+
+            override fun seekToNext() = playNext(autoAdvance = false)
+
+            override fun seekToNextMediaItem() = playNext(autoAdvance = false)
+
+            override fun seekToPrevious() = playPrevious()
+
+            override fun seekToPreviousMediaItem() = playPrevious()
+        }
+
+        val sessionActivityIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        mediaSession = MediaSession.Builder(this, forwardingPlayer)
+            .setSessionActivity(sessionActivityIntent)
+            .setCallback(sessionCallback)
+            .build()
+    }
+
+    private val playerListener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            PlaybackStore.update { it.copy(isPlaying = isPlaying) }
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            when (playbackState) {
+                Player.STATE_BUFFERING -> PlaybackStore.update { it.copy(isBuffering = true) }
+                Player.STATE_READY -> {
+                    val p = exoPlayer
+                    val dur = p?.duration ?: 0L
+                    if (p != null) {
+                        val fallback = (PlaybackStore.state.value.currentTrack?.durationSeconds ?: 0L) * 1000L
+                        PlaybackStore.updatePosition(
+                            p.currentPosition,
+                            if (dur > 0L) dur else fallback
+                        )
+                    }
+                    PlaybackStore.update { it.copy(isBuffering = false) }
+                }
+                Player.STATE_IDLE -> PlaybackStore.update { it.copy(isBuffering = false) }
+                Player.STATE_ENDED -> playNext(autoAdvance = true)
+            }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            val friendly = when (error.errorCode) {
+                PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ->
+                    "Stream expired or blocked by server. Tap next or retry."
+                PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+                PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ->
+                    "Network error during playback. Check your connection."
+                else -> error.localizedMessage ?: "Playback failed"
+            }
+            PlaybackStore.update {
+                it.copy(
+                    isBuffering = false,
+                    isPlaying = false,
+                    playerError = friendly
+                )
+            }
+        }
+    }
+
+    private val sessionCallback = object : MediaSession.Callback {
+        override fun onConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo
+        ): MediaSession.ConnectionResult {
+            val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                .add(SessionCommand(PlaybackStore.CMD_PLAY_CURRENT, Bundle.EMPTY))
+                .add(SessionCommand(PlaybackStore.CMD_PLAY_NEXT, Bundle.EMPTY))
+                .add(SessionCommand(PlaybackStore.CMD_PLAY_PREVIOUS, Bundle.EMPTY))
+                .add(SessionCommand(PlaybackStore.CMD_SET_SPEED, Bundle.EMPTY))
+                .add(SessionCommand(PlaybackStore.CMD_SET_SLEEP_TIMER, Bundle.EMPTY))
+                .build()
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(sessionCommands)
+                .build()
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle
+        ): ListenableFuture<SessionResult> {
+            when (customCommand.customAction) {
+                PlaybackStore.CMD_PLAY_CURRENT -> {
+                    PlaybackStore.state.value.currentTrack?.let(::resolveAndPlay)
+                }
+                PlaybackStore.CMD_PLAY_NEXT -> playNext(autoAdvance = false)
+                PlaybackStore.CMD_PLAY_PREVIOUS -> playPrevious()
+                PlaybackStore.CMD_SET_SPEED -> {
+                    val speed = args.getFloat(PlaybackStore.EXTRA_SPEED, 1.0f).coerceIn(0.5f, 2.0f)
+                    exoPlayer?.setPlaybackParameters(PlaybackParameters(speed))
+                    PlaybackStore.update { it.copy(playbackSpeed = speed) }
+                }
+                PlaybackStore.CMD_SET_SLEEP_TIMER -> {
+                    val minutes = args.getInt(PlaybackStore.EXTRA_MINUTES, 0)
+                    setSleepTimer(if (minutes > 0) minutes else null)
+                }
+            }
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        }
+    }
+
+    private fun resolveAndPlay(track: TrackItem) {
+        resolveJob?.cancel()
+        resolveJob = serviceScope.launch {
+            try {
+                val resolved = repository.resolvePlayback(track)
+                val updatedTrack = track.copy(
+                    title = resolved.details.title,
+                    artist = resolved.details.artist,
+                    thumbnailUrl = resolved.details.thumbnailUrl ?: track.thumbnailUrl,
+                    durationSeconds = resolved.details.durationSeconds
+                )
+
+                val metadata = MediaMetadata.Builder()
+                    .setTitle(updatedTrack.title)
+                    .setArtist(updatedTrack.artist)
+                    .setArtworkUri(updatedTrack.thumbnailUrl?.let(Uri::parse))
+                    .build()
+
+                val mediaItem = MediaItem.Builder()
+                    .setUri(resolved.streamUrl)
+                    .setMediaMetadata(metadata)
+                    .build()
+
+                PlaybackStore.update { state ->
+                    val enrichedQueue = when {
+                        state.queue.size <= 1 && resolved.relatedTracks.isNotEmpty() -> {
+                            (listOf(updatedTrack) + resolved.relatedTracks).distinctBy { it.url }
+                        }
+                        else -> state.queue.map { existing ->
+                            if (existing.url == updatedTrack.url) updatedTrack else existing
+                        }
+                    }
+                    val updatedIndex = enrichedQueue.indexOfFirst { it.url == updatedTrack.url }
+                        .coerceAtLeast(0)
+                    state.copy(
+                        currentTrack = updatedTrack,
+                        currentDetails = resolved.details,
+                        queue = enrichedQueue,
+                        currentIndex = updatedIndex,
+                        relatedTracks = resolved.relatedTracks,
+                        recommendations = if (resolved.relatedTracks.isNotEmpty()) {
+                            resolved.relatedTracks.take(15)
+                        } else state.recommendations,
+                        recommendationSeedTitle = if (resolved.relatedTracks.isNotEmpty()) {
+                            updatedTrack.title
+                        } else state.recommendationSeedTitle,
+                        isBuffering = false,
+                        playerError = null
+                    )
+                }
+
+                exoPlayer?.apply {
+                    setMediaItem(mediaItem)
+                    setPlaybackParameters(PlaybackParameters(PlaybackStore.state.value.playbackSpeed))
+                    prepare()
+                    play()
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Throwable) {
+                PlaybackStore.update {
+                    it.copy(
+                        isBuffering = false,
+                        isPlaying = false,
+                        playerError = err.message ?: "Stream extraction failed"
+                    )
+                }
+            }
+        }
+    }
+
+    private fun playNext(autoAdvance: Boolean) {
+        val state = PlaybackStore.state.value
+        if (autoAdvance && state.isRepeatOne && state.currentTrack != null) {
+            exoPlayer?.apply {
+                seekTo(0L)
+                play()
+            }
+            PlaybackStore.updatePosition(0L, PlaybackStore.position.value.durationMs)
+            return
+        }
+        val next = PlaybackStore.selectNextTrack() ?: return
+        resolveAndPlay(next)
+    }
+
+    private fun playPrevious() {
+        val pos = exoPlayer?.currentPosition ?: PlaybackStore.position.value.positionMs
+        if (pos > 3000L) {
+            exoPlayer?.seekTo(0L)
+            PlaybackStore.updatePosition(0L, PlaybackStore.position.value.durationMs)
+            return
+        }
+        val prev = PlaybackStore.selectPreviousTrack()
+        if (prev != null) {
+            resolveAndPlay(prev)
+        } else {
+            exoPlayer?.seekTo(0L)
+            PlaybackStore.updatePosition(0L, PlaybackStore.position.value.durationMs)
+        }
+    }
+
+    private fun setSleepTimer(minutes: Int?) {
+        sleepTimerJob?.cancel()
+        if (minutes == null || minutes <= 0) {
+            PlaybackStore.update { it.copy(sleepTimerRemainingSec = null) }
+            return
+        }
+        sleepTimerJob = serviceScope.launch {
+            var remaining = minutes * 60
+            while (remaining > 0) {
+                PlaybackStore.update { it.copy(sleepTimerRemainingSec = remaining) }
+                delay(1000L)
+                remaining--
+            }
+            exoPlayer?.pause()
+            PlaybackStore.update { it.copy(sleepTimerRemainingSec = null) }
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
@@ -31,18 +329,23 @@ class MusicPlaybackService : MediaSessionService() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        val player = mediaSession?.player
+        val player = exoPlayer
         if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
             stopSelf()
         }
     }
 
     override fun onDestroy() {
+        resolveJob?.cancel()
+        sleepTimerJob?.cancel()
+        serviceScope.cancel()
+        exoPlayer?.removeListener(playerListener)
         mediaSession?.run {
             player.release()
             release()
             mediaSession = null
         }
+        exoPlayer = null
         super.onDestroy()
     }
 }

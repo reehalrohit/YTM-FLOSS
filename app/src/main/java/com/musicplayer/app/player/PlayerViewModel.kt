@@ -2,15 +2,12 @@ package com.musicplayer.app.player
 
 import android.app.Application
 import android.content.ComponentName
-import android.net.Uri
+import android.os.Bundle
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
-import androidx.media3.common.PlaybackParameters
-import androidx.media3.common.Player
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.musicplayer.app.data.LibraryStore
@@ -19,14 +16,19 @@ import com.musicplayer.app.data.LyricsResult
 import com.musicplayer.app.data.TrackDetails
 import com.musicplayer.app.data.TrackItem
 import com.musicplayer.app.data.YtMusicRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlin.random.Random
+import kotlinx.coroutines.withContext
 
 data class MoodCategory(val label: String, val query: String)
 
@@ -48,6 +50,7 @@ data class PlayerUiState(
     val likedUrls: Set<String> = emptySet(),
 
     val query: String = "",
+    val hasSearched: Boolean = false,
     val searchResults: List<TrackItem> = emptyList(),
     val isSearching: Boolean = false,
     val searchError: String? = null,
@@ -63,8 +66,6 @@ data class PlayerUiState(
 
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
-    val currentPositionMs: Long = 0L,
-    val durationMs: Long = 0L,
     val isShuffleEnabled: Boolean = false,
     val isRepeatOne: Boolean = false,
     val playbackSpeed: Float = 1.0f,
@@ -92,25 +93,96 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val _uiState = MutableStateFlow(PlayerUiState())
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
 
+    val playbackPosition: StateFlow<PlaybackPosition> = PlaybackStore.position
+
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
-    private var resolveJob: Job? = null
+    private var pendingPlayCommand: Boolean = false
+    private var pendingSpeed: Float? = null
+    private var pendingSleepMinutes: Int? = null
+    private var lastLyricsTrackUrl: String? = null
+
+    private var homeJob: Job? = null
+    private var moodJob: Job? = null
+    private var searchJob: Job? = null
     private var lyricsJob: Job? = null
-    private var sleepTimerJob: Job? = null
 
     init {
-        val liked = libraryStore.getLikedTracks()
-        val recent = libraryStore.getRecentTracks()
-        _uiState.update {
-            it.copy(
-                likedTracks = liked,
-                likedUrls = liked.map { t -> t.url }.toSet(),
-                recentTracks = recent
-            )
-        }
+        loadLibraryFromDisk()
+        observePlaybackStore()
+        observeProgressWhilePlaying()
         connectMediaController(application)
         loadHome()
-        startProgressTicker()
+    }
+
+    private fun loadLibraryFromDisk() {
+        viewModelScope.launch {
+            val (liked, recent) = withContext(Dispatchers.IO) {
+                libraryStore.getLikedTracks() to libraryStore.getRecentTracks()
+            }
+            _uiState.update {
+                it.copy(
+                    likedTracks = liked,
+                    likedUrls = liked.map { t -> t.url }.toSet(),
+                    recentTracks = recent
+                )
+            }
+        }
+    }
+
+    private fun observePlaybackStore() {
+        viewModelScope.launch {
+            PlaybackStore.state.collect { playback ->
+                val trackChanged = playback.currentTrack?.url != lastLyricsTrackUrl
+                if (trackChanged && playback.currentTrack != null) {
+                    lastLyricsTrackUrl = playback.currentTrack.url
+                    loadLyrics(playback.currentTrack.title, playback.currentTrack.artist)
+                    recordRecentAsync(playback.currentTrack)
+                }
+
+                _uiState.update { state ->
+                    state.copy(
+                        currentTrack = playback.currentTrack,
+                        currentDetails = playback.currentDetails,
+                        queue = playback.queue,
+                        currentIndex = playback.currentIndex,
+                        relatedTracks = playback.relatedTracks,
+                        recommendations = playback.recommendations,
+                        recommendationSeedTitle = playback.recommendationSeedTitle,
+                        isPlaying = playback.isPlaying,
+                        isBuffering = playback.isBuffering,
+                        isShuffleEnabled = playback.isShuffleEnabled,
+                        isRepeatOne = playback.isRepeatOne,
+                        playbackSpeed = playback.playbackSpeed,
+                        sleepTimerRemainingSec = playback.sleepTimerRemainingSec,
+                        playerError = playback.playerError
+                    )
+                }
+            }
+        }
+    }
+
+    private fun observeProgressWhilePlaying() {
+        viewModelScope.launch {
+            PlaybackStore.state
+                .map { it.isPlaying }
+                .distinctUntilChanged()
+                .collectLatest { isPlaying ->
+                    if (!isPlaying) return@collectLatest
+                    while (true) {
+                        mediaController?.let { controller ->
+                            val fallbackDur =
+                                ((PlaybackStore.state.value.currentTrack?.durationSeconds ?: 0L) * 1000L)
+                            val dur = controller.duration
+                            PlaybackStore.updatePosition(
+                                positionMs = controller.currentPosition,
+                                durationMs = if (dur > 0L) dur else fallbackDur
+                            )
+                        }
+                        delay(500L)
+                    }
+                }
+        }
     }
 
     private fun connectMediaController(application: Application) {
@@ -118,48 +190,54 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             application,
             ComponentName(application, MusicPlaybackService::class.java)
         )
-        controllerFuture = MediaController.Builder(application, sessionToken).buildAsync()
-        controllerFuture?.addListener(
+        val future = MediaController.Builder(application, sessionToken).buildAsync()
+        controllerFuture = future
+        future.addListener(
             {
-                mediaController = controllerFuture?.get()?.apply {
-                    setPlaybackParameters(PlaybackParameters(_uiState.value.playbackSpeed))
-                    addListener(object : Player.Listener {
-                        override fun onIsPlayingChanged(isPlaying: Boolean) {
-                            _uiState.update { it.copy(isPlaying = isPlaying) }
+                runCatching { future.get() }
+                    .onSuccess { controller ->
+                        mediaController = controller
+                        val fallbackDur =
+                            ((PlaybackStore.state.value.currentTrack?.durationSeconds ?: 0L) * 1000L)
+                        val dur = controller.duration
+                        PlaybackStore.updatePosition(
+                            controller.currentPosition,
+                            if (dur > 0L) dur else fallbackDur
+                        )
+                        if (pendingPlayCommand) {
+                            pendingPlayCommand = false
+                            sendCustomCommand(PlaybackStore.CMD_PLAY_CURRENT)
                         }
-
-                        override fun onPlaybackStateChanged(playbackState: Int) {
-                            when (playbackState) {
-                                Player.STATE_BUFFERING -> _uiState.update { it.copy(isBuffering = true) }
-                                Player.STATE_READY -> _uiState.update { it.copy(isBuffering = false) }
-                                Player.STATE_ENDED -> playNext(autoAdvance = true)
-                            }
+                        pendingSpeed?.let { speed ->
+                            pendingSpeed = null
+                            sendCustomCommand(
+                                PlaybackStore.CMD_SET_SPEED,
+                                Bundle().apply { putFloat(PlaybackStore.EXTRA_SPEED, speed) }
+                            )
                         }
-                    })
-                }
+                        pendingSleepMinutes?.let { mins ->
+                            pendingSleepMinutes = null
+                            sendCustomCommand(
+                                PlaybackStore.CMD_SET_SLEEP_TIMER,
+                                Bundle().apply { putInt(PlaybackStore.EXTRA_MINUTES, mins) }
+                            )
+                        }
+                    }
+                    .onFailure { err ->
+                        PlaybackStore.update {
+                            it.copy(
+                                isBuffering = false,
+                                playerError = err.message ?: "Could not connect to playback service"
+                            )
+                        }
+                    }
             },
             ContextCompat.getMainExecutor(application)
         )
     }
 
-    private fun startProgressTicker() {
-        viewModelScope.launch {
-            while (true) {
-                mediaController?.let { controller ->
-                    val pos = controller.currentPosition.coerceAtLeast(0L)
-                    val dur = controller.duration
-                    _uiState.update { state ->
-                        val fallbackDur =
-                            ((state.currentTrack?.durationSeconds ?: 0L) * 1000L).coerceAtLeast(0L)
-                        state.copy(
-                            currentPositionMs = pos,
-                            durationMs = if (dur > 0L) dur else fallbackDur
-                        )
-                    }
-                }
-                delay(350L)
-            }
-        }
+    private fun sendCustomCommand(action: String, args: Bundle = Bundle.EMPTY) {
+        mediaController?.sendCustomCommand(SessionCommand(action, Bundle.EMPTY), args)
     }
 
     fun selectTab(index: Int) {
@@ -167,42 +245,46 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun loadHome() {
-        viewModelScope.launch {
+        homeJob?.cancel()
+        homeJob = viewModelScope.launch {
             _uiState.update { it.copy(isHomeLoading = true, homeError = null) }
-            runCatching { repository.loadHomeFeed() }
-                .onSuccess { feed ->
-                    _uiState.update {
-                        it.copy(
-                            isHomeLoading = false,
-                            indiaCharts = feed.indiaCharts,
-                            globalCharts = feed.globalCharts,
-                            quickPicks = feed.quickPicks
-                        )
-                    }
+            try {
+                val feed = repository.loadHomeFeed()
+                _uiState.update {
+                    it.copy(
+                        isHomeLoading = false,
+                        indiaCharts = feed.indiaCharts,
+                        globalCharts = feed.globalCharts,
+                        quickPicks = feed.quickPicks
+                    )
                 }
-                .onFailure { err ->
-                    _uiState.update {
-                        it.copy(isHomeLoading = false, homeError = err.message ?: "Failed to load charts")
-                    }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Throwable) {
+                _uiState.update {
+                    it.copy(isHomeLoading = false, homeError = err.message ?: "Failed to load charts")
                 }
+            }
         }
     }
 
     fun selectMood(mood: MoodCategory) {
-        _uiState.update { it.copy(selectedMood = mood.label) }
+        moodJob?.cancel()
+        _uiState.update { it.copy(selectedMood = mood.label, isMoodLoading = false, homeError = null) }
         if (mood.label == "All") return
 
-        viewModelScope.launch {
+        moodJob = viewModelScope.launch {
             _uiState.update { it.copy(isMoodLoading = true, homeError = null) }
-            runCatching { repository.searchSongs(mood.query) }
-                .onSuccess { tracks ->
-                    _uiState.update { it.copy(isMoodLoading = false, moodTracks = tracks) }
+            try {
+                val tracks = repository.searchSongs(mood.query)
+                _uiState.update { it.copy(isMoodLoading = false, moodTracks = tracks) }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Throwable) {
+                _uiState.update {
+                    it.copy(isMoodLoading = false, homeError = err.message ?: "Could not load ${mood.label}")
                 }
-                .onFailure { err ->
-                    _uiState.update {
-                        it.copy(isMoodLoading = false, homeError = err.message ?: "Could not load ${mood.label}")
-                    }
-                }
+            }
         }
     }
 
@@ -211,40 +293,68 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun clearQuery() {
-        _uiState.update { it.copy(query = "", searchResults = emptyList(), searchError = null) }
+        searchJob?.cancel()
+        _uiState.update {
+            it.copy(
+                query = "",
+                hasSearched = false,
+                searchResults = emptyList(),
+                isSearching = false,
+                searchError = null
+            )
+        }
     }
 
     fun search() {
         val q = _uiState.value.query.trim()
         if (q.isEmpty()) return
 
-        viewModelScope.launch {
-            _uiState.update { it.copy(isSearching = true, searchError = null) }
-            runCatching { repository.searchSongs(q) }
-                .onSuccess { tracks ->
-                    _uiState.update { it.copy(searchResults = tracks, isSearching = false) }
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            _uiState.update { it.copy(isSearching = true, hasSearched = true, searchError = null) }
+            try {
+                val tracks = repository.searchSongs(q)
+                _uiState.update { it.copy(searchResults = tracks, isSearching = false) }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Throwable) {
+                _uiState.update {
+                    it.copy(isSearching = false, searchError = err.message ?: "Search failed")
                 }
-                .onFailure { err ->
-                    _uiState.update {
-                        it.copy(isSearching = false, searchError = err.message ?: "Search failed")
-                    }
-                }
+            }
         }
     }
 
     fun toggleLike(track: TrackItem) {
-        val updated = libraryStore.toggleLike(track)
-        _uiState.update {
-            it.copy(
-                likedTracks = updated,
-                likedUrls = updated.map { t -> t.url }.toSet()
-            )
+        viewModelScope.launch {
+            val updated = withContext(Dispatchers.IO) {
+                libraryStore.toggleLike(track)
+            }
+            _uiState.update {
+                it.copy(
+                    likedTracks = updated,
+                    likedUrls = updated.map { t -> t.url }.toSet()
+                )
+            }
         }
     }
 
     fun clearHistory() {
-        libraryStore.clearRecent()
-        _uiState.update { it.copy(recentTracks = emptyList()) }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                libraryStore.clearRecent()
+            }
+            _uiState.update { it.copy(recentTracks = emptyList()) }
+        }
+    }
+
+    private fun recordRecentAsync(track: TrackItem) {
+        viewModelScope.launch {
+            val updated = withContext(Dispatchers.IO) {
+                libraryStore.recordRecent(track)
+            }
+            _uiState.update { it.copy(recentTracks = updated) }
+        }
     }
 
     fun playTrack(
@@ -252,90 +362,19 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         sourceList: List<TrackItem> = emptyList(),
         openPlayer: Boolean = true
     ) {
-        val currentState = _uiState.value
-        val newQueue = when {
-            sourceList.isNotEmpty() -> {
-                if (sourceList.any { it.url == track.url }) sourceList else listOf(track) + sourceList
-            }
-            currentState.queue.any { it.url == track.url } -> currentState.queue
-            else -> listOf(track)
-        }
-        val newIndex = newQueue.indexOfFirst { it.url == track.url }.coerceAtLeast(0)
-        val updatedRecent = libraryStore.recordRecent(track)
-
         _uiState.update {
             it.copy(
-                currentTrack = track,
-                currentDetails = null,
-                queue = newQueue,
-                currentIndex = newIndex,
-                recentTracks = updatedRecent,
                 lyrics = LyricsResult(),
-                isBuffering = true,
-                currentPositionMs = 0L,
-                durationMs = (track.durationSeconds * 1000L).coerceAtLeast(0L),
-                isPlayerExpanded = if (openPlayer) true else it.isPlayerExpanded,
-                playerError = null
+                isPlayerExpanded = if (openPlayer) true else it.isPlayerExpanded
             )
         }
+        PlaybackStore.prepareTrack(track, sourceList)
 
-        loadLyrics(track.title, track.artist)
-
-        resolveJob?.cancel()
-        resolveJob = viewModelScope.launch {
-            runCatching { repository.resolvePlayback(track) }
-                .onSuccess { resolved ->
-                    val updatedTrack = track.copy(
-                        title = resolved.details.title,
-                        artist = resolved.details.artist,
-                        thumbnailUrl = resolved.details.thumbnailUrl ?: track.thumbnailUrl,
-                        durationSeconds = resolved.details.durationSeconds
-                    )
-
-                    val metadata = MediaMetadata.Builder()
-                        .setTitle(updatedTrack.title)
-                        .setArtist(updatedTrack.artist)
-                        .setArtworkUri(updatedTrack.thumbnailUrl?.let(Uri::parse))
-                        .build()
-
-                    val mediaItem = MediaItem.Builder()
-                        .setUri(resolved.streamUrl)
-                        .setMediaMetadata(metadata)
-                        .build()
-
-                    mediaController?.apply {
-                        setMediaItem(mediaItem)
-                        setPlaybackParameters(PlaybackParameters(_uiState.value.playbackSpeed))
-                        prepare()
-                        play()
-                    }
-
-                    _uiState.update { state ->
-                        val enrichedQueue = if (state.queue.size <= 1 && resolved.relatedTracks.isNotEmpty()) {
-                            (listOf(updatedTrack) + resolved.relatedTracks).distinctBy { it.url }
-                        } else {
-                            state.queue
-                        }
-                        state.copy(
-                            currentTrack = updatedTrack,
-                            currentDetails = resolved.details,
-                            queue = enrichedQueue,
-                            relatedTracks = resolved.relatedTracks,
-                            recommendations = if (resolved.relatedTracks.isNotEmpty()) {
-                                resolved.relatedTracks.take(15)
-                            } else state.recommendations,
-                            recommendationSeedTitle = if (resolved.relatedTracks.isNotEmpty()) {
-                                updatedTrack.title
-                            } else state.recommendationSeedTitle,
-                            isBuffering = false
-                        )
-                    }
-                }
-                .onFailure { err ->
-                    _uiState.update {
-                        it.copy(isBuffering = false, playerError = err.message ?: "Stream extraction failed")
-                    }
-                }
+        val controller = mediaController
+        if (controller != null) {
+            sendCustomCommand(PlaybackStore.CMD_PLAY_CURRENT)
+        } else {
+            pendingPlayCommand = true
         }
     }
 
@@ -343,33 +382,39 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         lyricsJob?.cancel()
         lyricsJob = viewModelScope.launch {
             _uiState.update { it.copy(isLyricsLoading = true) }
-            val result = runCatching { lyricsRepository.fetchLyrics(title, artist) }
-                .getOrDefault(LyricsResult())
+            val result = try {
+                lyricsRepository.fetchLyrics(title, artist)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                LyricsResult()
+            }
             _uiState.update { it.copy(lyrics = result, isLyricsLoading = false) }
         }
     }
 
     fun setPlaybackSpeed(speed: Float) {
         val clamped = speed.coerceIn(0.5f, 2.0f)
-        mediaController?.setPlaybackParameters(PlaybackParameters(clamped))
-        _uiState.update { it.copy(playbackSpeed = clamped) }
+        PlaybackStore.update { it.copy(playbackSpeed = clamped) }
+        if (mediaController != null) {
+            sendCustomCommand(
+                PlaybackStore.CMD_SET_SPEED,
+                Bundle().apply { putFloat(PlaybackStore.EXTRA_SPEED, clamped) }
+            )
+        } else {
+            pendingSpeed = clamped
+        }
     }
 
     fun setSleepTimer(minutes: Int?) {
-        sleepTimerJob?.cancel()
-        if (minutes == null || minutes <= 0) {
-            _uiState.update { it.copy(sleepTimerRemainingSec = null) }
-            return
-        }
-        sleepTimerJob = viewModelScope.launch {
-            var remaining = minutes * 60
-            while (remaining > 0) {
-                _uiState.update { it.copy(sleepTimerRemainingSec = remaining) }
-                delay(1000L)
-                remaining--
-            }
-            mediaController?.pause()
-            _uiState.update { it.copy(sleepTimerRemainingSec = null) }
+        val value = minutes?.takeIf { it > 0 } ?: 0
+        if (mediaController != null) {
+            sendCustomCommand(
+                PlaybackStore.CMD_SET_SLEEP_TIMER,
+                Bundle().apply { putInt(PlaybackStore.EXTRA_MINUTES, value) }
+            )
+        } else {
+            pendingSleepMinutes = value
         }
     }
 
@@ -380,57 +425,34 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun seekTo(positionMs: Long) {
-        mediaController?.seekTo(positionMs.coerceAtLeast(0L))
-        _uiState.update { it.copy(currentPositionMs = positionMs.coerceAtLeast(0L)) }
+        val clamped = positionMs.coerceAtLeast(0L)
+        mediaController?.seekTo(clamped)
+        PlaybackStore.updatePosition(clamped, PlaybackStore.position.value.durationMs)
     }
 
-    fun playNext(autoAdvance: Boolean = false) {
-        val state = _uiState.value
-        if (autoAdvance && state.isRepeatOne && state.currentTrack != null) {
-            seekTo(0L)
-            mediaController?.play()
-            return
+    fun playNext() {
+        if (mediaController != null) {
+            sendCustomCommand(PlaybackStore.CMD_PLAY_NEXT)
+        } else {
+            val next = PlaybackStore.selectNextTrack() ?: return
+            playTrack(next, PlaybackStore.state.value.queue, openPlayer = false)
         }
-
-        val queue = state.queue
-        if (queue.isEmpty()) return
-
-        val nextIndex = when {
-            state.isShuffleEnabled && queue.size > 1 -> {
-                var idx = Random.nextInt(queue.size)
-                if (idx == state.currentIndex) idx = (idx + 1) % queue.size
-                idx
-            }
-            state.currentIndex + 1 < queue.size -> state.currentIndex + 1
-            state.relatedTracks.isNotEmpty() -> {
-                playTrack(state.relatedTracks.first(), state.relatedTracks, openPlayer = false)
-                return
-            }
-            else -> 0
-        }
-        playTrack(queue[nextIndex], queue, openPlayer = false)
     }
 
     fun playPrevious() {
-        val state = _uiState.value
-        if (state.currentPositionMs > 3000L) {
-            seekTo(0L)
-            return
-        }
-        val prevIndex = state.currentIndex - 1
-        if (prevIndex >= 0 && prevIndex < state.queue.size) {
-            playTrack(state.queue[prevIndex], state.queue, openPlayer = false)
+        if (mediaController != null) {
+            sendCustomCommand(PlaybackStore.CMD_PLAY_PREVIOUS)
         } else {
             seekTo(0L)
         }
     }
 
     fun toggleShuffle() {
-        _uiState.update { it.copy(isShuffleEnabled = !it.isShuffleEnabled) }
+        PlaybackStore.update { it.copy(isShuffleEnabled = !it.isShuffleEnabled) }
     }
 
     fun toggleRepeatOne() {
-        _uiState.update { it.copy(isRepeatOne = !it.isRepeatOne) }
+        PlaybackStore.update { it.copy(isRepeatOne = !it.isRepeatOne) }
     }
 
     fun expandPlayer() {
@@ -444,10 +466,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     override fun onCleared() {
-        resolveJob?.cancel()
+        homeJob?.cancel()
+        moodJob?.cancel()
+        searchJob?.cancel()
         lyricsJob?.cancel()
-        sleepTimerJob?.cancel()
         controllerFuture?.let { MediaController.releaseFuture(it) }
+        controllerFuture = null
+        mediaController = null
         super.onCleared()
     }
 }

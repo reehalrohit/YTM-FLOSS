@@ -6,14 +6,15 @@ import org.json.JSONObject
 
 class LibraryStore(context: Context) {
 
+    private val lock = Any()
     private val prefs = context.getSharedPreferences("ytm_floss_library", Context.MODE_PRIVATE)
 
-    fun getLikedTracks(): List<TrackItem> = readList(KEY_LIKED)
+    fun getLikedTracks(): List<TrackItem> = synchronized(lock) { readList(KEY_LIKED) }
 
-    fun getRecentTracks(): List<TrackItem> = readList(KEY_RECENT)
+    fun getRecentTracks(): List<TrackItem> = synchronized(lock) { readList(KEY_RECENT) }
 
-    fun toggleLike(track: TrackItem): List<TrackItem> {
-        val current = getLikedTracks().toMutableList()
+    fun toggleLike(track: TrackItem): List<TrackItem> = synchronized(lock) {
+        val current = readList(KEY_LIKED).toMutableList()
         val existingIdx = current.indexOfFirst { it.url == track.url }
         if (existingIdx >= 0) {
             current.removeAt(existingIdx)
@@ -21,21 +22,21 @@ class LibraryStore(context: Context) {
             current.add(0, track)
         }
         writeList(KEY_LIKED, current)
-        return current
+        current
     }
 
-    fun recordRecent(track: TrackItem): List<TrackItem> {
-        val current = getRecentTracks().toMutableList()
+    fun recordRecent(track: TrackItem): List<TrackItem> = synchronized(lock) {
+        val current = readList(KEY_RECENT).toMutableList()
         current.removeAll { it.url == track.url }
         current.add(0, track)
         val trimmed = current.take(MAX_RECENT)
         writeList(KEY_RECENT, trimmed)
-        return trimmed
+        trimmed
     }
 
-    fun clearRecent(): List<TrackItem> {
+    fun clearRecent(): List<TrackItem> = synchronized(lock) {
         writeList(KEY_RECENT, emptyList())
-        return emptyList()
+        emptyList()
     }
 
     private fun readList(key: String): List<TrackItem> {
