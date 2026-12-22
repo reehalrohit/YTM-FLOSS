@@ -86,5 +86,33 @@
     <string name="settings_dynamic_colors_subtitle">Tint player accents using the playing album cover</string>
     <string name="settings_clear_history_title">Clear Listening History</string>
     <string name="settings_clear_history_subtitle">Remove recently played songs from this device</string>
-    <string name="settings_version_footer">YTM Floss v1.1.0 • GPL-3.0</string>
+    <string name="settings_about_title">About YTM Floss</string>
+    <string name="settings_about_subtitle">Version, links &amp; open-source licenses</string>
+    <string name="settings_version_footer">YTM Floss v%1$s • GPL-3.0</string>
+
+    <!-- About -->
+    <string name="about_title">About</string>
+    <string name="about_tagline">Lightweight, ad-free YouTube Music client</string>
+    <string name="about_version_fmt">Version %1$s (%2$d)</string>
+    <string name="about_section_links">Links</string>
+    <string name="about_github_profile_title">GitHub Profile</string>
+    <string name="about_github_profile_subtitle">github.com/reehalrohit</string>
+    <string name="about_github_profile_url" translatable="false">https://github.com/reehalrohit</string>
+    <string name="about_github_repo_title">Source Code</string>
+    <string name="about_github_repo_subtitle">reehalrohit/YTM-FLOSS</string>
+    <string name="about_github_repo_url" translatable="false">https://github.com/reehalrohit/YTM-FLOSS</string>
+    <string name="about_telegram_title">Telegram Channel</string>
+    <string name="about_telegram_subtitle">t.me/modzone01</string>
+    <string name="about_telegram_url" translatable="false">https://t.me/modzone01</string>
+    <string name="about_issues_title">Report an Issue</string>
+    <string name="about_issues_subtitle">Bugs &amp; feature requests on GitHub</string>
+    <string name="about_issues_url" translatable="false">https://github.com/reehalrohit/YTM-FLOSS/issues</string>
+    <string name="about_section_licenses">License &amp; Legal</string>
+    <string name="about_app_license_title">GNU General Public License v3.0</string>
+    <string name="about_app_license_subtitle">Free and open-source software (GPL-3.0-or-later)</string>
+    <string name="about_app_license_url" translatable="false">https://github.com/reehalrohit/YTM-FLOSS/blob/main/LICENSE</string>
+    <string name="about_oss_licenses_title">Open-Source Libraries</string>
+    <string name="about_oss_licenses_subtitle">Third-party notices, licenses &amp; credits</string>
+    <string name="about_disclaimer">Not affiliated with YouTube or Google. Audio and metadata are fetched directly from public endpoints on-device with no accounts or telemetry.</string>
+    <string name="about_open_link_error">No app available to open this link</string>
 </resources>

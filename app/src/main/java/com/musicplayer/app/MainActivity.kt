@@ -83,6 +83,7 @@ fun YtmApp(vm: PlayerViewModel = viewModel()) {
     val snackbarHostState = remember { SnackbarHostState() }
 
     var showSettingsSheet by remember { mutableStateOf(false) }
+    var showAboutSheet by remember { mutableStateOf(false) }
     var actionTrack by remember { mutableStateOf<TrackItem?>(null) }
     var playlistPickerTrack by remember { mutableStateOf<TrackItem?>(null) }
 
@@ -237,8 +238,13 @@ fun YtmApp(vm: PlayerViewModel = viewModel()) {
             onToggleAutoplay = vm::setAutoplayRelated,
             onToggleDynamicColors = vm::setDynamicColors,
             onClearHistory = vm::clearHistory,
+            onOpenAbout = { showAboutSheet = true },
             onDismiss = { showSettingsSheet = false }
         )
+    }
+
+    if (showAboutSheet) {
+        AboutSheet(onDismiss = { showAboutSheet = false })
     }
 
     actionTrack?.let { track ->
