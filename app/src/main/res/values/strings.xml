@@ -155,4 +155,27 @@
     <string name="artist_videos">Videos</string>
     <string name="artist_playlists">Playlists</string>
     <string name="artist_load_error">Could not load artist page</string>
+
+    <!-- Crash Reports -->
+    <string name="settings_crash_reports_title">Crash Reports</string>
+    <string name="settings_crash_reports_none">No crashes recorded • Share diagnostics</string>
+    <plurals name="settings_crash_reports_count">
+        <item quantity="one">%1$d report saved • Inspect or share</item>
+        <item quantity="other">%1$d reports saved • Inspect or share</item>
+    </plurals>
+    <string name="crash_reports_title">Crash Reports</string>
+    <string name="crash_reports_privacy_note">Crash logs stay strictly on this device. Nothing is sent automatically — share only when you choose.</string>
+    <string name="crash_reports_empty_title">No crashes recorded</string>
+    <string name="crash_reports_empty_desc">If the app crashes, details are saved here so you can share them. You can also share device info to report playback issues.</string>
+    <string name="crash_reports_share_latest">Share Latest</string>
+    <string name="crash_reports_share_diagnostics">Share Info</string>
+    <string name="crash_reports_report_github">GitHub Issue</string>
+    <string name="crash_reports_share_action">Share</string>
+    <string name="crash_reports_copy">Copy</string>
+    <string name="crash_reports_copied">Report copied to clipboard</string>
+    <string name="crash_reports_clear_all">Clear All</string>
+    <string name="crash_reports_cleared">Crash reports cleared</string>
+    <string name="crash_reports_share_subject">YTM Floss Crash Report</string>
+    <string name="crash_reports_diagnostics_subject">YTM Floss Diagnostic Report</string>
+    <string name="crash_reports_share_error">No app available to share this report</string>
 </resources>

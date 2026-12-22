@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.musicplayer.app.data.CrashReportStore
 import com.musicplayer.app.data.DownloadManager
 import com.musicplayer.app.data.PlaylistSummary
 import com.musicplayer.app.data.TrackItem
@@ -84,8 +85,10 @@ fun YtmApp(vm: PlayerViewModel = viewModel()) {
     val snackbarHostState = remember { SnackbarHostState() }
 
     var showSettingsSheet by remember { mutableStateOf(false) }
+    var showCrashReportsSheet by remember { mutableStateOf(false) }
     var showAboutSheet by remember { mutableStateOf(false) }
     var showAccountSheet by remember { mutableStateOf(false) }
+    var crashReportCount by remember { mutableIntStateOf(CrashReportStore.getReportCount(context)) }
     var actionTrack by remember { mutableStateOf<TrackItem?>(null) }
     var playlistPickerTrack by remember { mutableStateOf<TrackItem?>(null) }
 
@@ -208,7 +211,10 @@ fun YtmApp(vm: PlayerViewModel = viewModel()) {
                         state = state,
                         vm = vm,
                         onOpenAccount = { showAccountSheet = true },
-                        onOpenSettings = { showSettingsSheet = true },
+                        onOpenSettings = {
+                            crashReportCount = CrashReportStore.getReportCount(context)
+                            showSettingsSheet = true
+                        },
                         onTrackMore = { actionTrack = it }
                     )
                     1 -> SearchScreen(
@@ -289,13 +295,22 @@ fun YtmApp(vm: PlayerViewModel = viewModel()) {
     if (showSettingsSheet) {
         SettingsSheet(
             settings = state.settings,
+            crashReportCount = crashReportCount,
             onSelectRegion = vm::setRegion,
             onSelectAudioQuality = vm::setAudioQuality,
             onToggleAutoplay = vm::setAutoplayRelated,
             onToggleDynamicColors = vm::setDynamicColors,
             onClearHistory = vm::clearHistory,
+            onOpenCrashReports = { showCrashReportsSheet = true },
             onOpenAbout = { showAboutSheet = true },
             onDismiss = { showSettingsSheet = false }
+        )
+    }
+
+    if (showCrashReportsSheet) {
+        CrashReportsSheet(
+            onReportsChanged = { crashReportCount = CrashReportStore.getReportCount(context) },
+            onDismiss = { showCrashReportsSheet = false }
         )
     }
 
