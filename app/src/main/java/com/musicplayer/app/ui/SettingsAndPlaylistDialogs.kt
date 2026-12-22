@@ -1,6 +1,8 @@
 package com.musicplayer.app.ui
 
 import android.content.Intent
+import android.media.audiofx.AudioEffect
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -28,29 +30,49 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.annotation.ExperimentalCoilApi
+import coil.imageLoader
 import com.musicplayer.app.R
 import com.musicplayer.app.data.AppSettings
+import com.musicplayer.app.data.AudioCacheProvider
 import com.musicplayer.app.data.AudioQuality
+import com.musicplayer.app.data.DownloadManager
 import com.musicplayer.app.data.PlaylistSummary
 import com.musicplayer.app.data.TrackItem
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalCoilApi::class)
 @Composable
 fun SettingsSheet(
     settings: AppSettings,
+    audioSessionId: Int = 0,
     crashReportCount: Int = 0,
     onSelectRegion: (String) -> Unit,
     onSelectAudioQuality: (AudioQuality) -> Unit,
     onToggleAutoplay: (Boolean) -> Unit,
     onToggleDynamicColors: (Boolean) -> Unit,
+    onToggleSkipSilence: (Boolean) -> Unit,
     onClearHistory: () -> Unit,
     onOpenCrashReports: () -> Unit,
     onOpenAbout: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var showRegionPicker by remember { mutableStateOf(false) }
     var showQualityPicker by remember { mutableStateOf(false) }
+    var cacheBytes by remember { mutableLongStateOf(0L) }
     val versionInfo = rememberAppVersionInfo()
+
+    LaunchedEffect(Unit) {
+        cacheBytes = withContext(Dispatchers.IO) {
+            val audio = AudioCacheProvider.getCacheSizeBytes(context)
+            val images = runCatching { context.imageLoader.diskCache?.size ?: 0L }.getOrDefault(0L)
+            audio + images
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -84,6 +106,35 @@ fun SettingsSheet(
                 subtitle = settings.audioQuality.label,
                 onClick = { showQualityPicker = true }
             )
+            SettingsSwitchRow(
+                icon = Icons.Rounded.FastForward,
+                title = stringResource(R.string.settings_skip_silence_title),
+                subtitle = stringResource(R.string.settings_skip_silence_subtitle),
+                checked = settings.skipSilence,
+                onCheckedChange = onToggleSkipSilence
+            )
+            SettingsRow(
+                icon = Icons.Rounded.Tune,
+                title = stringResource(R.string.settings_equalizer_title),
+                subtitle = stringResource(R.string.settings_equalizer_subtitle),
+                onClick = {
+                    val eqIntent = Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL).apply {
+                        putExtra(AudioEffect.EXTRA_PACKAGE_NAME, context.packageName)
+                        putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
+                        if (audioSessionId != 0) {
+                            putExtra(AudioEffect.EXTRA_AUDIO_SESSION, audioSessionId)
+                        }
+                    }
+                    runCatching { context.startActivity(eqIntent) }
+                        .onFailure {
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.settings_equalizer_unavailable),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                }
+            )
 
             HorizontalDivider(color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 4.dp))
 
@@ -104,6 +155,28 @@ fun SettingsSheet(
 
             HorizontalDivider(color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 4.dp))
 
+            SettingsRow(
+                icon = Icons.Rounded.CleaningServices,
+                title = stringResource(R.string.settings_clear_cache_title),
+                subtitle = stringResource(R.string.settings_clear_cache_fmt, DownloadManager.formatBytes(cacheBytes)),
+                onClick = {
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            AudioCacheProvider.clearCache(context)
+                            runCatching {
+                                context.imageLoader.memoryCache?.clear()
+                                context.imageLoader.diskCache?.clear()
+                            }
+                        }
+                        cacheBytes = 0L
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.settings_cache_cleared),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            )
             SettingsRow(
                 icon = Icons.Rounded.DeleteSweep,
                 title = stringResource(R.string.settings_clear_history_title),
