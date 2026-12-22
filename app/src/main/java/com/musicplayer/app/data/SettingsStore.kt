@@ -1,6 +1,7 @@
 package com.musicplayer.app.data
 
 import android.content.Context
+import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -143,12 +144,12 @@ class SettingsStore private constructor(context: Context) {
     }
 
     private fun persistAndEmit(updated: AppSettings) {
-        prefs.edit()
-            .putString(KEY_REGION, updated.regionCode)
-            .putString(KEY_AUDIO_QUALITY, updated.audioQuality.name)
-            .putBoolean(KEY_AUTOPLAY, updated.autoplayRelated)
-            .putBoolean(KEY_DYNAMIC_COLORS, updated.dynamicColors)
-            .apply()
+        prefs.edit {
+            putString(KEY_REGION, updated.regionCode)
+            putString(KEY_AUDIO_QUALITY, updated.audioQuality.name)
+            putBoolean(KEY_AUTOPLAY, updated.autoplayRelated)
+            putBoolean(KEY_DYNAMIC_COLORS, updated.dynamicColors)
+        }
         _settings.value = updated
     }
 

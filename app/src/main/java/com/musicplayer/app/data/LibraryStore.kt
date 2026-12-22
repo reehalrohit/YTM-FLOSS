@@ -1,6 +1,7 @@
 package com.musicplayer.app.data
 
 import android.content.Context
+import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -60,11 +61,11 @@ class LibraryStore(context: Context) {
             dao.insertAllRecentIgnore(entities)
         }
 
-        prefs.edit()
-            .remove(KEY_LIKED)
-            .remove(KEY_RECENT)
-            .putBoolean(KEY_MIGRATED, true)
-            .apply()
+        prefs.edit {
+            remove(KEY_LIKED)
+            remove(KEY_RECENT)
+            putBoolean(KEY_MIGRATED, true)
+        }
     }
 
     suspend fun toggleLike(track: TrackItem): Boolean = withContext(Dispatchers.IO) {

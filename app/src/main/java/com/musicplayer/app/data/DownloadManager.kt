@@ -24,7 +24,17 @@ class DownloadManager private constructor(context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val repository by lazy { YtMusicRepository() }
     private val libraryStore by lazy { LibraryStore(appContext) }
-    private val downloadsDir: File = File(appContext.filesDir, "downloads").apply { mkdirs() }
+    private val downloadsDir: File = File(appContext.filesDir, "downloads").apply {
+        mkdirs()
+    }
+
+    init {
+        scope.launch {
+            runCatching {
+                downloadsDir.listFiles { f -> f.name.endsWith(".part") }?.forEach { it.delete() }
+            }
+        }
+    }
 
     private val activeJobs = mutableMapOf<String, Job>()
     private val _progress = MutableStateFlow<Map<String, Int>>(emptyMap())
@@ -65,6 +75,7 @@ class DownloadManager private constructor(context: Context) {
                         val total = body.contentLength()
                         var downloaded = 0L
                         var lastPct = -1
+                        var lastEmitMs = 0L
 
                         FileOutputStream(tempFile).use { out ->
                             body.byteStream().use { input ->
@@ -76,8 +87,10 @@ class DownloadManager private constructor(context: Context) {
                                     downloaded += read
                                     if (total > 0L) {
                                         val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
-                                        if (pct != lastPct) {
+                                        val nowMs = System.currentTimeMillis()
+                                        if (pct == 100 || (pct != lastPct && (pct - lastPct >= 2 || nowMs - lastEmitMs >= 120L))) {
                                             lastPct = pct
+                                            lastEmitMs = nowMs
                                             _progress.update { it + (track.url to pct) }
                                         }
                                     }

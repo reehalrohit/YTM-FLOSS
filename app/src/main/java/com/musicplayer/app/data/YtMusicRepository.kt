@@ -96,8 +96,12 @@ class YtMusicRepository {
     }
 
     suspend fun loadHomeFeed(
-        region: ChartRegion = AppSettings.SUPPORTED_REGIONS.first()
+        region: ChartRegion = AppSettings.SUPPORTED_REGIONS.first(),
+        forceRefresh: Boolean = false
     ): HomeFeed = coroutineScope {
+        if (!forceRefresh) {
+            homeFeedCache.get(region.code)?.let { return@coroutineScope it }
+        }
         val regionalDeferred = async {
             runCatchingCancellable {
                 val playlistUrl = region.playlistUrl
@@ -140,11 +144,15 @@ class YtMusicRepository {
             if (failure != null) throw mapReadableError(failure)
         }
 
-        HomeFeed(
+        val feed = HomeFeed(
             regionalCharts = regionalTracks,
             globalCharts = globalTracks,
             quickPicks = quickTracks
         )
+        if (regionalTracks.isNotEmpty() || globalTracks.isNotEmpty() || quickTracks.isNotEmpty()) {
+            homeFeedCache.put(region.code, feed)
+        }
+        feed
     }
 
     suspend fun getChartTracks(
@@ -241,8 +249,12 @@ class YtMusicRepository {
         }
     }
 
-    suspend fun getArtistDetails(artistUrl: String): ArtistDetails = withContext(Dispatchers.IO) {
-        try {
+    suspend fun getArtistDetails(artistUrl: String, forceRefresh: Boolean = false): ArtistDetails =
+        withContext(Dispatchers.IO) {
+            if (!forceRefresh) {
+                artistCache.get(artistUrl)?.let { return@withContext it }
+            }
+            try {
             val youtube = ServiceList.YouTube
             val info = ChannelInfo.getInfo(youtube, artistUrl)
             val tabs = info.tabs
@@ -314,7 +326,7 @@ class YtMusicRepository {
             @Suppress("UNCHECKED_CAST")
             val resolvedPlaylists = playlists as List<AlbumItem>
 
-            ArtistDetails(
+            val details = ArtistDetails(
                 name = info.name.orEmpty().ifBlank { "Unknown Artist" },
                 url = info.url.orEmpty().ifBlank { artistUrl },
                 avatarUrl = info.avatars.maxByOrNull { it.width }?.url,
@@ -327,6 +339,9 @@ class YtMusicRepository {
                 videos = if (resolvedTopTracks === resolvedVideos) emptyList() else resolvedVideos,
                 playlists = resolvedPlaylists
             )
+            artistCache.put(artistUrl, details)
+            if (details.url != artistUrl) artistCache.put(details.url, details)
+            details
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
@@ -336,8 +351,13 @@ class YtMusicRepository {
 
     suspend fun resolvePlayback(
         track: TrackItem,
-        audioQuality: AudioQuality = AudioQuality.HIGH
+        audioQuality: AudioQuality = AudioQuality.HIGH,
+        useCache: Boolean = true
     ): ResolvedPlayback = withContext(Dispatchers.IO) {
+        val cacheKey = playbackCacheKey(track.url, audioQuality)
+        if (useCache) {
+            playbackCache.get(cacheKey)?.let { return@withContext it }
+        }
         try {
             val streamInfo = StreamInfo.getInfo(ServiceList.YouTube, track.url)
             val validStreams = streamInfo.audioStreams
@@ -382,11 +402,13 @@ class YtMusicRepository {
                 uploaderUrl = streamInfo.uploaderUrl?.ifBlank { null } ?: track.uploaderUrl
             )
 
-            ResolvedPlayback(
+            val resolved = ResolvedPlayback(
                 streamUrl = selectedAudio.content,
                 details = details,
                 relatedTracks = relatedTracks
             )
+            playbackCache.put(cacheKey, resolved)
+            resolved
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
@@ -422,6 +444,29 @@ class YtMusicRepository {
 
     companion object {
         private val initLock = Any()
+
+        private val homeFeedCache = TtlLruCache<String, HomeFeed>(
+            maxEntries = 6,
+            ttlMs = 5 * 60 * 1000L
+        )
+        private val artistCache = TtlLruCache<String, ArtistDetails>(
+            maxEntries = 16,
+            ttlMs = 5 * 60 * 1000L
+        )
+        private val playbackCache = TtlLruCache<String, ResolvedPlayback>(
+            maxEntries = 24,
+            ttlMs = 15 * 60 * 1000L
+        )
+
+        private fun playbackCacheKey(trackUrl: String, quality: AudioQuality): String =
+            "$trackUrl|${quality.name}"
+
+        fun hasCachedPlayback(trackUrl: String, quality: AudioQuality): Boolean =
+            playbackCache.get(playbackCacheKey(trackUrl, quality)) != null
+
+        fun invalidatePlaybackCache(trackUrl: String, quality: AudioQuality) {
+            playbackCache.remove(playbackCacheKey(trackUrl, quality))
+        }
 
         internal fun pickStreamIndexByQuality(
             bitrates: List<Int>,

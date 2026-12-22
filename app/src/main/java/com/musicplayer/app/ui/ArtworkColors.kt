@@ -66,11 +66,11 @@ private suspend fun extractAccentColor(context: Context, url: String): Color? =
             val request = ImageRequest.Builder(context)
                 .data(url)
                 .allowHardware(false)
-                .size(128)
+                .size(64)
                 .build()
             val result = context.imageLoader.execute(request) as? SuccessResult ?: return@runCatching null
-            val bitmap: Bitmap = result.drawable.toBitmap(width = 128, height = 128)
-            val palette = Palette.from(bitmap).generate()
+            val bitmap: Bitmap = result.drawable.toBitmap(width = 64, height = 64)
+            val palette = Palette.from(bitmap).maximumColorCount(8).generate()
             val rawRgb = palette.getVibrantColor(
                 palette.getLightVibrantColor(
                     palette.getMutedColor(
