@@ -17,20 +17,19 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
@@ -41,28 +40,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
-import com.musicplayer.app.data.TrackDetails
 import com.musicplayer.app.data.TrackItem
 import com.musicplayer.app.player.PlayerUiState
 import com.musicplayer.app.player.PlayerViewModel
-import java.util.Locale
-
-private val YtmBg = Color(0xFF0A0A0E)
-private val YtmSurface = Color(0xFF16161F)
-private val YtmSurfaceElevated = Color(0xFF21212E)
-private val YtmAccent = Color(0xFFFF2E55)
-private val YtmSubtext = Color(0xFFA0A0B2)
-
-private val YtmDarkScheme = darkColorScheme(
-    primary = YtmAccent,
-    onPrimary = Color.White,
-    background = YtmBg,
-    onBackground = Color.White,
-    surface = YtmSurface,
-    onSurface = Color.White,
-    surfaceVariant = YtmSurfaceElevated,
-    onSurfaceVariant = YtmSubtext
-)
+import com.musicplayer.app.ui.*
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -221,7 +202,6 @@ private fun HomeScreen(state: PlayerUiState, vm: PlayerViewModel) {
             }
         }
 
-        // Mood & Genre Chips
         item {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
@@ -528,107 +508,35 @@ private fun ChartSquareCard(
             if (rank != null) {
                 Box(
                     modifier = Modifier
-               .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) YtmSurfaceElevated else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(vertical = 8.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-            color = if (selected) Color.White else YtmSubtext
-        )
-    }
-}
-
-@Composable
-private fun SongDetailsPane(track: TrackItem, details: TrackDetails?) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        if (details == null) {
-            DetailRow("Title", track.title)
-            DetailRow("Artist / Channel", track.artist)
-            Text(
-                text = "Loading full track details...",
-                color = YtmSubtext,
-                style = MaterialTheme.typography.bodySmall
-            )
-        } else {
-            DetailRow("Title", details.title)
-            DetailRow("Artist / Channel", details.artist)
-            DetailRow("Duration", formatTime(details.durationSeconds * 1000L))
-            if (details.viewCount > 0) DetailRow("Views", formatCount(details.viewCount))
-            if (details.likeCount > 0) DetailRow("Likes", formatCount(details.likeCount))
-            DetailRow("Published", details.uploadDate)
-            DetailRow("Audio Stream", "${details.audioBitrateKbps} kbps (${details.audioFormat})")
-            DetailRow("Source", details.url)
-
-            HorizontalDivider(color = Color.White.copy(alpha = 0.1f))
-            Text(
-                text = "Description",
-                style = MaterialTheme.typography.labelMedium,
-                color = YtmSubtext
-            )
-            Text(
-                text = details.description,
-                style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.85f)
-            )
-            Spacer(modifier = Modifier.height(16.dp))
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "#$rank",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                }
+            }
         }
-    }
-}
-
-@Composable
-private fun DetailRow(label: String, value: String) {
-    Column {
+        Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = YtmSubtext
-        )
-        Text(
-            text = value,
+            text = track.title,
             style = MaterialTheme.typography.bodyMedium,
-            color = Color.White
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
-    }
-}
-
-@Composable
-private fun MetaPill(text: String) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(Color.White.copy(alpha = 0.1f))
-            .padding(horizontal = 8.dp, vertical = 4.dp)
-    ) {
         Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall,
-            color = Color.White.copy(alpha = 0.9f),
-            maxLines = 1
+            text = track.artist,
+            style = MaterialTheme.typography.bodySmall,
+            color = YtmSubtext,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
-}
-
-private fun formatTime(ms: Long): String {
-    val totalSeconds = (ms / 1000L).coerceAtLeast(0L)
-    val minutes = totalSeconds / 60
-    val seconds = totalSeconds % 60
-    return String.format(Locale.US, "%d:%02d", minutes, seconds)
-}
-
-private fun formatCount(count: Long): String = when {
-    count >= 1_000_000_000 -> String.format(Locale.US, "%.1fB", count / 1_000_000_000.0)
-    count >= 1_000_000 -> String.format(Locale.US, "%.1fM", count / 1_000_000.0)
-    count >= 1_000 -> String.format(Locale.US, "%.1fK", count / 1_000.0)
-    else -> count.toString()
 }
