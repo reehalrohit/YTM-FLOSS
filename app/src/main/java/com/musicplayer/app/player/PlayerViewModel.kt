@@ -10,8 +10,14 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
+import com.musicplayer.app.data.AccountState
+import com.musicplayer.app.data.AlbumItem
 import com.musicplayer.app.data.AppSettings
+import com.musicplayer.app.data.ArtistDetails
+import com.musicplayer.app.data.ArtistItem
 import com.musicplayer.app.data.AudioQuality
+import com.musicplayer.app.data.DownloadManager
+import com.musicplayer.app.data.DownloadedTrackEntity
 import com.musicplayer.app.data.LibraryStore
 import com.musicplayer.app.data.LyricsRepository
 import com.musicplayer.app.data.LyricsResult
@@ -19,7 +25,9 @@ import com.musicplayer.app.data.PlaylistSummary
 import com.musicplayer.app.data.SettingsStore
 import com.musicplayer.app.data.TrackDetails
 import com.musicplayer.app.data.TrackItem
+import com.musicplayer.app.data.YtAccountStore
 import com.musicplayer.app.data.YtMusicRepository
+import com.musicplayer.app.data.YtMusicSyncClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -49,6 +57,8 @@ data class PlayerUiState(
     val recommendationSeedTitle: String? = null,
 
     val settings: AppSettings = AppSettings(),
+    val accountState: AccountState = AccountState(),
+    val isSyncingAccount: Boolean = false,
 
     val likedTracks: List<TrackItem> = emptyList(),
     val recentTracks: List<TrackItem> = emptyList(),
@@ -57,11 +67,23 @@ data class PlayerUiState(
     val activePlaylistId: Long? = null,
     val activePlaylistTracks: List<TrackItem> = emptyList(),
 
+    val downloads: List<DownloadedTrackEntity> = emptyList(),
+    val downloadedUrls: Set<String> = emptySet(),
+    val downloadingProgress: Map<String, Int> = emptyMap(),
+
     val query: String = "",
+    val searchFilter: Int = 0, // 0 = Songs, 1 = Artists
     val hasSearched: Boolean = false,
     val searchResults: List<TrackItem> = emptyList(),
+    val artistResults: List<ArtistItem> = emptyList(),
     val isSearching: Boolean = false,
     val searchError: String? = null,
+
+    val activeArtist: ArtistDetails? = null,
+    val activeArtistUrl: String? = null,
+    val activeArtistFallbackName: String? = null,
+    val isArtistLoading: Boolean = false,
+    val artistError: String? = null,
 
     val currentTrack: TrackItem? = null,
     val currentDetails: TrackDetails? = null,
@@ -99,8 +121,16 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val lyricsRepository = LyricsRepository()
     private val libraryStore = LibraryStore(application)
     private val settingsStore = SettingsStore.getInstance(application)
+    private val downloadManager = DownloadManager.getInstance(application)
+    private val accountStore = YtAccountStore.getInstance(application)
+    private val syncClient = YtMusicSyncClient(accountStore, libraryStore)
 
-    private val _uiState = MutableStateFlow(PlayerUiState(settings = settingsStore.settings.value))
+    private val _uiState = MutableStateFlow(
+        PlayerUiState(
+            settings = settingsStore.settings.value,
+            accountState = accountStore.accountState.value
+        )
+    )
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
 
     val playbackPosition: StateFlow<PlaybackPosition> = PlaybackStore.position
@@ -117,10 +147,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var searchJob: Job? = null
     private var lyricsJob: Job? = null
     private var activePlaylistJob: Job? = null
+    private var artistJob: Job? = null
 
     init {
         observeSettings()
+        observeAccount()
         observeLibraryDatabase()
+        observeDownloads()
         observePlaybackStore()
         observeProgressWhilePlaying()
         connectMediaController(application)
@@ -131,6 +164,32 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             settingsStore.settings.collect { settings ->
                 _uiState.update { it.copy(settings = settings) }
+            }
+        }
+    }
+
+    private fun observeAccount() {
+        viewModelScope.launch {
+            accountStore.accountState.collect { account ->
+                _uiState.update { it.copy(accountState = account) }
+            }
+        }
+    }
+
+    private fun observeDownloads() {
+        viewModelScope.launch {
+            libraryStore.downloadsFlow.collect { list ->
+                _uiState.update {
+                    it.copy(
+                        downloads = list,
+                        downloadedUrls = list.map { d -> d.url }.toSet()
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            downloadManager.progress.collect { progressMap ->
+                _uiState.update { it.copy(downloadingProgress = progressMap) }
             }
         }
     }
@@ -343,6 +402,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(query = newQuery) }
     }
 
+    fun selectSearchFilter(filterIndex: Int) {
+        if (_uiState.value.searchFilter == filterIndex) return
+        _uiState.update { it.copy(searchFilter = filterIndex, searchError = null) }
+        if (_uiState.value.query.trim().isNotEmpty()) {
+            search()
+        }
+    }
+
     fun clearQuery() {
         searchJob?.cancel()
         _uiState.update {
@@ -350,6 +417,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 query = "",
                 hasSearched = false,
                 searchResults = emptyList(),
+                artistResults = emptyList(),
                 isSearching = false,
                 searchError = null
             )
@@ -359,13 +427,19 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun search() {
         val q = _uiState.value.query.trim()
         if (q.isEmpty()) return
+        val filter = _uiState.value.searchFilter
 
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
             _uiState.update { it.copy(isSearching = true, hasSearched = true, searchError = null) }
             try {
-                val tracks = repository.searchSongs(q)
-                _uiState.update { it.copy(searchResults = tracks, isSearching = false) }
+                if (filter == 1) {
+                    val artists = repository.searchArtists(q)
+                    _uiState.update { it.copy(artistResults = artists, isSearching = false) }
+                } else {
+                    val tracks = repository.searchSongs(q)
+                    _uiState.update { it.copy(searchResults = tracks, isSearching = false) }
+                }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (err: Throwable) {
@@ -376,12 +450,191 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    // --- Artist / Channel Info Page ---
+
+    fun openArtist(url: String, fallbackName: String? = null) {
+        if (url.isBlank()) return
+        artistJob?.cancel()
+        _uiState.update {
+            it.copy(
+                isPlayerExpanded = false,
+                activeArtist = null,
+                activeArtistUrl = url,
+                activeArtistFallbackName = fallbackName,
+                isArtistLoading = true,
+                artistError = null
+            )
+        }
+        artistJob = viewModelScope.launch {
+            try {
+                val details = repository.getArtistDetails(url)
+                _uiState.update {
+                    it.copy(activeArtist = details, activeArtistUrl = details.url, isArtistLoading = false, artistError = null)
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Throwable) {
+                _uiState.update {
+                    it.copy(isArtistLoading = false, artistError = err.message ?: "Could not load artist info")
+                }
+            }
+        }
+    }
+
+    fun openArtistForTrack(track: TrackItem) {
+        val directUrl = _uiState.value.currentDetails
+            ?.takeIf { it.url == track.url }?.uploaderUrl
+            ?: track.uploaderUrl
+        if (!directUrl.isNullOrBlank()) {
+            openArtist(directUrl, fallbackName = track.artist)
+            return
+        }
+        // Fallback: search artist by name and open best match
+        artistJob?.cancel()
+        _uiState.update {
+            it.copy(
+                isPlayerExpanded = false,
+                activeArtist = null,
+                activeArtistUrl = null,
+                activeArtistFallbackName = track.artist,
+                isArtistLoading = true,
+                artistError = null
+            )
+        }
+        artistJob = viewModelScope.launch {
+            try {
+                val matches = repository.searchArtists(track.artist)
+                val first = matches.firstOrNull()
+                    ?: throw IllegalStateException("No channel found for ${track.artist}")
+                _uiState.update { it.copy(activeArtistUrl = first.url) }
+                val details = repository.getArtistDetails(first.url)
+                _uiState.update {
+                    it.copy(activeArtist = details, activeArtistUrl = details.url, isArtistLoading = false, artistError = null)
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Throwable) {
+                _uiState.update {
+                    it.copy(isArtistLoading = false, artistError = err.message ?: "Could not load artist info")
+                }
+            }
+        }
+    }
+
+    fun closeArtist() {
+        artistJob?.cancel()
+        _uiState.update {
+            it.copy(
+                activeArtist = null,
+                activeArtistUrl = null,
+                activeArtistFallbackName = null,
+                isArtistLoading = false,
+                artistError = null
+            )
+        }
+    }
+
+    fun playAlbumOrPlaylist(item: AlbumItem) {
+        viewModelScope.launch {
+            showMessage("Loading ${item.title}...")
+            try {
+                val tracks = repository.getPlaylistTracks(item.url)
+                val first = tracks.firstOrNull()
+                if (first != null) {
+                    playTrack(first, tracks, openPlayer = true)
+                } else {
+                    showMessage("No playable tracks in ${item.title}")
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Throwable) {
+                showMessage(err.message ?: "Could not load playlist")
+            }
+        }
+    }
+
+    // --- Offline Downloads ---
+
+    fun downloadTrack(track: TrackItem) {
+        if (_uiState.value.downloadedUrls.contains(track.url)) {
+            showMessage("Already downloaded")
+            return
+        }
+        if (_uiState.value.downloadingProgress.containsKey(track.url)) {
+            showMessage("Download in progress")
+            return
+        }
+        showMessage("Downloading: ${track.title}")
+        downloadManager.downloadTrack(
+            track = track,
+            quality = settingsStore.settings.value.audioQuality
+        ) { result ->
+            result.onSuccess {
+                showMessage("Downloaded for offline playback")
+            }.onFailure { err ->
+                showMessage(err.message ?: "Download failed")
+            }
+        }
+    }
+
+    fun cancelDownload(trackUrl: String) {
+        downloadManager.cancelDownload(trackUrl)
+        showMessage("Download canceled")
+    }
+
+    fun removeDownload(trackUrl: String) {
+        viewModelScope.launch {
+            downloadManager.removeDownload(trackUrl)
+            showMessage("Removed offline download")
+        }
+    }
+
+    // --- Account Login & Sync ---
+
+    fun onAccountCookiesCaptured(rawCookies: String): Boolean {
+        val ok = accountStore.saveCookies(rawCookies)
+        if (ok) {
+            showMessage("Signed in! Syncing your library...")
+            syncAccount()
+        } else {
+            showMessage("Could not find valid YouTube Music session cookies")
+        }
+        return ok
+    }
+
+    fun syncAccount() {
+        if (_uiState.value.isSyncingAccount) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSyncingAccount = true) }
+            try {
+                val summary = syncClient.syncAll()
+                showMessage(
+                    "Synced ${summary.likedCount} likes, ${summary.playlistCount} playlists, ${summary.historyCount} history"
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Throwable) {
+                showMessage(err.message ?: "Sync failed")
+            } finally {
+                _uiState.update { it.copy(isSyncingAccount = false) }
+            }
+        }
+    }
+
+    fun signOutAccount() {
+        accountStore.signOut()
+        showMessage("Signed out of YouTube Music")
+    }
+
     // --- Library & Custom Playlists ---
 
     fun toggleLike(track: TrackItem) {
         viewModelScope.launch {
             val liked = libraryStore.toggleLike(track)
             showMessage(if (liked) "Saved to Liked Songs" else "Removed from Liked Songs")
+            if (accountStore.accountState.value.isSignedIn) {
+                launch { syncClient.syncLikeStatus(track.url, liked) }
+            }
         }
     }
 
@@ -630,6 +883,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         searchJob?.cancel()
         lyricsJob?.cancel()
         activePlaylistJob?.cancel()
+        artistJob?.cancel()
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null
         mediaController = null

@@ -130,6 +130,71 @@ class LibraryStore(context: Context) {
             dao.movePlaylistTrack(playlistId, fromIndex, toIndex)
         }
 
+    // --- Downloads ---
+
+    val downloadsFlow: Flow<List<DownloadedTrackEntity>> = dao.observeDownloads()
+
+    suspend fun getDownloadByUrl(url: String): DownloadedTrackEntity? = withContext(Dispatchers.IO) {
+        dao.getDownloadByUrl(url)
+    }
+
+    suspend fun saveDownload(entity: DownloadedTrackEntity) = withContext(Dispatchers.IO) {
+        dao.upsertDownload(entity)
+    }
+
+    suspend fun deleteDownload(url: String) = withContext(Dispatchers.IO) {
+        dao.deleteDownloadByUrl(url)
+    }
+
+    // --- Account Sync Batch Merge ---
+
+    suspend fun mergeSyncedLiked(tracks: List<TrackItem>) = withContext(Dispatchers.IO) {
+        if (tracks.isEmpty()) return@withContext
+        val now = System.currentTimeMillis()
+        val entities = tracks.mapIndexed { idx, t ->
+            LikedTrackEntity(
+                url = t.url,
+                title = t.title,
+                artist = t.artist,
+                thumbnailUrl = t.thumbnailUrl,
+                durationSeconds = t.durationSeconds,
+                viewCount = t.viewCount,
+                likedAtMs = now - idx
+            )
+        }
+        dao.insertAllLikedIgnore(entities)
+    }
+
+    suspend fun mergeSyncedRecent(tracks: List<TrackItem>) = withContext(Dispatchers.IO) {
+        if (tracks.isEmpty()) return@withContext
+        val now = System.currentTimeMillis()
+        val entities = tracks.take(MAX_RECENT).mapIndexed { idx, t ->
+            RecentTrackEntity(
+                url = t.url,
+                title = t.title,
+                artist = t.artist,
+                thumbnailUrl = t.thumbnailUrl,
+                durationSeconds = t.durationSeconds,
+                viewCount = t.viewCount,
+                playedAtMs = now - idx
+            )
+        }
+        dao.insertAllRecentIgnore(entities)
+        dao.trimRecent(MAX_RECENT)
+    }
+
+    suspend fun mergeSyncedPlaylist(name: String, tracks: List<TrackItem>) =
+        withContext(Dispatchers.IO) {
+            val trimmed = name.trim()
+            if (trimmed.isEmpty() || tracks.isEmpty()) return@withContext
+            val existing = dao.getPlaylistByName(trimmed)
+            val playlistId = existing?.id
+                ?: dao.insertPlaylist(PlaylistEntity(name = trimmed, createdAtMs = System.currentTimeMillis()))
+            tracks.forEach { track ->
+                dao.addTrackToPlaylist(playlistId, track)
+            }
+        }
+
     private fun readLegacyList(raw: String?): List<TrackItem> {
         if (raw.isNullOrBlank()) return emptyList()
         return runCatching {

@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.musicplayer.app.data.DownloadManager
 import com.musicplayer.app.data.PlaylistSummary
 import com.musicplayer.app.data.TrackItem
 import com.musicplayer.app.player.PlayerUiState
@@ -84,8 +85,11 @@ fun YtmApp(vm: PlayerViewModel = viewModel()) {
 
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showAboutSheet by remember { mutableStateOf(false) }
+    var showAccountSheet by remember { mutableStateOf(false) }
     var actionTrack by remember { mutableStateOf<TrackItem?>(null) }
     var playlistPickerTrack by remember { mutableStateOf<TrackItem?>(null) }
+
+    val hasArtistOverlay = state.activeArtist != null || state.isArtistLoading || state.artistError != null
 
     val targetMiniAccent = rememberArtworkAccentColor(
         artworkUrl = state.currentDetails?.thumbnailUrl ?: state.currentTrack?.thumbnailUrl,
@@ -120,7 +124,13 @@ fun YtmApp(vm: PlayerViewModel = viewModel()) {
     BackHandler(enabled = state.isPlayerExpanded) {
         vm.collapsePlayer()
     }
-    BackHandler(enabled = !state.isPlayerExpanded && state.selectedTab == 2 && state.activePlaylistId != null) {
+    BackHandler(enabled = !state.isPlayerExpanded && hasArtistOverlay) {
+        vm.closeArtist()
+    }
+    BackHandler(
+        enabled = !state.isPlayerExpanded && !hasArtistOverlay &&
+            state.selectedTab == 2 && state.activePlaylistId != null
+    ) {
         vm.openPlaylist(null)
     }
 
@@ -197,6 +207,7 @@ fun YtmApp(vm: PlayerViewModel = viewModel()) {
                     0 -> HomeScreen(
                         state = state,
                         vm = vm,
+                        onOpenAccount = { showAccountSheet = true },
                         onOpenSettings = { showSettingsSheet = true },
                         onTrackMore = { actionTrack = it }
                     )
@@ -215,6 +226,40 @@ fun YtmApp(vm: PlayerViewModel = viewModel()) {
         }
 
         AnimatedVisibility(
+            visible = hasArtistOverlay,
+            enter = slideInVertically(initialOffsetY = { it / 3 }),
+            exit = slideOutVertically(targetOffsetY = { it })
+        ) {
+            ArtistInfoScreen(
+                artist = state.activeArtist,
+                fallbackName = state.activeArtistFallbackName,
+                isLoading = state.isArtistLoading,
+                error = state.artistError,
+                currentTrackUrl = state.currentTrack?.url,
+                likedUrls = state.likedUrls,
+                downloadedUrls = state.downloadedUrls,
+                downloadingProgress = state.downloadingProgress,
+                onBack = vm::closeArtist,
+                onRetry = {
+                    val url = state.activeArtistUrl ?: state.activeArtist?.url
+                    if (url != null) {
+                        vm.openArtist(url, state.activeArtistFallbackName)
+                    } else {
+                        vm.closeArtist()
+                    }
+                },
+                onPlayTrack = { track, list -> vm.playTrack(track, list) },
+                onShuffleTopTracks = { tracks ->
+                    if (!state.isShuffleEnabled) vm.toggleShuffle()
+                    tracks.randomOrNull()?.let { vm.playTrack(it, tracks) }
+                },
+                onPlayAlbum = vm::playAlbumOrPlaylist,
+                onToggleLike = vm::toggleLike,
+                onTrackMore = { actionTrack = it }
+            )
+        }
+
+        AnimatedVisibility(
             visible = state.isPlayerExpanded && state.currentTrack != null,
             enter = slideInVertically(initialOffsetY = { it }),
             exit = slideOutVertically(targetOffsetY = { it })
@@ -228,6 +273,17 @@ fun YtmApp(vm: PlayerViewModel = viewModel()) {
                 )
             }
         }
+    }
+
+    if (showAccountSheet) {
+        AccountSheet(
+            accountState = state.accountState,
+            isSyncing = state.isSyncingAccount,
+            onCookiesCaptured = vm::onAccountCookiesCaptured,
+            onSyncNow = vm::syncAccount,
+            onSignOut = vm::signOutAccount,
+            onDismiss = { showAccountSheet = false }
+        )
     }
 
     if (showSettingsSheet) {
@@ -248,13 +304,25 @@ fun YtmApp(vm: PlayerViewModel = viewModel()) {
     }
 
     actionTrack?.let { track ->
+        val isDownloaded = state.downloadedUrls.contains(track.url)
+        val dlProgress = state.downloadingProgress[track.url]
         TrackActionsSheet(
             track = track,
             isLiked = state.likedUrls.contains(track.url),
+            isDownloaded = isDownloaded,
+            downloadProgress = dlProgress,
             onPlayNext = { vm.playNextInQueue(track) },
             onAddToQueue = { vm.addToQueue(track) },
             onAddToPlaylist = { playlistPickerTrack = track },
             onToggleLike = { vm.toggleLike(track) },
+            onDownloadAction = {
+                when {
+                    isDownloaded -> vm.removeDownload(track.url)
+                    dlProgress != null -> vm.cancelDownload(track.url)
+                    else -> vm.downloadTrack(track)
+                }
+            },
+            onViewArtist = { vm.openArtistForTrack(track) },
             onDismiss = { actionTrack = null }
         )
     }
@@ -274,6 +342,7 @@ fun YtmApp(vm: PlayerViewModel = viewModel()) {
 private fun HomeScreen(
     state: PlayerUiState,
     vm: PlayerViewModel,
+    onOpenAccount: () -> Unit,
     onOpenSettings: () -> Unit,
     onTrackMore: (TrackItem) -> Unit
 ) {
@@ -318,6 +387,13 @@ private fun HomeScreen(
                     )
                     IconButton(onClick = { vm.loadHome(isRefresh = true) }) {
                         Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.home_refresh))
+                    }
+                    IconButton(onClick = onOpenAccount) {
+                        Icon(
+                            imageVector = Icons.Rounded.AccountCircle,
+                            contentDescription = stringResource(R.string.account_title),
+                            tint = if (state.accountState.isSignedIn) YtmAccent else Color.White
+                        )
                     }
                     IconButton(onClick = onOpenSettings) {
                         Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.settings_title))
@@ -405,6 +481,8 @@ private fun HomeScreen(
                             track = track,
                             isCurrent = state.currentTrack?.url == track.url,
                             isLiked = state.likedUrls.contains(track.url),
+                            isDownloaded = state.downloadedUrls.contains(track.url),
+                            downloadProgress = state.downloadingProgress[track.url],
                             onToggleLike = { vm.toggleLike(track) },
                             onMoreClick = { onTrackMore(track) },
                             onClick = { vm.playTrack(track, state.moodTracks) }
@@ -513,6 +591,8 @@ private fun HomeScreen(
                             track = track,
                             isCurrent = state.currentTrack?.url == track.url,
                             isLiked = state.likedUrls.contains(track.url),
+                            isDownloaded = state.downloadedUrls.contains(track.url),
+                            downloadProgress = state.downloadingProgress[track.url],
                             onToggleLike = { vm.toggleLike(track) },
                             onMoreClick = { onTrackMore(track) },
                             onClick = { vm.playTrack(track, state.quickPicks) }
@@ -578,7 +658,39 @@ private fun SearchScreen(
                 vm.search()
             })
         )
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = state.searchFilter == 0,
+                onClick = { vm.selectSearchFilter(0) },
+                label = { Text(stringResource(R.string.search_filter_songs)) },
+                leadingIcon = { Icon(Icons.Rounded.MusicNote, null, modifier = Modifier.size(16.dp)) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = Color.White,
+                    selectedLabelColor = Color.Black,
+                    selectedLeadingIconColor = YtmAccent,
+                    containerColor = YtmSurfaceElevated,
+                    labelColor = Color.White
+                ),
+                border = null
+            )
+            FilterChip(
+                selected = state.searchFilter == 1,
+                onClick = { vm.selectSearchFilter(1) },
+                label = { Text(stringResource(R.string.search_filter_artists)) },
+                leadingIcon = { Icon(Icons.Rounded.Person, null, modifier = Modifier.size(16.dp)) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = Color.White,
+                    selectedLabelColor = Color.Black,
+                    selectedLeadingIconColor = YtmAccent,
+                    containerColor = YtmSurfaceElevated,
+                    labelColor = Color.White
+                ),
+                border = null
+            )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
 
         if (state.isSearching) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = YtmAccent)
@@ -590,39 +702,73 @@ private fun SearchScreen(
             Spacer(modifier = Modifier.height(8.dp))
         }
 
-        if (state.searchResults.isEmpty() && !state.isSearching) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        imageVector = if (state.hasSearched) Icons.Rounded.SearchOff else Icons.Rounded.Search,
-                        contentDescription = null,
-                        tint = YtmSubtext.copy(alpha = 0.45f),
-                        modifier = Modifier.size(56.dp)
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = stringResource(
-                            if (state.hasSearched) R.string.search_no_results else R.string.search_empty_prompt
-                        ),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = YtmSubtext
-                    )
+        if (state.searchFilter == 1) {
+            if (state.artistResults.isEmpty() && !state.isSearching) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = if (state.hasSearched) Icons.Rounded.PersonOff else Icons.Rounded.PersonSearch,
+                            contentDescription = null,
+                            tint = YtmSubtext.copy(alpha = 0.45f),
+                            modifier = Modifier.size(56.dp)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = stringResource(
+                                if (state.hasSearched) R.string.search_no_artists else R.string.search_empty_prompt
+                            ),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = YtmSubtext
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom = 20.dp)) {
+                    items(state.artistResults, key = { "ar_${it.url}" }) { artist ->
+                        ArtistListRow(artist = artist) {
+                            focusManager.clearFocus()
+                            vm.openArtist(artist.url, fallbackName = artist.name)
+                        }
+                    }
                 }
             }
         } else {
-            LazyColumn(modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom = 20.dp)) {
-                items(state.searchResults, key = { "sr_${it.url}" }) { track ->
-                    TrackListRow(
-                        track = track,
-                        isCurrent = state.currentTrack?.url == track.url,
-                        isLiked = state.likedUrls.contains(track.url),
-                        onToggleLike = { vm.toggleLike(track) },
-                        onMoreClick = { onTrackMore(track) },
-                        onClick = {
-                            focusManager.clearFocus()
-                            vm.playTrack(track, state.searchResults)
-                        }
-                    )
+            if (state.searchResults.isEmpty() && !state.isSearching) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = if (state.hasSearched) Icons.Rounded.SearchOff else Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = YtmSubtext.copy(alpha = 0.45f),
+                            modifier = Modifier.size(56.dp)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = stringResource(
+                                if (state.hasSearched) R.string.search_no_results else R.string.search_empty_prompt
+                            ),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = YtmSubtext
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom = 20.dp)) {
+                    items(state.searchResults, key = { "sr_${it.url}" }) { track ->
+                        TrackListRow(
+                            track = track,
+                            isCurrent = state.currentTrack?.url == track.url,
+                            isLiked = state.likedUrls.contains(track.url),
+                            isDownloaded = state.downloadedUrls.contains(track.url),
+                            downloadProgress = state.downloadingProgress[track.url],
+                            onToggleLike = { vm.toggleLike(track) },
+                            onMoreClick = { onTrackMore(track) },
+                            onClick = {
+                                focusManager.clearFocus()
+                                vm.playTrack(track, state.searchResults)
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -743,11 +889,122 @@ private fun LibraryScreen(
                         border = null
                     )
                 }
+                item {
+                    FilterChip(
+                        selected = selectedFilter == 3,
+                        onClick = { selectedFilter = 3 },
+                        label = { Text(stringResource(R.string.library_downloads_chip, state.downloads.size)) },
+                        leadingIcon = { Icon(Icons.Rounded.DownloadDone, null, modifier = Modifier.size(16.dp)) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Color.White,
+                            selectedLabelColor = Color.Black,
+                            selectedLeadingIconColor = YtmAccent,
+                            containerColor = YtmSurfaceElevated,
+                            labelColor = Color.White
+                        ),
+                        border = null
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            if (selectedFilter == 2) {
+            if (selectedFilter == 3) {
+                if (state.downloads.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = stringResource(R.string.library_downloads_empty),
+                            color = YtmSubtext,
+                            style = MaterialTheme.typography.bodyMedium,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 24.dp)
+                        )
+                    }
+                } else {
+                    val totalBytes = remember(state.downloads) {
+                        state.downloads.sumOf { it.fileSizeBytes }
+                    }
+                    val offlineTracks = remember(state.downloads) {
+                        state.downloads.map { it.toTrackItem() }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(
+                                R.string.downloads_storage_fmt,
+                                DownloadManager.formatBytes(totalBytes)
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = YtmSubtext,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
+                            onClick = {
+                                offlineTracks.firstOrNull()?.let { vm.playTrack(it, offlineTracks) }
+                            }
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, null, tint = YtmAccent, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(stringResource(R.string.action_play_all), color = YtmAccent)
+                        }
+                    }
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 24.dp)
+                    ) {
+                        items(state.downloads, key = { "dl_${it.url}" }) { entity ->
+                            val track = entity.toTrackItem()
+                            val isCurrent = state.currentTrack?.url == track.url
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(role = Role.Button) { vm.playTrack(track, offlineTracks) }
+                                    .background(if (isCurrent) YtmAccent.copy(alpha = 0.14f) else Color.Transparent)
+                                    .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                ArtworkBox(
+                                    model = track.thumbnailUrl,
+                                    contentDescription = track.title,
+                                    modifier = Modifier
+                                        .size(52.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        track.title,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isCurrent) YtmAccent else Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        "${track.artist} • ${DownloadManager.formatBytes(entity.fileSizeBytes)} • ${entity.bitrateKbps} kbps",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = YtmSubtext,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                IconButton(onClick = { vm.removeDownload(track.url) }) {
+                                    Icon(
+                                        Icons.Rounded.DeleteOutline,
+                                        contentDescription = stringResource(R.string.action_download_remove),
+                                        tint = YtmSubtext,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (selectedFilter == 2) {
                 if (state.playlists.isEmpty()) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Column(
@@ -833,6 +1090,8 @@ private fun LibraryScreen(
                                 track = track,
                                 isCurrent = state.currentTrack?.url == track.url,
                                 isLiked = state.likedUrls.contains(track.url),
+                                isDownloaded = state.downloadedUrls.contains(track.url),
+                                downloadProgress = state.downloadingProgress[track.url],
                                 onToggleLike = { vm.toggleLike(track) },
                                 onMoreClick = { onTrackMore(track) },
                                 onClick = { vm.playTrack(track, tracks) }

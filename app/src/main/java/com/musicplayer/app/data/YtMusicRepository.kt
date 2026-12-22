@@ -8,9 +8,14 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.extractor.channel.ChannelInfo
+import org.schabi.newpipe.extractor.channel.ChannelInfoItem
+import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo
+import org.schabi.newpipe.extractor.channel.tabs.ChannelTabs
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo
+import org.schabi.newpipe.extractor.playlist.PlaylistInfoItem
 import org.schabi.newpipe.extractor.search.SearchInfo
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory
 import org.schabi.newpipe.extractor.stream.StreamInfo
@@ -23,7 +28,38 @@ data class TrackItem(
     val url: String,
     val thumbnailUrl: String?,
     val durationSeconds: Long,
-    val viewCount: Long = -1L
+    val viewCount: Long = -1L,
+    val uploaderUrl: String? = null
+)
+
+data class ArtistItem(
+    val name: String,
+    val url: String,
+    val avatarUrl: String?,
+    val subscriberCount: Long,
+    val description: String
+)
+
+data class AlbumItem(
+    val title: String,
+    val url: String,
+    val thumbnailUrl: String?,
+    val uploaderName: String,
+    val streamCount: Long
+)
+
+data class ArtistDetails(
+    val name: String,
+    val url: String,
+    val avatarUrl: String?,
+    val bannerUrl: String?,
+    val subscriberCount: Long,
+    val isVerified: Boolean,
+    val description: String,
+    val topTracks: List<TrackItem>,
+    val albums: List<AlbumItem>,
+    val videos: List<TrackItem>,
+    val playlists: List<AlbumItem>
 )
 
 data class TrackDetails(
@@ -37,7 +73,8 @@ data class TrackDetails(
     val uploadDate: String,
     val description: String,
     val audioBitrateKbps: Int,
-    val audioFormat: String
+    val audioFormat: String,
+    val uploaderUrl: String? = null
 )
 
 data class ResolvedPlayback(
@@ -133,6 +170,21 @@ class YtMusicRepository {
         }
     }
 
+    suspend fun getPlaylistTracks(playlistUrl: String): List<TrackItem> =
+        withContext(Dispatchers.IO) {
+            try {
+                val playlistInfo = PlaylistInfo.getInfo(ServiceList.YouTube, playlistUrl)
+                playlistInfo.relatedItems
+                    .filterIsInstance<StreamInfoItem>()
+                    .map { it.toTrackItem() }
+                    .distinctBy { it.url }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                throw mapReadableError(t)
+            }
+        }
+
     suspend fun searchSongs(query: String): List<TrackItem> = withContext(Dispatchers.IO) {
         try {
             val youtube = ServiceList.YouTube
@@ -147,6 +199,134 @@ class YtMusicRepository {
                 .filterIsInstance<StreamInfoItem>()
                 .map { it.toTrackItem() }
                 .distinctBy { it.url }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            throw mapReadableError(t)
+        }
+    }
+
+    suspend fun searchArtists(query: String): List<ArtistItem> = withContext(Dispatchers.IO) {
+        try {
+            val youtube = ServiceList.YouTube
+            val musicHandler = youtube.searchQHFactory.fromQuery(
+                query,
+                listOf(YoutubeSearchQueryHandlerFactory.MUSIC_ARTISTS),
+                ""
+            )
+            val musicResults = runCatchingCancellable {
+                SearchInfo.getInfo(youtube, musicHandler).relatedItems
+                    .filterIsInstance<ChannelInfoItem>()
+                    .map { it.toArtistItem() }
+                    .distinctBy { it.url }
+            }.getOrDefault(emptyList())
+
+            if (musicResults.isNotEmpty()) {
+                musicResults
+            } else {
+                val channelHandler = youtube.searchQHFactory.fromQuery(
+                    query,
+                    listOf(YoutubeSearchQueryHandlerFactory.CHANNELS),
+                    ""
+                )
+                SearchInfo.getInfo(youtube, channelHandler).relatedItems
+                    .filterIsInstance<ChannelInfoItem>()
+                    .map { it.toArtistItem() }
+                    .distinctBy { it.url }
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            throw mapReadableError(t)
+        }
+    }
+
+    suspend fun getArtistDetails(artistUrl: String): ArtistDetails = withContext(Dispatchers.IO) {
+        try {
+            val youtube = ServiceList.YouTube
+            val info = ChannelInfo.getInfo(youtube, artistUrl)
+            val tabs = info.tabs
+
+            val tracksTab = tabs.firstOrNull { it.contentFilters.contains(ChannelTabs.TRACKS) }
+            val videosTab = tabs.firstOrNull { it.contentFilters.contains(ChannelTabs.VIDEOS) }
+            val albumsTab = tabs.firstOrNull { it.contentFilters.contains(ChannelTabs.ALBUMS) }
+            val playlistsTab = tabs.firstOrNull { it.contentFilters.contains(ChannelTabs.PLAYLISTS) }
+
+            val (topTracks, videos, albums, playlists) = coroutineScope {
+                val tracksDeferred = async {
+                    tracksTab?.let { tab ->
+                        runCatchingCancellable {
+                            ChannelTabInfo.getInfo(youtube, tab).relatedItems
+                                .filterIsInstance<StreamInfoItem>()
+                                .map { it.toTrackItem() }
+                                .distinctBy { it.url }
+                                .take(25)
+                        }.getOrDefault(emptyList())
+                    }.orEmpty()
+                }
+                val videosDeferred = async {
+                    videosTab?.let { tab ->
+                        runCatchingCancellable {
+                            ChannelTabInfo.getInfo(youtube, tab).relatedItems
+                                .filterIsInstance<StreamInfoItem>()
+                                .map { it.toTrackItem() }
+                                .distinctBy { it.url }
+                                .take(25)
+                        }.getOrDefault(emptyList())
+                    }.orEmpty()
+                }
+                val albumsDeferred = async {
+                    albumsTab?.let { tab ->
+                        runCatchingCancellable {
+                            ChannelTabInfo.getInfo(youtube, tab).relatedItems
+                                .filterIsInstance<PlaylistInfoItem>()
+                                .map { it.toAlbumItem() }
+                                .distinctBy { it.url }
+                                .take(20)
+                        }.getOrDefault(emptyList())
+                    }.orEmpty()
+                }
+                val playlistsDeferred = async {
+                    playlistsTab?.let { tab ->
+                        runCatchingCancellable {
+                            ChannelTabInfo.getInfo(youtube, tab).relatedItems
+                                .filterIsInstance<PlaylistInfoItem>()
+                                .map { it.toAlbumItem() }
+                                .distinctBy { it.url }
+                                .take(20)
+                        }.getOrDefault(emptyList())
+                    }.orEmpty()
+                }
+                listOf(
+                    tracksDeferred.await(),
+                    videosDeferred.await(),
+                    albumsDeferred.await(),
+                    playlistsDeferred.await()
+                )
+            }
+
+            @Suppress("UNCHECKED_CAST")
+            val resolvedTopTracks = (topTracks as List<TrackItem>).ifEmpty { videos as List<TrackItem> }
+            @Suppress("UNCHECKED_CAST")
+            val resolvedVideos = videos as List<TrackItem>
+            @Suppress("UNCHECKED_CAST")
+            val resolvedAlbums = albums as List<AlbumItem>
+            @Suppress("UNCHECKED_CAST")
+            val resolvedPlaylists = playlists as List<AlbumItem>
+
+            ArtistDetails(
+                name = info.name.orEmpty().ifBlank { "Unknown Artist" },
+                url = info.url.orEmpty().ifBlank { artistUrl },
+                avatarUrl = info.avatars.maxByOrNull { it.width }?.url,
+                bannerUrl = info.banners.maxByOrNull { it.width }?.url,
+                subscriberCount = info.subscriberCount,
+                isVerified = info.isVerified,
+                description = info.description.orEmpty().trim(),
+                topTracks = resolvedTopTracks,
+                albums = resolvedAlbums,
+                videos = if (resolvedTopTracks === resolvedVideos) emptyList() else resolvedVideos,
+                playlists = resolvedPlaylists
+            )
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
@@ -198,7 +378,8 @@ class YtMusicRepository {
                 uploadDate = streamInfo.textualUploadDate.orEmpty().ifBlank { "Unknown" },
                 description = cleanDescription,
                 audioBitrateKbps = selectedAudio.averageBitrate,
-                audioFormat = selectedAudio.format?.name ?: "AUDIO"
+                audioFormat = selectedAudio.format?.name ?: "AUDIO",
+                uploaderUrl = streamInfo.uploaderUrl?.ifBlank { null } ?: track.uploaderUrl
             )
 
             ResolvedPlayback(
@@ -219,7 +400,24 @@ class YtMusicRepository {
         url = url,
         thumbnailUrl = thumbnails.maxByOrNull { it.width }?.url,
         durationSeconds = duration,
-        viewCount = viewCount
+        viewCount = viewCount,
+        uploaderUrl = uploaderUrl?.ifBlank { null }
+    )
+
+    private fun ChannelInfoItem.toArtistItem(): ArtistItem = ArtistItem(
+        name = name.orEmpty().ifBlank { "Unknown Artist" },
+        url = url,
+        avatarUrl = thumbnails.maxByOrNull { it.width }?.url,
+        subscriberCount = subscriberCount,
+        description = description.orEmpty().trim()
+    )
+
+    private fun PlaylistInfoItem.toAlbumItem(): AlbumItem = AlbumItem(
+        title = name.orEmpty().ifBlank { "Untitled" },
+        url = url,
+        thumbnailUrl = thumbnails.maxByOrNull { it.width }?.url,
+        uploaderName = uploaderName.orEmpty(),
+        streamCount = streamCount
     )
 
     companion object {
