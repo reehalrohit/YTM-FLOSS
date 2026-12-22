@@ -42,10 +42,12 @@ fun SettingsSheet(
     onToggleAutoplay: (Boolean) -> Unit,
     onToggleDynamicColors: (Boolean) -> Unit,
     onClearHistory: () -> Unit,
+    onOpenAbout: () -> Unit,
     onDismiss: () -> Unit
 ) {
     var showRegionPicker by remember { mutableStateOf(false) }
     var showQualityPicker by remember { mutableStateOf(false) }
+    val versionInfo = rememberAppVersionInfo()
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -108,13 +110,28 @@ fun SettingsSheet(
                     onDismiss()
                 }
             )
+            SettingsRow(
+                icon = Icons.Rounded.Info,
+                title = stringResource(R.string.settings_about_title),
+                subtitle = stringResource(R.string.settings_about_subtitle),
+                onClick = {
+                    onDismiss()
+                    onOpenAbout()
+                }
+            )
 
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = stringResource(R.string.settings_version_footer),
+                text = stringResource(R.string.settings_version_footer, versionInfo.versionName),
                 style = MaterialTheme.typography.labelSmall,
                 color = YtmSubtext,
-                modifier = Modifier.align(Alignment.CenterHorizontally)
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .clickable(role = Role.Button) {
+                        onDismiss()
+                        onOpenAbout()
+                    }
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
             )
         }
     }
