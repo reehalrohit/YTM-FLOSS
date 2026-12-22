@@ -25,6 +25,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.musicplayer.app.MainActivity
 import com.musicplayer.app.data.OkHttpDownloader
+import com.musicplayer.app.data.SettingsStore
 import com.musicplayer.app.data.TrackItem
 import com.musicplayer.app.data.YtMusicRepository
 import kotlinx.coroutines.CancellationException
@@ -41,11 +42,13 @@ class MusicPlaybackService : MediaSessionService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val repository by lazy { YtMusicRepository() }
+    private val settingsStore by lazy { SettingsStore.getInstance(this) }
 
     private var mediaSession: MediaSession? = null
     private var exoPlayer: ExoPlayer? = null
     private var resolveJob: Job? = null
     private var sleepTimerJob: Job? = null
+    private var retriedTrackUrl: String? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -84,13 +87,15 @@ class MusicPlaybackService : MediaSessionService() {
 
             override fun isCommandAvailable(command: Int): Boolean = when (command) {
                 Player.COMMAND_SEEK_TO_NEXT,
-                Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> PlaybackStore.hasNext()
+                Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM ->
+                    PlaybackStore.hasNext(settingsStore.settings.value.autoplayRelated)
                 Player.COMMAND_SEEK_TO_PREVIOUS,
                 Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> PlaybackStore.hasPrevious()
                 else -> super.isCommandAvailable(command)
             }
 
-            override fun hasNextMediaItem(): Boolean = PlaybackStore.hasNext()
+            override fun hasNextMediaItem(): Boolean =
+                PlaybackStore.hasNext(settingsStore.settings.value.autoplayRelated)
 
             override fun hasPreviousMediaItem(): Boolean = PlaybackStore.hasPrevious()
 
@@ -144,6 +149,21 @@ class MusicPlaybackService : MediaSessionService() {
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            val currentTrack = PlaybackStore.state.value.currentTrack
+            if (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS &&
+                currentTrack != null &&
+                retriedTrackUrl != currentTrack.url
+            ) {
+                retriedTrackUrl = currentTrack.url
+                val resumePos = (exoPlayer?.currentPosition ?: PlaybackStore.position.value.positionMs)
+                    .coerceAtLeast(0L)
+                PlaybackStore.update {
+                    it.copy(isBuffering = true, playerError = null)
+                }
+                resolveAndPlay(currentTrack, startPositionMs = resumePos, isRetry = true)
+                return
+            }
+
             val friendly = when (error.errorCode) {
                 PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ->
                     "Stream expired or blocked by server. Tap next or retry."
@@ -187,7 +207,7 @@ class MusicPlaybackService : MediaSessionService() {
         ): ListenableFuture<SessionResult> {
             when (customCommand.customAction) {
                 PlaybackStore.CMD_PLAY_CURRENT -> {
-                    PlaybackStore.state.value.currentTrack?.let(::resolveAndPlay)
+                    PlaybackStore.state.value.currentTrack?.let { resolveAndPlay(it) }
                 }
                 PlaybackStore.CMD_PLAY_NEXT -> playNext(autoAdvance = false)
                 PlaybackStore.CMD_PLAY_PREVIOUS -> playPrevious()
@@ -205,11 +225,17 @@ class MusicPlaybackService : MediaSessionService() {
         }
     }
 
-    private fun resolveAndPlay(track: TrackItem) {
+    private fun resolveAndPlay(
+        track: TrackItem,
+        startPositionMs: Long = 0L,
+        isRetry: Boolean = false
+    ) {
+        if (!isRetry) retriedTrackUrl = null
         resolveJob?.cancel()
         resolveJob = serviceScope.launch {
             try {
-                val resolved = repository.resolvePlayback(track)
+                val quality = settingsStore.settings.value.audioQuality
+                val resolved = repository.resolvePlayback(track, audioQuality = quality)
                 val updatedTrack = track.copy(
                     title = resolved.details.title,
                     artist = resolved.details.artist,
@@ -228,9 +254,10 @@ class MusicPlaybackService : MediaSessionService() {
                     .setMediaMetadata(metadata)
                     .build()
 
+                val autoplay = settingsStore.settings.value.autoplayRelated
                 PlaybackStore.update { state ->
                     val enrichedQueue = when {
-                        state.queue.size <= 1 && resolved.relatedTracks.isNotEmpty() -> {
+                        autoplay && state.queue.size <= 1 && resolved.relatedTracks.isNotEmpty() -> {
                             (listOf(updatedTrack) + resolved.relatedTracks).distinctBy { it.url }
                         }
                         else -> state.queue.map { existing ->
@@ -257,7 +284,11 @@ class MusicPlaybackService : MediaSessionService() {
                 }
 
                 exoPlayer?.apply {
-                    setMediaItem(mediaItem)
+                    if (startPositionMs > 0L) {
+                        setMediaItem(mediaItem, startPositionMs)
+                    } else {
+                        setMediaItem(mediaItem)
+                    }
                     setPlaybackParameters(PlaybackParameters(PlaybackStore.state.value.playbackSpeed))
                     prepare()
                     play()
@@ -286,7 +317,9 @@ class MusicPlaybackService : MediaSessionService() {
             PlaybackStore.updatePosition(0L, PlaybackStore.position.value.durationMs)
             return
         }
-        val next = PlaybackStore.selectNextTrack() ?: return
+        val next = PlaybackStore.selectNextTrack(
+            autoplayRelated = if (autoAdvance) settingsStore.settings.value.autoplayRelated else true
+        ) ?: return
         resolveAndPlay(next)
     }
 

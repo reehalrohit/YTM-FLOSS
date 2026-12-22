@@ -10,14 +10,17 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
+import com.musicplayer.app.data.AppSettings
+import com.musicplayer.app.data.AudioQuality
 import com.musicplayer.app.data.LibraryStore
 import com.musicplayer.app.data.LyricsRepository
 import com.musicplayer.app.data.LyricsResult
+import com.musicplayer.app.data.PlaylistSummary
+import com.musicplayer.app.data.SettingsStore
 import com.musicplayer.app.data.TrackDetails
 import com.musicplayer.app.data.TrackItem
 import com.musicplayer.app.data.YtMusicRepository
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,7 +31,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 data class MoodCategory(val label: String, val query: String)
 
@@ -36,18 +38,24 @@ data class PlayerUiState(
     val selectedTab: Int = 0, // 0 = Home, 1 = Search, 2 = Library
     val selectedMood: String = "All",
     val isHomeLoading: Boolean = true,
+    val isHomeRefreshing: Boolean = false,
     val isMoodLoading: Boolean = false,
     val homeError: String? = null,
-    val indiaCharts: List<TrackItem> = emptyList(),
+    val regionalCharts: List<TrackItem> = emptyList(),
     val globalCharts: List<TrackItem> = emptyList(),
     val quickPicks: List<TrackItem> = emptyList(),
     val moodTracks: List<TrackItem> = emptyList(),
     val recommendations: List<TrackItem> = emptyList(),
     val recommendationSeedTitle: String? = null,
 
+    val settings: AppSettings = AppSettings(),
+
     val likedTracks: List<TrackItem> = emptyList(),
     val recentTracks: List<TrackItem> = emptyList(),
     val likedUrls: Set<String> = emptySet(),
+    val playlists: List<PlaylistSummary> = emptyList(),
+    val activePlaylistId: Long? = null,
+    val activePlaylistTracks: List<TrackItem> = emptyList(),
 
     val query: String = "",
     val hasSearched: Boolean = false,
@@ -71,7 +79,8 @@ data class PlayerUiState(
     val playbackSpeed: Float = 1.0f,
     val sleepTimerRemainingSec: Int? = null,
     val isPlayerExpanded: Boolean = false,
-    val playerError: String? = null
+    val playerError: String? = null,
+    val userMessage: String? = null
 )
 
 class PlayerViewModel(application: Application) : AndroidViewModel(application) {
@@ -82,15 +91,16 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         MoodCategory("Hindi", "Top Bollywood Hindi Songs"),
         MoodCategory("Hip-Hop", "Desi Hip Hop Rap Hits"),
         MoodCategory("Lo-Fi", "Hindi Punjabi Lofi Chill Beats"),
-        MoodCategory("Workout", "High Energy Punjabi Gym Workout Songs"),
+        MoodCategory("Workout", "High Energy Gym Workout Songs"),
         MoodCategory("90s Retro", "90s Bollywood Evergreen Hit Songs")
     )
 
     private val repository = YtMusicRepository()
     private val lyricsRepository = LyricsRepository()
     private val libraryStore = LibraryStore(application)
+    private val settingsStore = SettingsStore.getInstance(application)
 
-    private val _uiState = MutableStateFlow(PlayerUiState())
+    private val _uiState = MutableStateFlow(PlayerUiState(settings = settingsStore.settings.value))
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
 
     val playbackPosition: StateFlow<PlaybackPosition> = PlaybackStore.position
@@ -106,26 +116,55 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var moodJob: Job? = null
     private var searchJob: Job? = null
     private var lyricsJob: Job? = null
+    private var activePlaylistJob: Job? = null
 
     init {
-        loadLibraryFromDisk()
+        observeSettings()
+        observeLibraryDatabase()
         observePlaybackStore()
         observeProgressWhilePlaying()
         connectMediaController(application)
         loadHome()
     }
 
-    private fun loadLibraryFromDisk() {
+    private fun observeSettings() {
         viewModelScope.launch {
-            val (liked, recent) = withContext(Dispatchers.IO) {
-                libraryStore.getLikedTracks() to libraryStore.getRecentTracks()
+            settingsStore.settings.collect { settings ->
+                _uiState.update { it.copy(settings = settings) }
             }
-            _uiState.update {
-                it.copy(
-                    likedTracks = liked,
-                    likedUrls = liked.map { t -> t.url }.toSet(),
-                    recentTracks = recent
-                )
+        }
+    }
+
+    private fun observeLibraryDatabase() {
+        viewModelScope.launch {
+            libraryStore.migrateLegacyPrefsIfNeeded()
+        }
+        viewModelScope.launch {
+            libraryStore.likedTracksFlow.collect { liked ->
+                _uiState.update {
+                    it.copy(
+                        likedTracks = liked,
+                        likedUrls = liked.map { t -> t.url }.toSet()
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            libraryStore.recentTracksFlow.collect { recent ->
+                _uiState.update { it.copy(recentTracks = recent) }
+            }
+        }
+        viewModelScope.launch {
+            libraryStore.playlistsFlow.collect { playlists ->
+                _uiState.update { state ->
+                    val stillExists = state.activePlaylistId == null ||
+                        playlists.any { it.id == state.activePlaylistId }
+                    state.copy(
+                        playlists = playlists,
+                        activePlaylistId = if (stillExists) state.activePlaylistId else null,
+                        activePlaylistTracks = if (stillExists) state.activePlaylistTracks else emptyList()
+                    )
+                }
             }
         }
     }
@@ -137,7 +176,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 if (trackChanged && playback.currentTrack != null) {
                     lastLyricsTrackUrl = playback.currentTrack.url
                     loadLyrics(playback.currentTrack.title, playback.currentTrack.artist)
-                    recordRecentAsync(playback.currentTrack)
+                    viewModelScope.launch { libraryStore.recordRecent(playback.currentTrack) }
                 }
 
                 _uiState.update { state ->
@@ -244,16 +283,24 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(selectedTab = index) }
     }
 
-    fun loadHome() {
+    fun loadHome(isRefresh: Boolean = false) {
         homeJob?.cancel()
         homeJob = viewModelScope.launch {
-            _uiState.update { it.copy(isHomeLoading = true, homeError = null) }
+            _uiState.update {
+                it.copy(
+                    isHomeLoading = !isRefresh,
+                    isHomeRefreshing = isRefresh,
+                    homeError = null
+                )
+            }
             try {
-                val feed = repository.loadHomeFeed()
+                val region = settingsStore.settings.value.region
+                val feed = repository.loadHomeFeed(region)
                 _uiState.update {
                     it.copy(
                         isHomeLoading = false,
-                        indiaCharts = feed.indiaCharts,
+                        isHomeRefreshing = false,
+                        regionalCharts = feed.regionalCharts,
                         globalCharts = feed.globalCharts,
                         quickPicks = feed.quickPicks
                     )
@@ -262,7 +309,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 throw ce
             } catch (err: Throwable) {
                 _uiState.update {
-                    it.copy(isHomeLoading = false, homeError = err.message ?: "Failed to load charts")
+                    it.copy(
+                        isHomeLoading = false,
+                        isHomeRefreshing = false,
+                        homeError = err.message ?: "Failed to load charts"
+                    )
                 }
             }
         }
@@ -325,37 +376,87 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    // --- Library & Custom Playlists ---
+
     fun toggleLike(track: TrackItem) {
         viewModelScope.launch {
-            val updated = withContext(Dispatchers.IO) {
-                libraryStore.toggleLike(track)
-            }
-            _uiState.update {
-                it.copy(
-                    likedTracks = updated,
-                    likedUrls = updated.map { t -> t.url }.toSet()
-                )
-            }
+            val liked = libraryStore.toggleLike(track)
+            showMessage(if (liked) "Saved to Liked Songs" else "Removed from Liked Songs")
         }
     }
 
     fun clearHistory() {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                libraryStore.clearRecent()
-            }
-            _uiState.update { it.copy(recentTracks = emptyList()) }
+            libraryStore.clearRecent()
+            showMessage("Listening history cleared")
         }
     }
 
-    private fun recordRecentAsync(track: TrackItem) {
+    fun createPlaylist(name: String, initialTrack: TrackItem? = null) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
         viewModelScope.launch {
-            val updated = withContext(Dispatchers.IO) {
-                libraryStore.recordRecent(track)
+            val id = libraryStore.createPlaylist(trimmed)
+            if (initialTrack != null) {
+                libraryStore.addTrackToPlaylist(id, initialTrack)
+                showMessage("Added to \"$trimmed\"")
+            } else {
+                showMessage("Created playlist \"$trimmed\"")
             }
-            _uiState.update { it.copy(recentTracks = updated) }
         }
     }
+
+    fun renamePlaylist(playlistId: Long, newName: String) {
+        viewModelScope.launch {
+            libraryStore.renamePlaylist(playlistId, newName)
+            showMessage("Playlist renamed")
+        }
+    }
+
+    fun deletePlaylist(playlistId: Long) {
+        viewModelScope.launch {
+            libraryStore.deletePlaylist(playlistId)
+            showMessage("Playlist deleted")
+        }
+    }
+
+    fun openPlaylist(playlistId: Long?) {
+        activePlaylistJob?.cancel()
+        if (playlistId == null) {
+            _uiState.update { it.copy(activePlaylistId = null, activePlaylistTracks = emptyList()) }
+            return
+        }
+        _uiState.update { it.copy(activePlaylistId = playlistId, activePlaylistTracks = emptyList()) }
+        activePlaylistJob = viewModelScope.launch {
+            libraryStore.observePlaylistTracks(playlistId).collect { tracks ->
+                _uiState.update { it.copy(activePlaylistTracks = tracks) }
+            }
+        }
+    }
+
+    fun addTrackToPlaylist(playlistId: Long, playlistName: String, track: TrackItem) {
+        viewModelScope.launch {
+            val added = libraryStore.addTrackToPlaylist(playlistId, track)
+            showMessage(
+                if (added) "Added to \"$playlistName\"" else "Already in \"$playlistName\""
+            )
+        }
+    }
+
+    fun removeTrackFromPlaylist(playlistId: Long, trackUrl: String) {
+        viewModelScope.launch {
+            libraryStore.removeTrackFromPlaylist(playlistId, trackUrl)
+            showMessage("Removed from playlist")
+        }
+    }
+
+    fun movePlaylistTrack(playlistId: Long, fromIndex: Int, toIndex: Int) {
+        viewModelScope.launch {
+            libraryStore.movePlaylistTrack(playlistId, fromIndex, toIndex)
+        }
+    }
+
+    // --- Queue & Playback ---
 
     fun playTrack(
         track: TrackItem,
@@ -376,6 +477,64 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         } else {
             pendingPlayCommand = true
         }
+    }
+
+    fun playNextInQueue(track: TrackItem) {
+        if (_uiState.value.currentTrack == null) {
+            playTrack(track, openPlayer = false)
+            return
+        }
+        PlaybackStore.playNextInQueue(track)
+        showMessage("Playing next: ${track.title}")
+    }
+
+    fun addToQueue(track: TrackItem) {
+        if (_uiState.value.currentTrack == null) {
+            playTrack(track, openPlayer = false)
+            return
+        }
+        val added = PlaybackStore.addToQueue(track)
+        showMessage(if (added) "Added to queue" else "Already in queue")
+    }
+
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        PlaybackStore.moveQueueItem(fromIndex, toIndex)
+    }
+
+    fun removeFromQueue(trackUrl: String) {
+        if (PlaybackStore.removeFromQueue(trackUrl)) {
+            showMessage("Removed from queue")
+        }
+    }
+
+    // --- Settings ---
+
+    fun setRegion(regionCode: String) {
+        if (regionCode == settingsStore.settings.value.regionCode) return
+        settingsStore.setRegion(regionCode)
+        _uiState.update { it.copy(selectedMood = "All") }
+        loadHome(isRefresh = false)
+    }
+
+    fun setAudioQuality(quality: AudioQuality) {
+        settingsStore.setAudioQuality(quality)
+        showMessage("Audio quality: ${quality.label}")
+    }
+
+    fun setAutoplayRelated(enabled: Boolean) {
+        settingsStore.setAutoplayRelated(enabled)
+    }
+
+    fun setDynamicColors(enabled: Boolean) {
+        settingsStore.setDynamicColors(enabled)
+    }
+
+    fun consumeUserMessage() {
+        _uiState.update { it.copy(userMessage = null) }
+    }
+
+    private fun showMessage(msg: String) {
+        _uiState.update { it.copy(userMessage = msg) }
     }
 
     fun loadLyrics(title: String, artist: String) {
@@ -434,7 +593,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         if (mediaController != null) {
             sendCustomCommand(PlaybackStore.CMD_PLAY_NEXT)
         } else {
-            val next = PlaybackStore.selectNextTrack() ?: return
+            val next = PlaybackStore.selectNextTrack(settingsStore.settings.value.autoplayRelated) ?: return
             playTrack(next, PlaybackStore.state.value.queue, openPlayer = false)
         }
     }
@@ -470,6 +629,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         moodJob?.cancel()
         searchJob?.cancel()
         lyricsJob?.cancel()
+        activePlaylistJob?.cancel()
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null
         mediaController = null

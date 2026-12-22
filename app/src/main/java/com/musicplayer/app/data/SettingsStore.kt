@@ -1,0 +1,187 @@
+package com.musicplayer.app.data
+
+import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.util.Locale
+
+enum class AudioQuality(val label: String, val targetBitrateKbps: Int) {
+    HIGH("High (Best)", Int.MAX_VALUE),
+    MEDIUM("Balanced (~128 kbps)", 128),
+    LOW("Data Saver (Lowest)", 0)
+}
+
+data class ChartRegion(
+    val code: String,
+    val label: String,
+    val chartTitle: String,
+    val playlistUrl: String?,
+    val fallbackQuery: String,
+    val quickPicksQuery: String
+)
+
+data class AppSettings(
+    val regionCode: String = DEFAULT_REGION_CODE,
+    val audioQuality: AudioQuality = AudioQuality.HIGH,
+    val autoplayRelated: Boolean = true,
+    val dynamicColors: Boolean = true
+) {
+    val region: ChartRegion
+        get() = SUPPORTED_REGIONS.firstOrNull { it.code == regionCode } ?: SUPPORTED_REGIONS.first()
+
+    companion object {
+        val SUPPORTED_REGIONS = listOf(
+            ChartRegion(
+                code = "IN",
+                label = "India",
+                chartTitle = "Top Charts • India",
+                playlistUrl = "https://www.youtube.com/playlist?list=PL4fGSI1pDJn40WjZ6utkIuj2rNg-7iGsq",
+                fallbackQuery = "Top Punjabi Hindi Trending Songs India",
+                quickPicksQuery = "Latest Punjabi and Bollywood Hit Songs"
+            ),
+            ChartRegion(
+                code = "US",
+                label = "United States",
+                chartTitle = "Top Charts • US",
+                playlistUrl = null,
+                fallbackQuery = "Top US Billboard Hit Songs Official Audio",
+                quickPicksQuery = "Trending Pop Hip Hop Songs US"
+            ),
+            ChartRegion(
+                code = "GB",
+                label = "United Kingdom",
+                chartTitle = "Top Charts • UK",
+                playlistUrl = null,
+                fallbackQuery = "Top UK Singles Chart Hit Songs Official Audio",
+                quickPicksQuery = "Trending UK Pop and Rap Songs"
+            ),
+            ChartRegion(
+                code = "CA",
+                label = "Canada",
+                chartTitle = "Top Charts • Canada",
+                playlistUrl = null,
+                fallbackQuery = "Top Canada Trending Songs Official Audio",
+                quickPicksQuery = "Latest Canadian Pop and Hip Hop Hits"
+            ),
+            ChartRegion(
+                code = "AU",
+                label = "Australia",
+                chartTitle = "Top Charts • Australia",
+                playlistUrl = null,
+                fallbackQuery = "Top Australia ARIA Hit Songs Official Audio",
+                quickPicksQuery = "Trending Songs Australia"
+            ),
+            ChartRegion(
+                code = "DE",
+                label = "Germany",
+                chartTitle = "Top Charts • Germany",
+                playlistUrl = null,
+                fallbackQuery = "Top Germany Charts Hit Songs Official Audio",
+                quickPicksQuery = "Trending German and Pop Songs"
+            ),
+            ChartRegion(
+                code = "JP",
+                label = "Japan",
+                chartTitle = "Top Charts • Japan",
+                playlistUrl = null,
+                fallbackQuery = "Top J-Pop Trending Songs Japan Official Audio",
+                quickPicksQuery = "Latest Japanese Hit Songs"
+            ),
+            ChartRegion(
+                code = "KR",
+                label = "South Korea",
+                chartTitle = "Top Charts • South Korea",
+                playlistUrl = null,
+                fallbackQuery = "Top K-Pop Hit Songs Official Audio",
+                quickPicksQuery = "Trending K-Pop Songs"
+            ),
+            ChartRegion(
+                code = "BR",
+                label = "Brazil",
+                chartTitle = "Top Charts • Brazil",
+                playlistUrl = null,
+                fallbackQuery = "Top Brazil Hit Songs Official Audio",
+                quickPicksQuery = "Trending Brazilian Music Hits"
+            )
+        )
+
+        val DEFAULT_REGION_CODE: String
+            get() {
+                val country = Locale.getDefault().country.uppercase(Locale.US)
+                return if (SUPPORTED_REGIONS.any { it.code == country }) country else "IN"
+            }
+
+        const val GLOBAL_CHART_URL =
+            "https://www.youtube.com/playlist?list=PL4fGSI1pDJn6puJdseH2Rt9sMvt9E2M4i"
+        const val GLOBAL_CHART_FALLBACK = "Top Global Hit Songs Official Audio"
+    }
+}
+
+class SettingsStore private constructor(context: Context) {
+
+    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val _settings = MutableStateFlow(readSettings())
+    val settings: StateFlow<AppSettings> = _settings.asStateFlow()
+
+    private fun readSettings(): AppSettings {
+        val defaultRegion = AppSettings.DEFAULT_REGION_CODE
+        val regionCode = prefs.getString(KEY_REGION, defaultRegion)
+            ?.takeIf { code -> AppSettings.SUPPORTED_REGIONS.any { it.code == code } }
+            ?: defaultRegion
+        val qualityName = prefs.getString(KEY_AUDIO_QUALITY, AudioQuality.HIGH.name)
+        val audioQuality = AudioQuality.entries.firstOrNull { it.name == qualityName }
+            ?: AudioQuality.HIGH
+        val autoplay = prefs.getBoolean(KEY_AUTOPLAY, true)
+        val dynamicColors = prefs.getBoolean(KEY_DYNAMIC_COLORS, true)
+        return AppSettings(
+            regionCode = regionCode,
+            audioQuality = audioQuality,
+            autoplayRelated = autoplay,
+            dynamicColors = dynamicColors
+        )
+    }
+
+    private fun persistAndEmit(updated: AppSettings) {
+        prefs.edit()
+            .putString(KEY_REGION, updated.regionCode)
+            .putString(KEY_AUDIO_QUALITY, updated.audioQuality.name)
+            .putBoolean(KEY_AUTOPLAY, updated.autoplayRelated)
+            .putBoolean(KEY_DYNAMIC_COLORS, updated.dynamicColors)
+            .apply()
+        _settings.value = updated
+    }
+
+    fun setRegion(regionCode: String) {
+        if (AppSettings.SUPPORTED_REGIONS.none { it.code == regionCode }) return
+        persistAndEmit(_settings.value.copy(regionCode = regionCode))
+    }
+
+    fun setAudioQuality(quality: AudioQuality) {
+        persistAndEmit(_settings.value.copy(audioQuality = quality))
+    }
+
+    fun setAutoplayRelated(enabled: Boolean) {
+        persistAndEmit(_settings.value.copy(autoplayRelated = enabled))
+    }
+
+    fun setDynamicColors(enabled: Boolean) {
+        persistAndEmit(_settings.value.copy(dynamicColors = enabled))
+    }
+
+    companion object {
+        private const val PREFS_NAME = "ytm_floss_settings"
+        private const val KEY_REGION = "region_code"
+        private const val KEY_AUDIO_QUALITY = "audio_quality"
+        private const val KEY_AUTOPLAY = "autoplay_related"
+        private const val KEY_DYNAMIC_COLORS = "dynamic_colors"
+
+        @Volatile
+        private var instance: SettingsStore? = null
+
+        fun getInstance(context: Context): SettingsStore =
+            instance ?: synchronized(this) {
+                instance ?: SettingsStore(context).also { instance = it }
+            }
+    }
+}

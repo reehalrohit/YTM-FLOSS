@@ -1,0 +1,495 @@
+package com.musicplayer.app.ui
+
+import android.content.Intent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.musicplayer.app.R
+import com.musicplayer.app.data.AppSettings
+import com.musicplayer.app.data.AudioQuality
+import com.musicplayer.app.data.PlaylistSummary
+import com.musicplayer.app.data.TrackItem
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsSheet(
+    settings: AppSettings,
+    onSelectRegion: (String) -> Unit,
+    onSelectAudioQuality: (AudioQuality) -> Unit,
+    onToggleAutoplay: (Boolean) -> Unit,
+    onToggleDynamicColors: (Boolean) -> Unit,
+    onClearHistory: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var showRegionPicker by remember { mutableStateOf(false) }
+    var showQualityPicker by remember { mutableStateOf(false) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = YtmSurface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.settings_title),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                modifier = Modifier.padding(bottom = 4.dp)
+            )
+
+            SettingsRow(
+                icon = Icons.Rounded.Public,
+                title = stringResource(R.string.settings_region_title),
+                subtitle = settings.region.label,
+                onClick = { showRegionPicker = true }
+            )
+            SettingsRow(
+                icon = Icons.Rounded.GraphicEq,
+                title = stringResource(R.string.settings_audio_quality_title),
+                subtitle = settings.audioQuality.label,
+                onClick = { showQualityPicker = true }
+            )
+
+            HorizontalDivider(color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 4.dp))
+
+            SettingsSwitchRow(
+                icon = Icons.Rounded.AutoAwesome,
+                title = stringResource(R.string.settings_autoplay_title),
+                subtitle = stringResource(R.string.settings_autoplay_subtitle),
+                checked = settings.autoplayRelated,
+                onCheckedChange = onToggleAutoplay
+            )
+            SettingsSwitchRow(
+                icon = Icons.Rounded.Palette,
+                title = stringResource(R.string.settings_dynamic_colors_title),
+                subtitle = stringResource(R.string.settings_dynamic_colors_subtitle),
+                checked = settings.dynamicColors,
+                onCheckedChange = onToggleDynamicColors
+            )
+
+            HorizontalDivider(color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 4.dp))
+
+            SettingsRow(
+                icon = Icons.Rounded.DeleteSweep,
+                title = stringResource(R.string.settings_clear_history_title),
+                subtitle = stringResource(R.string.settings_clear_history_subtitle),
+                onClick = {
+                    onClearHistory()
+                    onDismiss()
+                }
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = stringResource(R.string.settings_version_footer),
+                style = MaterialTheme.typography.labelSmall,
+                color = YtmSubtext,
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            )
+        }
+    }
+
+    if (showRegionPicker) {
+        AlertDialog(
+            onDismissRequest = { showRegionPicker = false },
+            containerColor = YtmSurfaceElevated,
+            title = { Text(stringResource(R.string.settings_region_title), fontWeight = FontWeight.Bold) },
+            text = {
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 320.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(AppSettings.SUPPORTED_REGIONS, key = { it.code }) { region ->
+                        val selected = region.code == settings.regionCode
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) YtmAccent.copy(alpha = 0.25f) else YtmSurface)
+                                .clickable(role = Role.Button) {
+                                    onSelectRegion(region.code)
+                                    showRegionPicker = false
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = region.label,
+                                color = if (selected) YtmAccent else Color.White,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (selected) {
+                                Icon(Icons.Rounded.Check, null, tint = YtmAccent, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showRegionPicker = false }) {
+                    Text(stringResource(R.string.action_close), color = YtmSubtext)
+                }
+            }
+        )
+    }
+
+    if (showQualityPicker) {
+        AlertDialog(
+            onDismissRequest = { showQualityPicker = false },
+            containerColor = YtmSurfaceElevated,
+            title = { Text(stringResource(R.string.settings_audio_quality_title), fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AudioQuality.entries.forEach { quality ->
+                        val selected = quality == settings.audioQuality
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) YtmAccent.copy(alpha = 0.25f) else YtmSurface)
+                                .clickable(role = Role.Button) {
+                                    onSelectAudioQuality(quality)
+                                    showQualityPicker = false
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = quality.label,
+                                color = if (selected) YtmAccent else Color.White,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (selected) {
+                                Icon(Icons.Rounded.Check, null, tint = YtmAccent, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showQualityPicker = false }) {
+                    Text(stringResource(R.string.action_close), color = YtmSubtext)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SettingsRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = YtmSubtext, modifier = Modifier.size(22.dp))
+        Spacer(modifier = Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = Color.White)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = YtmSubtext)
+        }
+        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = YtmSubtext)
+    }
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(role = Role.Switch) { onCheckedChange(!checked) }
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = YtmSubtext, modifier = Modifier.size(22.dp))
+        Spacer(modifier = Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = Color.White)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = YtmSubtext)
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(checkedTrackColor = YtmAccent)
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TrackActionsSheet(
+    track: TrackItem,
+    isLiked: Boolean,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onToggleLike: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = YtmSurface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp)
+        ) {
+            Text(
+                text = track.title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = track.artist,
+                style = MaterialTheme.typography.bodySmall,
+                color = YtmSubtext,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+            Spacer(modifier = Modifier.height(6.dp))
+
+            SheetActionItem(Icons.AutoMirrored.Rounded.PlaylistPlay, stringResource(R.string.action_play_next)) {
+                onPlayNext()
+                onDismiss()
+            }
+            SheetActionItem(Icons.AutoMirrored.Rounded.QueueMusic, stringResource(R.string.action_add_to_queue)) {
+                onAddToQueue()
+                onDismiss()
+            }
+            SheetActionItem(Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.action_add_to_playlist)) {
+                onAddToPlaylist()
+                onDismiss()
+            }
+            SheetActionItem(
+                icon = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                label = stringResource(if (isLiked) R.string.action_like_remove else R.string.action_like_add)
+            ) {
+                onToggleLike()
+                onDismiss()
+            }
+            SheetActionItem(Icons.Rounded.Share, stringResource(R.string.action_share)) {
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, "${track.title} - ${track.artist}\n${track.url}")
+                }
+                context.startActivity(Intent.createChooser(shareIntent, context.getString(R.string.share_song_title)))
+                onDismiss()
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetActionItem(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+        Spacer(modifier = Modifier.width(14.dp))
+        Text(label, style = MaterialTheme.typography.bodyLarge, color = Color.White)
+    }
+}
+
+@Composable
+fun AddToPlaylistDialog(
+    playlists: List<PlaylistSummary>,
+    onSelectPlaylist: (PlaylistSummary) -> Unit,
+    onCreateNew: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var showCreate by remember { mutableStateOf(playlists.isEmpty()) }
+    var newName by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = YtmSurfaceElevated,
+        title = {
+            Text(
+                text = stringResource(
+                    if (showCreate) R.string.playlist_create_title else R.string.action_add_to_playlist
+                ),
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            if (showCreate) {
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    singleLine = true,
+                    placeholder = { Text(stringResource(R.string.playlist_name_hint)) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(YtmAccent.copy(alpha = 0.2f))
+                            .clickable(role = Role.Button) { showCreate = true }
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.Add, null, tint = YtmAccent, modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            stringResource(R.string.playlist_new_button),
+                            color = YtmAccent,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    LazyColumn(
+                        modifier = Modifier.heightIn(max = 260.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(playlists, key = { it.id }) { pl ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(YtmSurface)
+                                    .clickable(role = Role.Button) {
+                                        onSelectPlaylist(pl)
+                                        onDismiss()
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = YtmSubtext, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(pl.name, color = Color.White, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${pl.trackCount}", color = YtmSubtext, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (showCreate) {
+                TextButton(
+                    enabled = newName.trim().isNotEmpty(),
+                    onClick = {
+                        onCreateNew(newName.trim())
+                        onDismiss()
+                    }
+                ) {
+                    Text(stringResource(R.string.action_create), color = YtmAccent)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_close), color = YtmSubtext)
+            }
+        }
+    )
+}
+
+@Composable
+fun PlaylistNameDialog(
+    title: String,
+    initialValue: String = "",
+    confirmLabel: String,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var name by remember { mutableStateOf(initialValue) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = YtmSurfaceElevated,
+        title = { Text(title, fontWeight = FontWeight.Bold) },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                singleLine = true,
+                placeholder = { Text(stringResource(R.string.playlist_name_hint)) },
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        confirmButton = {
+            TextButton(
+                enabled = name.trim().isNotEmpty(),
+                onClick = {
+                    onConfirm(name.trim())
+                    onDismiss()
+                }
+            ) {
+                Text(confirmLabel, color = YtmAccent)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_close), color = YtmSubtext)
+            }
+        }
+    )
+}

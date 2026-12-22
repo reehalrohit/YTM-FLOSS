@@ -47,7 +47,7 @@ data class ResolvedPlayback(
 )
 
 data class HomeFeed(
-    val indiaCharts: List<TrackItem>,
+    val regionalCharts: List<TrackItem>,
     val globalCharts: List<TrackItem>,
     val quickPicks: List<TrackItem>
 )
@@ -58,46 +58,53 @@ class YtMusicRepository {
         ensureNewPipeInitialized()
     }
 
-    suspend fun loadHomeFeed(): HomeFeed = coroutineScope {
-        val indiaDeferred = async {
+    suspend fun loadHomeFeed(
+        region: ChartRegion = AppSettings.SUPPORTED_REGIONS.first()
+    ): HomeFeed = coroutineScope {
+        val regionalDeferred = async {
             runCatchingCancellable {
-                getChartTracks(
-                    playlistUrl = CHART_INDIA_TOP_100,
-                    fallbackQuery = "Top Punjabi Hindi Trending Songs India"
-                )
+                val playlistUrl = region.playlistUrl
+                if (playlistUrl != null) {
+                    getChartTracks(
+                        playlistUrl = playlistUrl,
+                        fallbackQuery = region.fallbackQuery
+                    )
+                } else {
+                    searchSongs(region.fallbackQuery)
+                }
             }
         }
         val globalDeferred = async {
             runCatchingCancellable {
                 getChartTracks(
-                    playlistUrl = CHART_GLOBAL_TOP_100,
-                    fallbackQuery = "Top Global Hit Songs Official Audio"
+                    playlistUrl = AppSettings.GLOBAL_CHART_URL,
+                    fallbackQuery = AppSettings.GLOBAL_CHART_FALLBACK
                 )
             }
         }
         val quickPicksDeferred = async {
             runCatchingCancellable {
-                searchSongs("Latest Punjabi and Bollywood Hit Songs").take(12)
+                searchSongs(region.quickPicksQuery).take(12)
             }
         }
 
-        val indiaRes = indiaDeferred.await()
+        val regionalRes = regionalDeferred.await()
         val globalRes = globalDeferred.await()
         val quickRes = quickPicksDeferred.await()
 
-        val indiaTracks = indiaRes.getOrDefault(emptyList()).take(20)
+        val regionalTracks = regionalRes.getOrDefault(emptyList()).take(20)
         val globalTracks = globalRes.getOrDefault(emptyList()).take(20)
         val quickTracks = quickRes.getOrDefault(emptyList())
 
-        if (indiaTracks.isEmpty() && globalTracks.isEmpty() && quickTracks.isEmpty()) {
-            val failure = indiaRes.exceptionOrNull()
+        if (regionalTracks.isEmpty() && globalTracks.isEmpty() && quickTracks.isEmpty()) {
+            val failure = regionalRes.exceptionOrNull()
                 ?: globalRes.exceptionOrNull()
                 ?: quickRes.exceptionOrNull()
             if (failure != null) throw mapReadableError(failure)
         }
 
         HomeFeed(
-            indiaCharts = indiaTracks,
+            regionalCharts = regionalTracks,
             globalCharts = globalTracks,
             quickPicks = quickTracks
         )
@@ -147,13 +154,22 @@ class YtMusicRepository {
         }
     }
 
-    suspend fun resolvePlayback(track: TrackItem): ResolvedPlayback = withContext(Dispatchers.IO) {
+    suspend fun resolvePlayback(
+        track: TrackItem,
+        audioQuality: AudioQuality = AudioQuality.HIGH
+    ): ResolvedPlayback = withContext(Dispatchers.IO) {
         try {
             val streamInfo = StreamInfo.getInfo(ServiceList.YouTube, track.url)
-            val bestAudio = streamInfo.audioStreams
+            val validStreams = streamInfo.audioStreams
                 .filter { !it.content.isNullOrBlank() }
-                .maxByOrNull { it.averageBitrate }
-                ?: throw IllegalStateException("No playable audio stream found")
+            if (validStreams.isEmpty()) {
+                throw IllegalStateException("No playable audio stream found")
+            }
+            val selectedIndex = pickStreamIndexByQuality(
+                bitrates = validStreams.map { it.averageBitrate },
+                quality = audioQuality
+            )
+            val selectedAudio = validStreams[selectedIndex]
 
             val rawDescription = streamInfo.description?.content.orEmpty()
             val cleanDescription = if (rawDescription.isNotBlank()) {
@@ -181,12 +197,12 @@ class YtMusicRepository {
                 likeCount = streamInfo.likeCount,
                 uploadDate = streamInfo.textualUploadDate.orEmpty().ifBlank { "Unknown" },
                 description = cleanDescription,
-                audioBitrateKbps = bestAudio.averageBitrate,
-                audioFormat = bestAudio.format?.name ?: "AUDIO"
+                audioBitrateKbps = selectedAudio.averageBitrate,
+                audioFormat = selectedAudio.format?.name ?: "AUDIO"
             )
 
             ResolvedPlayback(
-                streamUrl = bestAudio.content,
+                streamUrl = selectedAudio.content,
                 details = details,
                 relatedTracks = relatedTracks
             )
@@ -209,11 +225,21 @@ class YtMusicRepository {
     companion object {
         private val initLock = Any()
 
-        // Official YouTube Charts Playlists
-        private const val CHART_INDIA_TOP_100 =
-            "https://www.youtube.com/playlist?list=PL4fGSI1pDJn40WjZ6utkIuj2rNg-7iGsq"
-        private const val CHART_GLOBAL_TOP_100 =
-            "https://www.youtube.com/playlist?list=PL4fGSI1pDJn6puJdseH2Rt9sMvt9E2M4i"
+        internal fun pickStreamIndexByQuality(
+            bitrates: List<Int>,
+            quality: AudioQuality
+        ): Int {
+            require(bitrates.isNotEmpty()) { "Bitrates list must not be empty" }
+            return when (quality) {
+                AudioQuality.HIGH -> bitrates.indices.maxByOrNull { bitrates[it] } ?: 0
+                AudioQuality.LOW -> bitrates.indices.minByOrNull {
+                    if (bitrates[it] > 0) bitrates[it] else Int.MAX_VALUE
+                } ?: 0
+                AudioQuality.MEDIUM -> bitrates.indices.minByOrNull {
+                    kotlin.math.abs((if (bitrates[it] > 0) bitrates[it] else 0) - quality.targetBitrateKbps)
+                } ?: 0
+            }
+        }
 
         private fun ensureNewPipeInitialized() {
             synchronized(initLock) {

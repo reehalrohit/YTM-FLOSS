@@ -13,6 +13,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -27,17 +28,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -49,7 +53,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import coil.compose.AsyncImage
+import com.musicplayer.app.data.PlaylistSummary
 import com.musicplayer.app.data.TrackItem
 import com.musicplayer.app.player.PlayerUiState
 import com.musicplayer.app.player.PlayerViewModel
@@ -76,6 +80,18 @@ class MainActivity : ComponentActivity() {
 fun YtmApp(vm: PlayerViewModel = viewModel()) {
     val state by vm.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    var showSettingsSheet by remember { mutableStateOf(false) }
+    var actionTrack by remember { mutableStateOf<TrackItem?>(null) }
+    var playlistPickerTrack by remember { mutableStateOf<TrackItem?>(null) }
+
+    val targetMiniAccent = rememberArtworkAccentColor(
+        artworkUrl = state.currentDetails?.thumbnailUrl ?: state.currentTrack?.thumbnailUrl,
+        enabled = state.settings.dynamicColors,
+        fallback = YtmAccent
+    )
+    val miniAccent by animateColorAsState(targetValue = targetMiniAccent, label = "miniAccent")
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -94,13 +110,31 @@ fun YtmApp(vm: PlayerViewModel = viewModel()) {
         }
     }
 
+    LaunchedEffect(state.userMessage) {
+        val msg = state.userMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
+        vm.consumeUserMessage()
+    }
+
     BackHandler(enabled = state.isPlayerExpanded) {
         vm.collapsePlayer()
+    }
+    BackHandler(enabled = !state.isPlayerExpanded && state.selectedTab == 2 && state.activePlaylistId != null) {
+        vm.openPlaylist(null)
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             containerColor = YtmBg,
+            snackbarHost = {
+                SnackbarHost(snackbarHostState) { data ->
+                    Snackbar(
+                        snackbarData = data,
+                        containerColor = YtmSurfaceElevated,
+                        contentColor = Color.White
+                    )
+                }
+            },
             contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
             bottomBar = {
                 Column(modifier = Modifier.fillMaxWidth().background(YtmBg)) {
@@ -110,10 +144,12 @@ fun YtmApp(vm: PlayerViewModel = viewModel()) {
                             isPlaying = state.isPlaying,
                             isBuffering = state.isBuffering,
                             isLiked = state.likedUrls.contains(track.url),
+                            accentColor = miniAccent,
                             positionState = vm.playbackPosition,
                             onClick = vm::expandPlayer,
                             onToggleLike = { vm.toggleLike(track) },
                             onTogglePlayPause = vm::togglePlayPause,
+                            onPrevious = vm::playPrevious,
                             onNext = vm::playNext
                         )
                     }
@@ -128,22 +164,22 @@ fun YtmApp(vm: PlayerViewModel = viewModel()) {
                         NavigationBarItem(
                             selected = state.selectedTab == 0,
                             onClick = { vm.selectTab(0) },
-                            icon = { Icon(Icons.Rounded.Home, contentDescription = "Home") },
-                            label = { Text("Home") },
+                            icon = { Icon(Icons.Rounded.Home, contentDescription = stringResource(R.string.nav_home)) },
+                            label = { Text(stringResource(R.string.nav_home)) },
                             colors = navColors
                         )
                         NavigationBarItem(
                             selected = state.selectedTab == 1,
                             onClick = { vm.selectTab(1) },
-                            icon = { Icon(Icons.Rounded.Search, contentDescription = "Search") },
-                            label = { Text("Search") },
+                            icon = { Icon(Icons.Rounded.Search, contentDescription = stringResource(R.string.nav_search)) },
+                            label = { Text(stringResource(R.string.nav_search)) },
                             colors = navColors
                         )
                         NavigationBarItem(
                             selected = state.selectedTab == 2,
                             onClick = { vm.selectTab(2) },
-                            icon = { Icon(Icons.Rounded.LibraryMusic, contentDescription = "Library") },
-                            label = { Text("Library") },
+                            icon = { Icon(Icons.Rounded.LibraryMusic, contentDescription = stringResource(R.string.nav_library)) },
+                            label = { Text(stringResource(R.string.nav_library)) },
                             colors = navColors
                         )
                     }
@@ -157,9 +193,22 @@ fun YtmApp(vm: PlayerViewModel = viewModel()) {
                     .statusBarsPadding()
             ) {
                 when (state.selectedTab) {
-                    0 -> HomeScreen(state = state, vm = vm)
-                    1 -> SearchScreen(state = state, vm = vm)
-                    else -> LibraryScreen(state = state, vm = vm)
+                    0 -> HomeScreen(
+                        state = state,
+                        vm = vm,
+                        onOpenSettings = { showSettingsSheet = true },
+                        onTrackMore = { actionTrack = it }
+                    )
+                    1 -> SearchScreen(
+                        state = state,
+                        vm = vm,
+                        onTrackMore = { actionTrack = it }
+                    )
+                    else -> LibraryScreen(
+                        state = state,
+                        vm = vm,
+                        onTrackMore = { actionTrack = it }
+                    )
                 }
             }
         }
@@ -179,247 +228,304 @@ fun YtmApp(vm: PlayerViewModel = viewModel()) {
             }
         }
     }
+
+    if (showSettingsSheet) {
+        SettingsSheet(
+            settings = state.settings,
+            onSelectRegion = vm::setRegion,
+            onSelectAudioQuality = vm::setAudioQuality,
+            onToggleAutoplay = vm::setAutoplayRelated,
+            onToggleDynamicColors = vm::setDynamicColors,
+            onClearHistory = vm::clearHistory,
+            onDismiss = { showSettingsSheet = false }
+        )
+    }
+
+    actionTrack?.let { track ->
+        TrackActionsSheet(
+            track = track,
+            isLiked = state.likedUrls.contains(track.url),
+            onPlayNext = { vm.playNextInQueue(track) },
+            onAddToQueue = { vm.addToQueue(track) },
+            onAddToPlaylist = { playlistPickerTrack = track },
+            onToggleLike = { vm.toggleLike(track) },
+            onDismiss = { actionTrack = null }
+        )
+    }
+
+    playlistPickerTrack?.let { track ->
+        AddToPlaylistDialog(
+            playlists = state.playlists,
+            onSelectPlaylist = { pl -> vm.addTrackToPlaylist(pl.id, pl.name, track) },
+            onCreateNew = { name -> vm.createPlaylist(name, initialTrack = track) },
+            onDismiss = { playlistPickerTrack = null }
+        )
+    }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun HomeScreen(state: PlayerUiState, vm: PlayerViewModel) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 24.dp)
+private fun HomeScreen(
+    state: PlayerUiState,
+    vm: PlayerViewModel,
+    onOpenSettings: () -> Unit,
+    onTrackMore: (TrackItem) -> Unit
+) {
+    PullToRefreshBox(
+        isRefreshing = state.isHomeRefreshing,
+        onRefresh = {
+            val activeMood = vm.moods.find { it.label == state.selectedMood }
+            if (activeMood != null && activeMood.label != "All") {
+                vm.selectMood(activeMood)
+            } else {
+                vm.loadHome(isRefresh = true)
+            }
+        },
+        modifier = Modifier.fillMaxSize()
     ) {
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(YtmAccent),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.MusicNote, null, tint = Color.White, modifier = Modifier.size(20.dp))
-                }
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(onClick = vm::loadHome) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = "Refresh Charts")
-                }
-                IconButton(onClick = { vm.selectTab(1) }) {
-                    Icon(Icons.Rounded.Search, contentDescription = "Search")
-                }
-            }
-        }
-
-        item {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(vm.moods, key = { it.label }) { mood ->
-                    FilterChip(
-                        selected = state.selectedMood == mood.label,
-                        onClick = { vm.selectMood(mood) },
-                        label = { Text(mood.label) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color.White,
-                            selectedLabelColor = Color.Black,
-                            containerColor = YtmSurfaceElevated,
-                            labelColor = Color.White
-                        ),
-                        border = null,
-                        shape = RoundedCornerShape(10.dp)
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-        }
-
-        if (state.isHomeLoading || state.isMoodLoading) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 24.dp)
+        ) {
             item {
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    color = YtmAccent
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-            }
-        }
-
-        state.homeError?.let { err ->
-            item {
-                Column(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(YtmAccent),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.MusicNote, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = err,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall,
-                        textAlign = TextAlign.Center
+                        text = stringResource(R.string.app_name),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedButton(onClick = {
-                        val activeMood = vm.moods.find { it.label == state.selectedMood }
-                        if (activeMood != null && activeMood.label != "All") {
-                            vm.selectMood(activeMood)
-                        } else {
-                            vm.loadHome()
-                        }
-                    }) {
-                        Text("Retry", color = Color.White)
+                    IconButton(onClick = { vm.loadHome(isRefresh = true) }) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.home_refresh))
+                    }
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.settings_title))
                     }
                 }
             }
-        }
 
-        if (state.selectedMood != "All") {
-            item { SectionHeader("${state.selectedMood} Mix", "CURATED FOR YOUR MOOD") }
-            if (state.moodTracks.isEmpty() && !state.isMoodLoading && state.homeError == null) {
-                item {
-                    Text(
-                        text = "No tracks found for ${state.selectedMood}.",
-                        color = YtmSubtext,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp)
-                    )
+            item {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(vm.moods, key = { it.label }) { mood ->
+                        FilterChip(
+                            selected = state.selectedMood == mood.label,
+                            onClick = { vm.selectMood(mood) },
+                            label = { Text(mood.label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = Color.White,
+                                selectedLabelColor = Color.Black,
+                                containerColor = YtmSurfaceElevated,
+                                labelColor = Color.White
+                            ),
+                            border = null,
+                            shape = RoundedCornerShape(10.dp)
+                        )
+                    }
                 }
-            } else {
-                items(state.moodTracks, key = { "mood_${it.url}" }) { track ->
-                    TrackListRow(
-                        track = track,
-                        isCurrent = state.currentTrack?.url == track.url,
-                        isLiked = state.likedUrls.contains(track.url),
-                        onToggleLike = { vm.toggleLike(track) },
-                        onClick = { vm.playTrack(track, state.moodTracks) }
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+
+            if (state.isHomeLoading || state.isMoodLoading) {
+                item {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        color = YtmAccent
                     )
+                    Spacer(modifier = Modifier.height(12.dp))
                 }
             }
-        } else {
-            val allEmpty = !state.isHomeLoading &&
-                state.homeError == null &&
-                state.recentTracks.isEmpty() &&
-                state.recommendations.isEmpty() &&
-                state.indiaCharts.isEmpty() &&
-                state.quickPicks.isEmpty() &&
-                state.globalCharts.isEmpty()
 
-            if (allEmpty) {
+            state.homeError?.let { err ->
                 item {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 48.dp),
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Icon(
-                            Icons.Rounded.CloudOff,
-                            contentDescription = null,
-                            tint = YtmSubtext.copy(alpha = 0.6f),
-                            modifier = Modifier.size(48.dp)
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = stringResource(R.string.home_empty_message),
-                            color = YtmSubtext,
-                            style = MaterialTheme.typography.bodyMedium,
+                            text = err,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
                             textAlign = TextAlign.Center
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        OutlinedButton(onClick = vm::loadHome) {
-                            Text("Retry", color = Color.White)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedButton(onClick = {
+                            val activeMood = vm.moods.find { it.label == state.selectedMood }
+                            if (activeMood != null && activeMood.label != "All") {
+                                vm.selectMood(activeMood)
+                            } else {
+                                vm.loadHome(isRefresh = false)
+                            }
+                        }) {
+                            Text(stringResource(R.string.action_retry), color = Color.White)
                         }
                     }
                 }
             }
 
-            if (state.recentTracks.isNotEmpty()) {
-                item {
-                    SectionHeader("Keep Listening", "SPEED DIAL")
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(state.recentTracks.take(10), key = { "rec_hist_${it.url}" }) { track ->
-                            ChartSquareCard(track = track, rank = null) {
-                                vm.playTrack(track, state.recentTracks)
+            if (state.selectedMood != "All") {
+                item { SectionHeader("${state.selectedMood} Mix", stringResource(R.string.home_mood_subtitle)) }
+                if (state.moodTracks.isEmpty() && !state.isMoodLoading && state.homeError == null) {
+                    item {
+                        Text(
+                            text = stringResource(R.string.home_mood_empty, state.selectedMood),
+                            color = YtmSubtext,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp)
+                        )
+                    }
+                } else {
+                    items(state.moodTracks, key = { "mood_${it.url}" }) { track ->
+                        TrackListRow(
+                            track = track,
+                            isCurrent = state.currentTrack?.url == track.url,
+                            isLiked = state.likedUrls.contains(track.url),
+                            onToggleLike = { vm.toggleLike(track) },
+                            onMoreClick = { onTrackMore(track) },
+                            onClick = { vm.playTrack(track, state.moodTracks) }
+                        )
+                    }
+                }
+            } else {
+                val allEmpty = !state.isHomeLoading &&
+                    !state.isHomeRefreshing &&
+                    state.homeError == null &&
+                    state.recentTracks.isEmpty() &&
+                    state.recommendations.isEmpty() &&
+                    state.regionalCharts.isEmpty() &&
+                    state.quickPicks.isEmpty() &&
+                    state.globalCharts.isEmpty()
+
+                if (allEmpty) {
+                    item {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 24.dp, vertical = 48.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                Icons.Rounded.CloudOff,
+                                contentDescription = null,
+                                tint = YtmSubtext.copy(alpha = 0.6f),
+                                modifier = Modifier.size(48.dp)
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = stringResource(R.string.home_empty_message),
+                                color = YtmSubtext,
+                                style = MaterialTheme.typography.bodyMedium,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            OutlinedButton(onClick = { vm.loadHome(isRefresh = false) }) {
+                                Text(stringResource(R.string.action_retry), color = Color.White)
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.height(20.dp))
                 }
-            }
 
-            if (state.recommendations.isNotEmpty()) {
-                item {
-                    SectionHeader(
-                        title = "Recommended For You",
-                        subtitle = state.recommendationSeedTitle?.let { "SIMILAR TO $it" } ?: "FOR YOU"
-                    )
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(state.recommendations, key = { "rec_${it.url}" }) { track ->
-                            ChartSquareCard(track = track, rank = null) {
-                                vm.playTrack(track, state.recommendations)
+                if (state.recentTracks.isNotEmpty()) {
+                    item {
+                        SectionHeader(stringResource(R.string.home_keep_listening), stringResource(R.string.home_speed_dial))
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            items(state.recentTracks.take(10), key = { "rec_hist_${it.url}" }) { track ->
+                                ChartSquareCard(track = track, rank = null) {
+                                    vm.playTrack(track, state.recentTracks)
+                                }
                             }
                         }
+                        Spacer(modifier = Modifier.height(20.dp))
                     }
-                    Spacer(modifier = Modifier.height(20.dp))
                 }
-            }
 
-            if (state.indiaCharts.isNotEmpty()) {
-                item {
-                    SectionHeader("Top Charts • India", "YOUTUBE MUSIC CHARTS")
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        itemsIndexed(state.indiaCharts, key = { _, t -> "in_${t.url}" }) { index, track ->
-                            ChartSquareCard(track = track, rank = index + 1) {
-                                vm.playTrack(track, state.indiaCharts)
+                if (state.recommendations.isNotEmpty()) {
+                    item {
+                        SectionHeader(
+                            title = stringResource(R.string.home_recommended),
+                            subtitle = state.recommendationSeedTitle?.let {
+                                stringResource(R.string.home_similar_to, it)
+                            } ?: stringResource(R.string.home_for_you)
+                        )
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            items(state.recommendations, key = { "rec_${it.url}" }) { track ->
+                                ChartSquareCard(track = track, rank = null) {
+                                    vm.playTrack(track, state.recommendations)
+                                }
                             }
                         }
+                        Spacer(modifier = Modifier.height(20.dp))
                     }
-                    Spacer(modifier = Modifier.height(20.dp))
                 }
-            }
 
-            if (state.quickPicks.isNotEmpty()) {
-                item { SectionHeader("Quick Picks", "START RADIO FROM A SONG") }
-                items(state.quickPicks.take(6), key = { "qp_${it.url}" }) { track ->
-                    TrackListRow(
-                        track = track,
-                        isCurrent = state.currentTrack?.url == track.url,
-                        isLiked = state.likedUrls.contains(track.url),
-                        onToggleLike = { vm.toggleLike(track) },
-                        onClick = { vm.playTrack(track, state.quickPicks) }
-                    )
+                if (state.regionalCharts.isNotEmpty()) {
+                    item {
+                        SectionHeader(state.settings.region.chartTitle, stringResource(R.string.home_youtube_charts))
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            itemsIndexed(state.regionalCharts, key = { _, t -> "reg_${t.url}" }) { index, track ->
+                                ChartSquareCard(track = track, rank = index + 1) {
+                                    vm.playTrack(track, state.regionalCharts)
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(20.dp))
+                    }
                 }
-                item { Spacer(modifier = Modifier.height(18.dp)) }
-            }
 
-            if (state.globalCharts.isNotEmpty()) {
-                item {
-                    SectionHeader("Top Charts • Global", "WORLDWIDE TOP 100")
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        itemsIndexed(state.globalCharts, key = { _, t -> "gl_${t.url}" }) { index, track ->
-                            ChartSquareCard(track = track, rank = index + 1) {
-                                vm.playTrack(track, state.globalCharts)
+                if (state.quickPicks.isNotEmpty()) {
+                    item { SectionHeader(stringResource(R.string.home_quick_picks), stringResource(R.string.home_start_radio)) }
+                    items(state.quickPicks.take(6), key = { "qp_${it.url}" }) { track ->
+                        TrackListRow(
+                            track = track,
+                            isCurrent = state.currentTrack?.url == track.url,
+                            isLiked = state.likedUrls.contains(track.url),
+                            onToggleLike = { vm.toggleLike(track) },
+                            onMoreClick = { onTrackMore(track) },
+                            onClick = { vm.playTrack(track, state.quickPicks) }
+                        )
+                    }
+                    item { Spacer(modifier = Modifier.height(18.dp)) }
+                }
+
+                if (state.globalCharts.isNotEmpty()) {
+                    item {
+                        SectionHeader(stringResource(R.string.home_global_charts), stringResource(R.string.home_worldwide_top_100))
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            itemsIndexed(state.globalCharts, key = { _, t -> "gl_${t.url}" }) { index, track ->
+                                ChartSquareCard(track = track, rank = index + 1) {
+                                    vm.playTrack(track, state.globalCharts)
+                                }
                             }
                         }
                     }
@@ -430,7 +536,11 @@ private fun HomeScreen(state: PlayerUiState, vm: PlayerViewModel) {
 }
 
 @Composable
-private fun SearchScreen(state: PlayerUiState, vm: PlayerViewModel) {
+private fun SearchScreen(
+    state: PlayerUiState,
+    vm: PlayerViewModel,
+    onTrackMore: (TrackItem) -> Unit
+) {
     val focusManager = LocalFocusManager.current
 
     Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
@@ -439,7 +549,7 @@ private fun SearchScreen(state: PlayerUiState, vm: PlayerViewModel) {
             value = state.query,
             onValueChange = vm::onQueryChange,
             modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("Search songs, artists, albums...") },
+            placeholder = { Text(stringResource(R.string.search_placeholder)) },
             singleLine = true,
             shape = RoundedCornerShape(28.dp),
             colors = OutlinedTextFieldDefaults.colors(
@@ -452,7 +562,7 @@ private fun SearchScreen(state: PlayerUiState, vm: PlayerViewModel) {
             trailingIcon = {
                 if (state.query.isNotEmpty()) {
                     IconButton(onClick = vm::clearQuery) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Clear")
+                        Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.action_clear))
                     }
                 }
             },
@@ -501,6 +611,7 @@ private fun SearchScreen(state: PlayerUiState, vm: PlayerViewModel) {
                         isCurrent = state.currentTrack?.url == track.url,
                         isLiked = state.likedUrls.contains(track.url),
                         onToggleLike = { vm.toggleLike(track) },
+                        onMoreClick = { onTrackMore(track) },
                         onClick = {
                             focusManager.clearFocus()
                             vm.playTrack(track, state.searchResults)
@@ -513,71 +624,280 @@ private fun SearchScreen(state: PlayerUiState, vm: PlayerViewModel) {
 }
 
 @Composable
-private fun LibraryScreen(state: PlayerUiState, vm: PlayerViewModel) {
-    var selectedFilter by rememberSaveable { mutableIntStateOf(0) } // 0 = Liked, 1 = History
-    val tracks = if (selectedFilter == 0) state.likedTracks else state.recentTracks
+private fun LibraryScreen(
+    state: PlayerUiState,
+    vm: PlayerViewModel,
+    onTrackMore: (TrackItem) -> Unit
+) {
+    var selectedFilter by rememberSaveable { mutableIntStateOf(0) } // 0 = Liked, 1 = History, 2 = Playlists
+    var showCreatePlaylist by remember { mutableStateOf(false) }
+    var renameTarget by remember { mutableStateOf<PlaylistSummary?>(null) }
 
+    val activePlaylist = state.activePlaylistId?.let { id ->
+        state.playlists.firstOrNull { it.id == id }
+    }
+
+    if (activePlaylist != null) {
+        PlaylistDetailView(
+            playlist = activePlaylist,
+            tracks = state.activePlaylistTracks,
+            currentTrackUrl = state.currentTrack?.url,
+            onBack = { vm.openPlaylist(null) },
+            onPlayAll = {
+                state.activePlaylistTracks.firstOrNull()?.let { first ->
+                    vm.playTrack(first, state.activePlaylistTracks)
+                }
+            },
+            onPlayTrack = { track -> vm.playTrack(track, state.activePlaylistTracks) },
+            onMoveUp = { idx -> vm.movePlaylistTrack(activePlaylist.id, idx, idx - 1) },
+            onMoveDown = { idx -> vm.movePlaylistTrack(activePlaylist.id, idx, idx + 1) },
+            onRemoveTrack = { url -> vm.removeTrackFromPlaylist(activePlaylist.id, url) },
+            onRename = { renameTarget = activePlaylist },
+            onDelete = {
+                vm.deletePlaylist(activePlaylist.id)
+                vm.openPlaylist(null)
+            }
+        )
+    } else {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.library_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                if (selectedFilter == 1 && state.recentTracks.isNotEmpty()) {
+                    TextButton(onClick = vm::clearHistory) {
+                        Text(stringResource(R.string.action_clear), color = YtmAccent)
+                    }
+                }
+                if (selectedFilter == 2) {
+                    TextButton(onClick = { showCreatePlaylist = true }) {
+                        Icon(Icons.Rounded.Add, null, tint = YtmAccent, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(stringResource(R.string.action_create), color = YtmAccent)
+                    }
+                }
+            }
+
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                item {
+                    FilterChip(
+                        selected = selectedFilter == 0,
+                        onClick = { selectedFilter = 0 },
+                        label = { Text(stringResource(R.string.library_liked_chip, state.likedTracks.size)) },
+                        leadingIcon = { Icon(Icons.Rounded.Favorite, null, modifier = Modifier.size(16.dp)) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Color.White,
+                            selectedLabelColor = Color.Black,
+                            selectedLeadingIconColor = YtmAccent,
+                            containerColor = YtmSurfaceElevated,
+                            labelColor = Color.White
+                        ),
+                        border = null
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = selectedFilter == 1,
+                        onClick = { selectedFilter = 1 },
+                        label = { Text(stringResource(R.string.library_history_chip, state.recentTracks.size)) },
+                        leadingIcon = { Icon(Icons.Rounded.History, null, modifier = Modifier.size(16.dp)) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Color.White,
+                            selectedLabelColor = Color.Black,
+                            containerColor = YtmSurfaceElevated,
+                            labelColor = Color.White
+                        ),
+                        border = null
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = selectedFilter == 2,
+                        onClick = { selectedFilter = 2 },
+                        label = { Text(stringResource(R.string.library_playlists_chip, state.playlists.size)) },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, modifier = Modifier.size(16.dp)) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Color.White,
+                            selectedLabelColor = Color.Black,
+                            containerColor = YtmSurfaceElevated,
+                            labelColor = Color.White
+                        ),
+                        border = null
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            if (selectedFilter == 2) {
+                if (state.playlists.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.padding(horizontal = 24.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.library_playlists_empty),
+                                color = YtmSubtext,
+                                style = MaterialTheme.typography.bodyMedium,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            OutlinedButton(onClick = { showCreatePlaylist = true }) {
+                                Icon(Icons.Rounded.Add, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(stringResource(R.string.playlist_new_button), color = Color.White)
+                            }
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 24.dp)
+                    ) {
+                        items(state.playlists, key = { "pl_${it.id}" }) { pl ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(role = Role.Button) { vm.openPlaylist(pl.id) }
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(52.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(YtmSurfaceElevated),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = YtmAccent, modifier = Modifier.size(26.dp))
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(pl.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        pluralStringResource(R.plurals.playlist_track_count, pl.trackCount, pl.trackCount),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = YtmSubtext
+                                    )
+                                }
+                                IconButton(onClick = { renameTarget = pl }) {
+                                    Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.action_rename), tint = YtmSubtext, modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(onClick = { vm.deletePlaylist(pl.id) }) {
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = stringResource(R.string.action_delete), tint = YtmSubtext, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                val tracks = if (selectedFilter == 0) state.likedTracks else state.recentTracks
+                if (tracks.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = stringResource(
+                                if (selectedFilter == 0) R.string.library_liked_empty else R.string.library_history_empty
+                            ),
+                            color = YtmSubtext,
+                            style = MaterialTheme.typography.bodyMedium,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 24.dp)
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 24.dp)
+                    ) {
+                        items(tracks, key = { "lib_${selectedFilter}_${it.url}" }) { track ->
+                            TrackListRow(
+                                track = track,
+                                isCurrent = state.currentTrack?.url == track.url,
+                                isLiked = state.likedUrls.contains(track.url),
+                                onToggleLike = { vm.toggleLike(track) },
+                                onMoreClick = { onTrackMore(track) },
+                                onClick = { vm.playTrack(track, tracks) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCreatePlaylist) {
+        PlaylistNameDialog(
+            title = stringResource(R.string.playlist_create_title),
+            confirmLabel = stringResource(R.string.action_create),
+            onConfirm = { name -> vm.createPlaylist(name) },
+            onDismiss = { showCreatePlaylist = false }
+        )
+    }
+
+    renameTarget?.let { target ->
+        PlaylistNameDialog(
+            title = stringResource(R.string.playlist_rename_title),
+            initialValue = target.name,
+            confirmLabel = stringResource(R.string.action_save),
+            onConfirm = { newName -> vm.renamePlaylist(target.id, newName) },
+            onDismiss = { renameTarget = null }
+        )
+    }
+}
+
+@Composable
+private fun PlaylistDetailView(
+    playlist: PlaylistSummary,
+    tracks: List<TrackItem>,
+    currentTrackUrl: String?,
+    onBack: () -> Unit,
+    onPlayAll: () -> Unit,
+    onPlayTrack: (TrackItem) -> Unit,
+    onMoveUp: (Int) -> Unit,
+    onMoveDown: (Int) -> Unit,
+    onRemoveTrack: (String) -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit
+) {
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "Your Library",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f)
-            )
-            if (selectedFilter == 1 && state.recentTracks.isNotEmpty()) {
-                TextButton(onClick = vm::clearHistory) {
-                    Text("Clear", color = YtmAccent)
-                }
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(playlist.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(pluralStringResource(R.plurals.playlist_track_count, tracks.size, tracks.size), style = MaterialTheme.typography.bodySmall, color = YtmSubtext)
+            }
+            IconButton(onClick = onRename) {
+                Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.action_rename), tint = YtmSubtext)
+            }
+            IconButton(onClick = onDelete) {
+                Icon(Icons.Rounded.DeleteOutline, contentDescription = stringResource(R.string.action_delete), tint = YtmSubtext)
             }
         }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            FilterChip(
-                selected = selectedFilter == 0,
-                onClick = { selectedFilter = 0 },
-                label = { Text("Liked Songs (${state.likedTracks.size})") },
-                leadingIcon = { Icon(Icons.Rounded.Favorite, null, modifier = Modifier.size(16.dp)) },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = Color.White,
-                    selectedLabelColor = Color.Black,
-                    selectedLeadingIconColor = YtmAccent,
-                    containerColor = YtmSurfaceElevated,
-                    labelColor = Color.White
-                ),
-                border = null
-            )
-            FilterChip(
-                selected = selectedFilter == 1,
-                onClick = { selectedFilter = 1 },
-                label = { Text("History (${state.recentTracks.size})") },
-                leadingIcon = { Icon(Icons.Rounded.History, null, modifier = Modifier.size(16.dp)) },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = Color.White,
-                    selectedLabelColor = Color.Black,
-                    containerColor = YtmSurfaceElevated,
-                    labelColor = Color.White
-                ),
-                border = null
-            )
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
 
         if (tracks.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    text = if (selectedFilter == 0) "Tap the heart on any song to save it here" else "Songs you play will appear here",
+                    stringResource(R.string.library_playlist_empty),
                     color = YtmSubtext,
                     style = MaterialTheme.typography.bodyMedium,
                     textAlign = TextAlign.Center,
@@ -585,18 +905,58 @@ private fun LibraryScreen(state: PlayerUiState, vm: PlayerViewModel) {
                 )
             }
         } else {
+            Button(
+                onClick = onPlayAll,
+                colors = ButtonDefaults.buttonColors(containerColor = YtmAccent, contentColor = Color.White),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            ) {
+                Icon(Icons.Rounded.PlayArrow, null)
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(stringResource(R.string.action_play_all))
+            }
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 24.dp)
             ) {
-                items(tracks, key = { "lib_${selectedFilter}_${it.url}" }) { track ->
-                    TrackListRow(
-                        track = track,
-                        isCurrent = state.currentTrack?.url == track.url,
-                        isLiked = state.likedUrls.contains(track.url),
-                        onToggleLike = { vm.toggleLike(track) },
-                        onClick = { vm.playTrack(track, tracks) }
-                    )
+                itemsIndexed(tracks, key = { _, t -> "plt_${playlist.id}_${t.url}" }) { index, track ->
+                    val isCurrent = currentTrackUrl == track.url
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(role = Role.Button) { onPlayTrack(track) }
+                            .background(if (isCurrent) YtmAccent.copy(alpha = 0.14f) else Color.Transparent)
+                            .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ArtworkBox(
+                            model = track.thumbnailUrl,
+                            contentDescription = track.title,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                track.title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isCurrent) YtmAccent else Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(track.artist, style = MaterialTheme.typography.bodySmall, color = YtmSubtext, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        IconButton(onClick = { onMoveUp(index) }, enabled = index > 0, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = stringResource(R.string.action_move_up), tint = if (index > 0) YtmSubtext else YtmSubtext.copy(alpha = 0.25f))
+                        }
+                        IconButton(onClick = { onMoveDown(index) }, enabled = index < tracks.lastIndex, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = stringResource(R.string.action_move_down), tint = if (index < tracks.lastIndex) YtmSubtext else YtmSubtext.copy(alpha = 0.25f))
+                        }
+                        IconButton(onClick = { onRemoveTrack(track.url) }, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.action_remove), tint = YtmSubtext, modifier = Modifier.size(18.dp))
+                        }
+                    }
                 }
             }
         }
@@ -634,19 +994,10 @@ private fun ChartSquareCard(track: TrackItem, rank: Int?, onClick: () -> Unit) {
             modifier = Modifier
                 .size(146.dp)
                 .clip(RoundedCornerShape(14.dp))
-                .background(YtmSurfaceElevated),
-            contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = Icons.Rounded.MusicNote,
-                contentDescription = null,
-                tint = YtmSubtext.copy(alpha = 0.35f),
-                modifier = Modifier.size(40.dp)
-            )
-            AsyncImage(
+            ArtworkBox(
                 model = track.thumbnailUrl,
                 contentDescription = track.title,
-                contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
             if (rank != null) {
