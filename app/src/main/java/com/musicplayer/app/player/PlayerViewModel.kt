@@ -831,9 +831,22 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun togglePlayPause() {
-        mediaController?.let { controller ->
-            if (controller.isPlaying) controller.pause() else controller.play()
+        val currentState = PlaybackStore.state.value
+        val controller = mediaController
+        if (controller == null) {
+            if (currentState.currentTrack != null) {
+                pendingPlayCommand = true
+            }
+            return
         }
+        if (currentState.playerError != null ||
+            (currentState.currentTrack != null && controller.mediaItemCount == 0 && !currentState.isBuffering)
+        ) {
+            PlaybackStore.update { it.copy(isBuffering = true, playerError = null) }
+            sendCustomCommand(PlaybackStore.CMD_PLAY_CURRENT)
+            return
+        }
+        if (controller.isPlaying) controller.pause() else controller.play()
     }
 
     fun seekTo(positionMs: Long) {
