@@ -1,9 +1,90 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">YTM Floss</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_search">Search</string>
+    <string name="nav_library">Library</string>
+
+    <!-- Common Actions -->
     <string name="action_like_add">Add to liked songs</string>
     <string name="action_like_remove">Remove from liked songs</string>
+    <string name="action_more">More options</string>
+    <string name="action_play_next">Play next</string>
+    <string name="action_add_to_queue">Add to queue</string>
+    <string name="action_add_to_playlist">Add to playlist</string>
+    <string name="action_share">Share</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_close">Close</string>
+    <string name="action_create">Create</string>
+    <string name="action_rename">Rename</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_save">Save</string>
+    <string name="action_play_all">Play All</string>
+    <string name="action_move_up">Move up</string>
+    <string name="action_move_down">Move down</string>
+    <string name="action_remove">Remove</string>
+    <string name="share_song_title">Share Song</string>
+
+    <!-- Home -->
+    <string name="home_refresh">Refresh Charts</string>
+    <string name="home_empty_message">Could not load music right now. Pull down or tap retry.</string>
+    <string name="home_keep_listening">Keep Listening</string>
+    <string name="home_speed_dial">SPEED DIAL</string>
+    <string name="home_recommended">Recommended For You</string>
+    <string name="home_for_you">FOR YOU</string>
+    <string name="home_similar_to">SIMILAR TO %1$s</string>
+    <string name="home_youtube_charts">YOUTUBE MUSIC CHARTS</string>
+    <string name="home_quick_picks">Quick Picks</string>
+    <string name="home_start_radio">START RADIO FROM A SONG</string>
+    <string name="home_global_charts">Top Charts • Global</string>
+    <string name="home_worldwide_top_100">WORLDWIDE TOP 100</string>
+    <string name="home_mood_empty">No tracks found for %1$s.</string>
+    <string name="home_mood_subtitle">CURATED FOR YOUR MOOD</string>
+
+    <!-- Search -->
+    <string name="search_placeholder">Search songs, artists, albums…</string>
     <string name="search_empty_prompt">Search YouTube Music</string>
     <string name="search_no_results">No songs found</string>
-    <string name="home_empty_message">Could not load music right now. Pull or tap refresh to try again.</string>
+
+    <!-- Library & Playlists -->
+    <string name="library_title">Your Library</string>
+    <string name="library_liked_empty">Tap the heart on any song to save it here</string>
+    <string name="library_history_empty">Songs you play will appear here</string>
+    <string name="library_playlists_empty">Create your first playlist to organize songs</string>
+    <string name="library_playlist_empty">Add songs from Home or Search to this playlist</string>
+    <string name="library_liked_chip">Liked (%1$d)</string>
+    <string name="library_history_chip">History (%1$d)</string>
+    <string name="library_playlists_chip">Playlists (%1$d)</string>
+    <string name="playlist_create_title">New Playlist</string>
+    <string name="playlist_rename_title">Rename Playlist</string>
+    <string name="playlist_new_button">New Playlist</string>
+    <string name="playlist_name_hint">Playlist name</string>
+    <plurals name="playlist_track_count">
+        <item quantity="one">%1$d track</item>
+        <item quantity="other">%1$d tracks</item>
+    </plurals>
+
+    <!-- Player -->
+    <string name="player_now_playing">NOW PLAYING</string>
+    <string name="player_tab_up_next">UP NEXT</string>
+    <string name="player_tab_lyrics">LYRICS</string>
+    <string name="player_tab_details">DETAILS</string>
+    <string name="player_minimize">Minimize</string>
+    <string name="player_timer">Timer</string>
+    <string name="player_views_fmt">%1$s views</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_region_title">Charts Region</string>
+    <string name="settings_audio_quality_title">Audio Quality</string>
+    <string name="settings_autoplay_title">Autoplay Related</string>
+    <string name="settings_autoplay_subtitle">Automatically queue similar songs when playback ends</string>
+    <string name="settings_dynamic_colors_title">Dynamic Artwork Colors</string>
+    <string name="settings_dynamic_colors_subtitle">Tint player accents using the playing album cover</string>
+    <string name="settings_clear_history_title">Clear Listening History</string>
+    <string name="settings_clear_history_subtitle">Remove recently played songs from this device</string>
+    <string name="settings_version_footer">YTM Floss v1.1.0 • GPL-3.0</string>
 </resources>

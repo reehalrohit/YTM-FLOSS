@@ -89,9 +89,12 @@ object PlaybackStore {
         updatePosition(0L, (track.durationSeconds * 1000L).coerceAtLeast(0L))
     }
 
-    fun hasNext(): Boolean {
+    fun hasNext(autoplayRelated: Boolean = true): Boolean {
         val s = _state.value
-        return s.queue.isNotEmpty() || s.relatedTracks.isNotEmpty()
+        if (s.queue.isEmpty()) return autoplayRelated && s.relatedTracks.isNotEmpty()
+        return s.currentIndex + 1 < s.queue.size ||
+            (autoplayRelated && s.relatedTracks.isNotEmpty()) ||
+            s.queue.size > 1
     }
 
     fun hasPrevious(): Boolean {
@@ -99,10 +102,11 @@ object PlaybackStore {
         return s.currentTrack != null && (s.currentIndex > 0 || _position.value.positionMs > 0L)
     }
 
-    fun selectNextTrack(): TrackItem? {
+    fun selectNextTrack(autoplayRelated: Boolean = true): TrackItem? {
         val s = _state.value
         val queue = s.queue
         if (queue.isEmpty()) {
+            if (!autoplayRelated) return null
             val firstRelated = s.relatedTracks.firstOrNull() ?: return null
             prepareTrack(firstRelated, s.relatedTracks)
             return firstRelated
@@ -115,7 +119,7 @@ object PlaybackStore {
                 idx
             }
             s.currentIndex + 1 < queue.size -> s.currentIndex + 1
-            else -> {
+            autoplayRelated -> {
                 val extra = s.relatedTracks.filter { rel -> queue.none { it.url == rel.url } }
                 if (extra.isNotEmpty()) {
                     val combined = queue + extra
@@ -125,6 +129,7 @@ object PlaybackStore {
                 }
                 0
             }
+            else -> return null
         }
         val target = queue[nextIndex]
         prepareTrack(target, queue)
@@ -140,5 +145,62 @@ object PlaybackStore {
             return target
         }
         return null
+    }
+
+    fun playNextInQueue(track: TrackItem) {
+        _state.update { s ->
+            if (s.queue.isEmpty() || s.currentTrack == null) {
+                return@update s
+            }
+            val currentUrl = s.currentTrack.url
+            if (track.url == currentUrl) return@update s
+            val filtered = s.queue.filter { it.url != track.url }.toMutableList()
+            val curIdx = filtered.indexOfFirst { it.url == currentUrl }.coerceAtLeast(0)
+            val insertAt = (curIdx + 1).coerceAtMost(filtered.size)
+            filtered.add(insertAt, track)
+            s.copy(queue = filtered, currentIndex = curIdx)
+        }
+    }
+
+    fun addToQueue(track: TrackItem): Boolean {
+        var added = false
+        _state.update { s ->
+            if (s.queue.any { it.url == track.url }) return@update s
+            added = true
+            s.copy(queue = s.queue + track)
+        }
+        return added
+    }
+
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        _state.update { s ->
+            if (fromIndex !in s.queue.indices || toIndex !in s.queue.indices || fromIndex == toIndex) {
+                return@update s
+            }
+            val mutable = s.queue.toMutableList()
+            val item = mutable.removeAt(fromIndex)
+            mutable.add(toIndex, item)
+            val currentUrl = s.currentTrack?.url
+            val newCurrentIdx = if (currentUrl != null) {
+                mutable.indexOfFirst { it.url == currentUrl }
+            } else s.currentIndex
+            s.copy(queue = mutable, currentIndex = newCurrentIdx)
+        }
+    }
+
+    fun removeFromQueue(trackUrl: String): Boolean {
+        var removed = false
+        _state.update { s ->
+            // Prevent removing the actively playing item to keep state coherent
+            if (s.currentTrack?.url == trackUrl) return@update s
+            val updated = s.queue.filter { it.url != trackUrl }
+            if (updated.size == s.queue.size) return@update s
+            removed = true
+            val newCurrentIdx = s.currentTrack?.url?.let { cur ->
+                updated.indexOfFirst { it.url == cur }
+            } ?: -1
+            s.copy(queue = updated, currentIndex = newCurrentIdx)
+        }
+        return removed
     }
 }

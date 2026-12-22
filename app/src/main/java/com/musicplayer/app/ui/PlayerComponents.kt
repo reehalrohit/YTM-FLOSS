@@ -2,13 +2,17 @@ package com.musicplayer.app.ui
 
 import android.content.Intent
 import android.os.Build
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -24,12 +28,14 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -41,6 +47,7 @@ import com.musicplayer.app.player.PlayerUiState
 import com.musicplayer.app.player.PlayerViewModel
 import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
+import kotlin.math.roundToInt
 
 val YtmBg = Color(0xFF0A0A0E)
 val YtmSurface = Color(0xFF15151E)
@@ -60,7 +67,7 @@ val YtmDarkScheme = darkColorScheme(
 )
 
 @Composable
-private fun ArtworkBox(
+internal fun ArtworkBox(
     model: String?,
     contentDescription: String?,
     modifier: Modifier = Modifier,
@@ -91,6 +98,7 @@ fun TrackListRow(
     isCurrent: Boolean,
     isLiked: Boolean = false,
     onToggleLike: (() -> Unit)? = null,
+    onMoreClick: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     Row(
@@ -98,7 +106,7 @@ fun TrackListRow(
             .fillMaxWidth()
             .clickable(role = Role.Button, onClick = onClick)
             .background(if (isCurrent) YtmAccent.copy(alpha = 0.14f) else Color.Transparent)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         ArtworkBox(
@@ -145,6 +153,103 @@ fun TrackListRow(
                 )
             }
         }
+        if (onMoreClick != null) {
+            IconButton(onClick = onMoreClick) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = stringResource(R.string.action_more),
+                    tint = YtmSubtext,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QueueTrackRow(
+    track: TrackItem,
+    isCurrent: Boolean,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    accentColor: Color,
+    onClick: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onRemove: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .background(if (isCurrent) accentColor.copy(alpha = 0.16f) else Color.Transparent)
+            .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ArtworkBox(
+            model = track.thumbnailUrl,
+            contentDescription = track.title,
+            modifier = Modifier
+                .size(46.dp)
+                .clip(RoundedCornerShape(8.dp))
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = track.title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                color = if (isCurrent) accentColor else Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = track.artist,
+                style = MaterialTheme.typography.bodySmall,
+                color = YtmSubtext,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        IconButton(
+            onClick = onMoveUp,
+            enabled = canMoveUp,
+            modifier = Modifier.size(36.dp)
+        ) {
+            Icon(
+                Icons.Rounded.KeyboardArrowUp,
+                contentDescription = stringResource(R.string.action_move_up),
+                tint = if (canMoveUp) YtmSubtext else YtmSubtext.copy(alpha = 0.25f),
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        IconButton(
+            onClick = onMoveDown,
+            enabled = canMoveDown,
+            modifier = Modifier.size(36.dp)
+        ) {
+            Icon(
+                Icons.Rounded.KeyboardArrowDown,
+                contentDescription = stringResource(R.string.action_move_down),
+                tint = if (canMoveDown) YtmSubtext else YtmSubtext.copy(alpha = 0.25f),
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        if (!isCurrent) {
+            IconButton(
+                onClick = onRemove,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    Icons.Rounded.Close,
+                    contentDescription = stringResource(R.string.action_remove),
+                    tint = YtmSubtext,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        } else {
+            Spacer(modifier = Modifier.width(36.dp))
+        }
     }
 }
 
@@ -154,12 +259,16 @@ fun MiniPlayerBar(
     isPlaying: Boolean,
     isBuffering: Boolean,
     isLiked: Boolean,
+    accentColor: Color = YtmAccent,
     positionState: StateFlow<PlaybackPosition>,
     onClick: () -> Unit,
     onToggleLike: () -> Unit,
     onTogglePlayPause: () -> Unit,
+    onPrevious: () -> Unit,
     onNext: () -> Unit
 ) {
+    var swipeDelta by remember { mutableFloatStateOf(0f) }
+
     Surface(
         color = YtmSurfaceElevated,
         shape = RoundedCornerShape(16.dp),
@@ -167,6 +276,20 @@ fun MiniPlayerBar(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 4.dp)
+            .pointerInput(onNext, onPrevious) {
+                detectHorizontalDragGestures(
+                    onDragStart = { swipeDelta = 0f },
+                    onDragCancel = { swipeDelta = 0f },
+                    onHorizontalDrag = { _, dragAmount -> swipeDelta += dragAmount },
+                    onDragEnd = {
+                        when {
+                            swipeDelta < -90f -> onNext()
+                            swipeDelta > 90f -> onPrevious()
+                        }
+                        swipeDelta = 0f
+                    }
+                )
+            }
             .clickable(role = Role.Button, onClick = onClick)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -207,7 +330,7 @@ fun MiniPlayerBar(
                         contentDescription = stringResource(
                             if (isLiked) R.string.action_like_remove else R.string.action_like_add
                         ),
-                        tint = if (isLiked) YtmAccent else YtmSubtext,
+                        tint = if (isLiked) accentColor else YtmSubtext,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -219,7 +342,7 @@ fun MiniPlayerBar(
                         CircularProgressIndicator(
                             modifier = Modifier.size(22.dp),
                             strokeWidth = 2.dp,
-                            color = YtmAccent
+                            color = accentColor
                         )
                     }
                 } else {
@@ -234,13 +357,16 @@ fun MiniPlayerBar(
                     Icon(Icons.Rounded.SkipNext, contentDescription = "Next")
                 }
             }
-            MiniProgressBar(positionState = positionState)
+            MiniProgressBar(positionState = positionState, accentColor = accentColor)
         }
     }
 }
 
 @Composable
-private fun MiniProgressBar(positionState: StateFlow<PlaybackPosition>) {
+private fun MiniProgressBar(
+    positionState: StateFlow<PlaybackPosition>,
+    accentColor: Color
+) {
     val position by positionState.collectAsStateWithLifecycle()
     val progress = if (position.durationMs > 0L) {
         (position.positionMs.toFloat() / position.durationMs.toFloat()).coerceIn(0f, 1f)
@@ -251,7 +377,7 @@ private fun MiniProgressBar(positionState: StateFlow<PlaybackPosition>) {
         modifier = Modifier
             .fillMaxWidth()
             .height(2.5.dp),
-        color = YtmAccent,
+        color = accentColor,
         trackColor = Color.White.copy(alpha = 0.12f)
     )
 }
@@ -267,6 +393,8 @@ fun FullScreenPlayer(
     var selectedSection by rememberSaveable { mutableIntStateOf(0) } // 0 = Up Next, 1 = Lyrics, 2 = Details
     var showTimerDialog by remember { mutableStateOf(false) }
     var showSpeedDialog by remember { mutableStateOf(false) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    val animatedOffsetY by animateFloatAsState(targetValue = dragOffsetY, label = "dismissOffset")
 
     val isLiked = state.likedUrls.contains(track.url)
     val playCorner by animateDpAsState(
@@ -274,11 +402,18 @@ fun FullScreenPlayer(
         label = "playCorner"
     )
     val artworkUrl = state.currentDetails?.thumbnailUrl ?: track.thumbnailUrl
+    val targetAccent = rememberArtworkAccentColor(
+        artworkUrl = artworkUrl,
+        enabled = state.settings.dynamicColors,
+        fallback = YtmAccent
+    )
+    val accentColor by animateColorAsState(targetValue = targetAccent, label = "playerAccent")
     val supportsNativeBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .offset { IntOffset(0, animatedOffsetY.roundToInt()) }
             .background(YtmBg)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -302,7 +437,7 @@ fun FullScreenPlayer(
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            Color.Black.copy(alpha = if (supportsNativeBlur) 0.42f else 0.62f),
+                            accentColor.copy(alpha = if (supportsNativeBlur) 0.22f else 0.18f),
                             YtmBg.copy(alpha = if (supportsNativeBlur) 0.80f else 0.90f),
                             YtmBg
                         )
@@ -325,46 +460,77 @@ fun FullScreenPlayer(
             }
 
             Column(modifier = Modifier.fillMaxSize()) {
-                // Top Bar
-                Row(
+                // Top Bar with swipe-down-to-collapse gesture
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(onClick = vm::collapsePlayer) {
-                        Icon(
-                            imageVector = Icons.Rounded.KeyboardArrowDown,
-                            contentDescription = "Minimize",
-                            modifier = Modifier.size(30.dp)
-                        )
-                    }
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = "NOW PLAYING",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = YtmSubtext,
-                            letterSpacing = 1.sp
-                        )
-                        state.currentDetails?.let { details ->
-                            Text(
-                                text = "${details.audioBitrateKbps} kbps • ${details.audioFormat}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = YtmAccent
+                        .pointerInput(Unit) {
+                            detectVerticalDragGestures(
+                                onDragEnd = {
+                                    if (dragOffsetY > 180f) {
+                                        vm.collapsePlayer()
+                                    }
+                                    dragOffsetY = 0f
+                                },
+                                onDragCancel = { dragOffsetY = 0f },
+                                onVerticalDrag = { _, dragAmount ->
+                                    val next = dragOffsetY + dragAmount
+                                    dragOffsetY = next.coerceAtLeast(0f)
+                                }
                             )
                         }
-                    }
-                    IconButton(onClick = {
-                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, "${track.title} - ${track.artist}\n${track.url}")
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 6.dp)
+                            .width(36.dp)
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(Color.White.copy(alpha = 0.28f))
+                            .align(Alignment.CenterHorizontally)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = vm::collapsePlayer) {
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = stringResource(R.string.player_minimize),
+                                modifier = Modifier.size(30.dp)
+                            )
                         }
-                        context.startActivity(Intent.createChooser(shareIntent, "Share Song"))
-                    }) {
-                        Icon(Icons.Rounded.Share, contentDescription = "Share")
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = stringResource(R.string.player_now_playing),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = YtmSubtext,
+                                letterSpacing = 1.sp
+                            )
+                            state.currentDetails?.let { details ->
+                                Text(
+                                    text = "${details.audioBitrateKbps} kbps • ${details.audioFormat}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = accentColor
+                                )
+                            }
+                        }
+                        IconButton(onClick = {
+                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, "${track.title} - ${track.artist}\n${track.url}")
+                            }
+                            context.startActivity(
+                                Intent.createChooser(shareIntent, context.getString(R.string.share_song_title))
+                            )
+                        }) {
+                            Icon(Icons.Rounded.Share, contentDescription = stringResource(R.string.action_share))
+                        }
                     }
                 }
 
@@ -418,7 +584,7 @@ fun FullScreenPlayer(
                                 contentDescription = stringResource(
                                     if (isLiked) R.string.action_like_remove else R.string.action_like_add
                                 ),
-                                tint = if (isLiked) YtmAccent else Color.White
+                                tint = if (isLiked) accentColor else Color.White
                             )
                         }
                     }
@@ -431,17 +597,21 @@ fun FullScreenPlayer(
                         ActionPill(
                             text = formatSpeed(state.playbackSpeed),
                             highlighted = kotlin.math.abs(state.playbackSpeed - 1.0f) >= 0.01f,
+                            accentColor = accentColor,
                             onClick = { showSpeedDialog = true }
                         )
                         ActionPill(
-                            text = state.sleepTimerRemainingSec?.let { formatTime(it * 1000L) } ?: "Timer",
+                            text = state.sleepTimerRemainingSec?.let { formatTime(it * 1000L) }
+                                ?: stringResource(R.string.player_timer),
                             highlighted = state.sleepTimerRemainingSec != null,
+                            accentColor = accentColor,
                             onClick = { showTimerDialog = true }
                         )
                         state.currentDetails?.takeIf { it.viewCount > 0 }?.let { details ->
                             ActionPill(
-                                text = "${formatCount(details.viewCount)} views",
+                                text = stringResource(R.string.player_views_fmt, formatCount(details.viewCount)),
                                 highlighted = false,
+                                accentColor = accentColor,
                                 onClick = { selectedSection = 2 }
                             )
                         }
@@ -460,6 +630,7 @@ fun FullScreenPlayer(
                     PlayerSeekSection(
                         trackUrl = track.url,
                         positionState = positionState,
+                        accentColor = accentColor,
                         onSeekTo = vm::seekTo
                     )
 
@@ -474,7 +645,7 @@ fun FullScreenPlayer(
                             Icon(
                                 imageVector = Icons.Rounded.Shuffle,
                                 contentDescription = if (state.isShuffleEnabled) "Disable shuffle" else "Enable shuffle",
-                                tint = if (state.isShuffleEnabled) YtmAccent else YtmSubtext
+                                tint = if (state.isShuffleEnabled) accentColor else YtmSubtext
                             )
                         }
                         IconButton(onClick = vm::playPrevious) {
@@ -506,7 +677,7 @@ fun FullScreenPlayer(
                             Icon(
                                 imageVector = if (state.isRepeatOne) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                                 contentDescription = if (state.isRepeatOne) "Disable repeat one" else "Enable repeat one",
-                                tint = if (state.isRepeatOne) YtmAccent else YtmSubtext
+                                tint = if (state.isRepeatOne) accentColor else YtmSubtext
                             )
                         }
                     }
@@ -530,9 +701,9 @@ fun FullScreenPlayer(
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            PlayerSectionTab("UP NEXT", selectedSection == 0, Modifier.weight(1f)) { selectedSection = 0 }
-                            PlayerSectionTab("LYRICS", selectedSection == 1, Modifier.weight(1f)) { selectedSection = 1 }
-                            PlayerSectionTab("DETAILS", selectedSection == 2, Modifier.weight(1f)) { selectedSection = 2 }
+                            PlayerSectionTab(stringResource(R.string.player_tab_up_next), selectedSection == 0, Modifier.weight(1f)) { selectedSection = 0 }
+                            PlayerSectionTab(stringResource(R.string.player_tab_lyrics), selectedSection == 1, Modifier.weight(1f)) { selectedSection = 1 }
+                            PlayerSectionTab(stringResource(R.string.player_tab_details), selectedSection == 2, Modifier.weight(1f)) { selectedSection = 2 }
                         }
 
                         when (selectedSection) {
@@ -541,13 +712,20 @@ fun FullScreenPlayer(
                                     modifier = Modifier.fillMaxSize(),
                                     contentPadding = PaddingValues(bottom = 16.dp)
                                 ) {
-                                    items(state.queue, key = { "up_${it.url}" }) { item ->
-                                        TrackListRow(
+                                    itemsIndexed(
+                                        items = state.queue,
+                                        key = { _, item -> "up_${item.url}" }
+                                    ) { index, item ->
+                                        QueueTrackRow(
                                             track = item,
                                             isCurrent = state.currentTrack?.url == item.url,
-                                            isLiked = state.likedUrls.contains(item.url),
-                                            onToggleLike = { vm.toggleLike(item) },
-                                            onClick = { vm.playTrack(item, state.queue, openPlayer = false) }
+                                            canMoveUp = index > 0,
+                                            canMoveDown = index < state.queue.lastIndex,
+                                            accentColor = accentColor,
+                                            onClick = { vm.playTrack(item, state.queue, openPlayer = false) },
+                                            onMoveUp = { vm.moveQueueItem(index, index - 1) },
+                                            onMoveDown = { vm.moveQueueItem(index, index + 1) },
+                                            onRemove = { vm.removeFromQueue(item.url) }
                                         )
                                     }
                                 }
@@ -590,6 +768,7 @@ fun FullScreenPlayer(
 private fun PlayerSeekSection(
     trackUrl: String,
     positionState: StateFlow<PlaybackPosition>,
+    accentColor: Color,
     onSeekTo: (Long) -> Unit
 ) {
     val position by positionState.collectAsStateWithLifecycle()
@@ -623,7 +802,7 @@ private fun PlayerSeekSection(
         },
         colors = SliderDefaults.colors(
             thumbColor = Color.White,
-            activeTrackColor = Color.White,
+            activeTrackColor = accentColor,
             inactiveTrackColor = Color.White.copy(alpha = 0.24f)
         )
     )
@@ -661,11 +840,16 @@ private fun PlayerSectionTab(
 }
 
 @Composable
-private fun ActionPill(text: String, highlighted: Boolean, onClick: () -> Unit) {
+private fun ActionPill(
+    text: String,
+    highlighted: Boolean,
+    accentColor: Color,
+    onClick: () -> Unit
+) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(if (highlighted) YtmAccent.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.11f))
+            .background(if (highlighted) accentColor.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.11f))
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 5.dp)
     ) {
@@ -673,7 +857,7 @@ private fun ActionPill(text: String, highlighted: Boolean, onClick: () -> Unit) 
             text = text,
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.SemiBold,
-            color = if (highlighted) YtmAccent else Color.White.copy(alpha = 0.92f),
+            color = if (highlighted) accentColor else Color.White.copy(alpha = 0.92f),
             maxLines = 1
         )
     }
