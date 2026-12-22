@@ -833,6 +833,7 @@ fun FullScreenPlayer(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PlayerSeekSection(
     trackUrl: String,
@@ -857,6 +858,11 @@ private fun PlayerSeekSection(
         (dragFraction * position.durationMs).toLong()
     } else position.positionMs
 
+    val sliderColors = SliderDefaults.colors(
+        thumbColor = Color.White,
+        activeTrackColor = accentColor,
+        inactiveTrackColor = Color.White.copy(alpha = 0.24f)
+    )
     Slider(
         value = sliderValue,
         onValueChange = {
@@ -869,11 +875,24 @@ private fun PlayerSeekSection(
             }
             isDragging = false
         },
-        colors = SliderDefaults.colors(
-            thumbColor = Color.White,
-            activeTrackColor = accentColor,
-            inactiveTrackColor = Color.White.copy(alpha = 0.24f)
-        )
+        colors = sliderColors,
+        thumb = {
+            Box(
+                modifier = Modifier
+                    .size(14.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(Color.White)
+            )
+        },
+        track = { sliderState ->
+            SliderDefaults.Track(
+                sliderState = sliderState,
+                colors = sliderColors,
+                thumbTrackGapSize = 0.dp,
+                drawStopIndicator = null,
+                modifier = Modifier.height(4.dp)
+            )
+        }
     )
     Row(
         modifier = Modifier.fillMaxWidth(),

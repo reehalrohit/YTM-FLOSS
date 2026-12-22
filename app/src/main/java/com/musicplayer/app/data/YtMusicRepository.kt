@@ -12,6 +12,7 @@ import org.schabi.newpipe.extractor.channel.ChannelInfo
 import org.schabi.newpipe.extractor.channel.ChannelInfoItem
 import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo
 import org.schabi.newpipe.extractor.channel.tabs.ChannelTabs
+import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo
@@ -358,62 +359,202 @@ class YtMusicRepository {
         if (useCache) {
             playbackCache.get(cacheKey)?.let { return@withContext it }
         }
-        try {
-            val streamInfo = StreamInfo.getInfo(ServiceList.YouTube, track.url)
-            val validStreams = streamInfo.audioStreams
-                .filter { !it.content.isNullOrBlank() }
-            if (validStreams.isEmpty()) {
-                throw IllegalStateException("No playable audio stream found")
-            }
-            val selectedIndex = pickStreamIndexByQuality(
-                bitrates = validStreams.map { it.averageBitrate },
-                quality = audioQuality
-            )
-            val selectedAudio = validStreams[selectedIndex]
 
-            val rawDescription = streamInfo.description?.content.orEmpty()
-            val cleanDescription = if (rawDescription.isNotBlank()) {
-                HtmlCompat.fromHtml(rawDescription, HtmlCompat.FROM_HTML_MODE_COMPACT)
-                    .toString()
-                    .trim()
-            } else {
-                "No description available."
-            }
-
-            val relatedTracks = streamInfo.relatedItems
-                .filterIsInstance<StreamInfoItem>()
-                .map { it.toTrackItem() }
-                .filter { it.url != track.url }
-                .distinctBy { it.url }
-                .take(20)
-
-            val details = TrackDetails(
-                title = streamInfo.name.orEmpty().ifBlank { track.title },
-                artist = streamInfo.uploaderName.orEmpty().ifBlank { track.artist },
-                url = streamInfo.url.orEmpty().ifBlank { track.url },
-                thumbnailUrl = streamInfo.thumbnails.maxByOrNull { it.width }?.url ?: track.thumbnailUrl,
-                durationSeconds = if (streamInfo.duration > 0) streamInfo.duration else track.durationSeconds,
-                viewCount = streamInfo.viewCount,
-                likeCount = streamInfo.likeCount,
-                uploadDate = streamInfo.textualUploadDate.orEmpty().ifBlank { "Unknown" },
-                description = cleanDescription,
-                audioBitrateKbps = selectedAudio.averageBitrate,
-                audioFormat = selectedAudio.format?.name ?: "AUDIO",
-                uploaderUrl = streamInfo.uploaderUrl?.ifBlank { null } ?: track.uploaderUrl
-            )
-
-            val resolved = ResolvedPlayback(
-                streamUrl = selectedAudio.content,
-                details = details,
-                relatedTracks = relatedTracks
-            )
-            playbackCache.put(cacheKey, resolved)
-            resolved
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (t: Throwable) {
-            throw mapReadableError(t)
+        // Tier 1: Direct extraction via NewPipeExtractor
+        val primaryResult = runCatchingCancellable {
+            resolveDirectViaNewPipe(track, audioQuality, targetUrl = track.url, formatSuffix = null)
         }
+        primaryResult.getOrNull()?.let { resolved ->
+            playbackCache.put(cacheKey, resolved)
+            return@withContext resolved
+        }
+
+        val primaryError = primaryResult.exceptionOrNull()
+        if (primaryError is ReCaptchaException) {
+            throw mapReadableError(primaryError)
+        }
+
+        // Tier 2: InnerTube alternate clients (ANDROID_VR / ANDROID_MUSIC / IOS) + redirect follow
+        val triedUrls = mutableSetOf(track.url)
+        val videoId = YtAccountStore.extractVideoIdFromUrl(track.url)
+        if (!videoId.isNullOrBlank()) {
+            val outcome = InnerTubeStreamFallback.resolve(videoId = videoId, quality = audioQuality)
+            when (outcome) {
+                is InnerTubePlayerOutcome.Redirected -> {
+                    val redirectUrl = "https://www.youtube.com/watch?v=${outcome.replacementVideoId}"
+                    triedUrls.add(redirectUrl)
+                    val redirected = runCatchingCancellable {
+                        resolveDirectViaNewPipe(track, audioQuality, targetUrl = redirectUrl, formatSuffix = null)
+                    }.getOrNull()
+                    if (redirected != null) {
+                        playbackCache.put(cacheKey, redirected)
+                        return@withContext redirected
+                    }
+                    // Also try InnerTube direct stream on the redirected ID
+                    val redirectedInnerTube = InnerTubeStreamFallback.resolve(
+                        videoId = outcome.replacementVideoId,
+                        quality = audioQuality
+                    ) as? InnerTubePlayerOutcome.StreamFound
+                    if (redirectedInnerTube != null) {
+                        val resolved = redirectedInnerTube.toResolvedPlayback(track, redirectUrl)
+                        playbackCache.put(cacheKey, resolved)
+                        return@withContext resolved
+                    }
+                }
+                is InnerTubePlayerOutcome.StreamFound -> {
+                    val resolved = outcome.toResolvedPlayback(track, track.url)
+                    playbackCache.put(cacheKey, resolved)
+                    return@withContext resolved
+                }
+                null -> Unit
+            }
+        }
+
+        // Tier 3: Alternate upload search fallback when the original ID is UNPLAYABLE / removed
+        val alternate = resolveViaAlternateUpload(track, audioQuality, triedUrls)
+        if (alternate != null) {
+            playbackCache.put(cacheKey, alternate)
+            return@withContext alternate
+        }
+
+        throw mapReadableError(primaryError ?: IllegalStateException("No playable audio stream found"))
+    }
+
+    private fun resolveDirectViaNewPipe(
+        track: TrackItem,
+        audioQuality: AudioQuality,
+        targetUrl: String,
+        formatSuffix: String?
+    ): ResolvedPlayback {
+        val streamInfo = StreamInfo.getInfo(ServiceList.YouTube, targetUrl)
+        val validStreams = streamInfo.audioStreams
+            .filter { !it.content.isNullOrBlank() }
+        if (validStreams.isEmpty()) {
+            throw IllegalStateException("No playable audio stream found")
+        }
+        val selectedIndex = pickStreamIndexByQuality(
+            bitrates = validStreams.map { it.averageBitrate },
+            quality = audioQuality
+        )
+        val selectedAudio = validStreams[selectedIndex]
+
+        val rawDescription = streamInfo.description?.content.orEmpty()
+        val cleanDescription = if (rawDescription.isNotBlank()) {
+            HtmlCompat.fromHtml(rawDescription, HtmlCompat.FROM_HTML_MODE_COMPACT)
+                .toString()
+                .trim()
+        } else {
+            "No description available."
+        }
+
+        val relatedTracks = streamInfo.relatedItems
+            .filterIsInstance<StreamInfoItem>()
+            .map { it.toTrackItem() }
+            .filter { it.url != track.url && it.url != targetUrl }
+            .distinctBy { it.url }
+            .take(20)
+
+        val baseFormat = selectedAudio.format?.name ?: "AUDIO"
+        val details = TrackDetails(
+            title = if (formatSuffix != null) track.title else streamInfo.name.orEmpty().ifBlank { track.title },
+            artist = if (formatSuffix != null) track.artist else streamInfo.uploaderName.orEmpty().ifBlank { track.artist },
+            url = streamInfo.url.orEmpty().ifBlank { targetUrl },
+            thumbnailUrl = if (formatSuffix != null) {
+                track.thumbnailUrl ?: streamInfo.thumbnails.maxByOrNull { it.width }?.url
+            } else {
+                streamInfo.thumbnails.maxByOrNull { it.width }?.url ?: track.thumbnailUrl
+            },
+            durationSeconds = if (streamInfo.duration > 0) streamInfo.duration else track.durationSeconds,
+            viewCount = streamInfo.viewCount,
+            likeCount = streamInfo.likeCount,
+            uploadDate = streamInfo.textualUploadDate.orEmpty().ifBlank { "Unknown" },
+            description = cleanDescription,
+            audioBitrateKbps = selectedAudio.averageBitrate,
+            audioFormat = if (formatSuffix != null) "$baseFormat • $formatSuffix" else baseFormat,
+            uploaderUrl = track.uploaderUrl ?: streamInfo.uploaderUrl?.ifBlank { null }
+        )
+
+        return ResolvedPlayback(
+            streamUrl = selectedAudio.content,
+            details = details,
+            relatedTracks = relatedTracks
+        )
+    }
+
+    private suspend fun resolveViaAlternateUpload(
+        track: TrackItem,
+        audioQuality: AudioQuality,
+        triedUrls: MutableSet<String>
+    ): ResolvedPlayback? {
+        val cleanTitle = LyricsRepository.cleanQueryText(track.title)
+        val cleanArtist = LyricsRepository.cleanArtistText(track.artist)
+        val query = "$cleanTitle $cleanArtist".trim()
+        if (query.isBlank()) return null
+
+        val youtube = ServiceList.YouTube
+        val filters = listOf(
+            YoutubeSearchQueryHandlerFactory.MUSIC_SONGS,
+            YoutubeSearchQueryHandlerFactory.VIDEOS
+        )
+        for (filter in filters) {
+            val candidates = runCatchingCancellable {
+                val handler = youtube.searchQHFactory.fromQuery(query, listOf(filter), "")
+                SearchInfo.getInfo(youtube, handler).relatedItems
+                    .filterIsInstance<StreamInfoItem>()
+                    .map { it.toTrackItem() }
+            }.getOrDefault(emptyList())
+
+            val ranked = candidates
+                .filter { it.url !in triedUrls }
+                .map { candidate -> candidate to scoreFallbackCandidate(track, candidate) }
+                .filter { (_, score) -> score >= MIN_FALLBACK_SCORE }
+                .sortedByDescending { (_, score) -> score }
+                .take(3)
+
+            for ((candidate, _) in ranked) {
+                triedUrls.add(candidate.url)
+                val viaNewPipe = runCatchingCancellable {
+                    resolveDirectViaNewPipe(track, audioQuality, targetUrl = candidate.url, formatSuffix = "Alt source")
+                }.getOrNull()
+                if (viaNewPipe != null) return viaNewPipe
+
+                val candidateId = YtAccountStore.extractVideoIdFromUrl(candidate.url)
+                if (!candidateId.isNullOrBlank()) {
+                    val viaInnerTube = InnerTubeStreamFallback.resolve(candidateId, audioQuality)
+                        as? InnerTubePlayerOutcome.StreamFound
+                    if (viaInnerTube != null) {
+                        return viaInnerTube.toResolvedPlayback(track, candidate.url, formatSuffix = "Alt source")
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    private fun InnerTubePlayerOutcome.StreamFound.toResolvedPlayback(
+        track: TrackItem,
+        sourceUrl: String,
+        formatSuffix: String? = null
+    ): ResolvedPlayback {
+        val label = if (formatSuffix != null) "$audioFormat • $formatSuffix" else "$audioFormat • $clientLabel"
+        return ResolvedPlayback(
+            streamUrl = streamUrl,
+            details = TrackDetails(
+                title = if (formatSuffix != null) track.title else title ?: track.title,
+                artist = if (formatSuffix != null) track.artist else artist ?: track.artist,
+                url = sourceUrl,
+                thumbnailUrl = track.thumbnailUrl ?: thumbnailUrl,
+                durationSeconds = if (durationSeconds > 0L) durationSeconds else track.durationSeconds,
+                viewCount = if (viewCount >= 0L) viewCount else track.viewCount,
+                likeCount = -1L,
+                uploadDate = "Unknown",
+                description = "Stream resolved via alternate YouTube client ($clientLabel).",
+                audioBitrateKbps = bitrateKbps,
+                audioFormat = label,
+                uploaderUrl = track.uploaderUrl
+            ),
+            relatedTracks = emptyList()
+        )
     }
 
     private fun StreamInfoItem.toTrackItem(): TrackItem = TrackItem(
@@ -503,10 +644,71 @@ class YtMusicRepository {
             Result.failure(t)
         }
 
-        private fun mapReadableError(error: Throwable): Throwable = when (error) {
+        internal const val MIN_FALLBACK_SCORE = 0.45
+
+        private val TOKEN_SPLIT_REGEX = Regex("[^a-z0-9]+")
+
+        private fun normalizeTokens(raw: String): Set<String> = raw
+            .lowercase(Locale.US)
+            .split(TOKEN_SPLIT_REGEX)
+            .filter { it.length >= 2 }
+            .toSet()
+
+        /**
+         * Scores how closely [candidate] matches [target] (0.0..1.0), or -1.0 if disqualified.
+         */
+        internal fun scoreFallbackCandidate(target: TrackItem, candidate: TrackItem): Double {
+            if (candidate.url.isBlank() || candidate.url == target.url) return -1.0
+            val targetTitleTokens = normalizeTokens(LyricsRepository.cleanQueryText(target.title))
+            val candTitleTokens = normalizeTokens(LyricsRepository.cleanQueryText(candidate.title))
+            if (targetTitleTokens.isEmpty() || candTitleTokens.isEmpty()) return -1.0
+
+            val titleOverlap = targetTitleTokens.count { it in candTitleTokens }.toDouble() /
+                targetTitleTokens.size.toDouble()
+            if (titleOverlap < 0.5) return -1.0
+
+            val targetArtistTokens = normalizeTokens(LyricsRepository.cleanArtistText(target.artist))
+            val candArtistCombined = normalizeTokens(
+                "${LyricsRepository.cleanArtistText(candidate.artist)} ${candidate.title}"
+            )
+            val artistScore = if (targetArtistTokens.isEmpty()) {
+                0.5
+            } else {
+                targetArtistTokens.count { it in candArtistCombined }.toDouble() /
+                    targetArtistTokens.size.toDouble()
+            }
+
+            val durationScore = if (target.durationSeconds > 0L && candidate.durationSeconds > 0L) {
+                val diff = kotlin.math.abs(target.durationSeconds - candidate.durationSeconds)
+                when {
+                    diff <= 5L -> 1.0
+                    diff <= 15L -> 0.85
+                    diff <= 30L -> 0.6
+                    diff <= 45L -> 0.3
+                    else -> 0.0
+                }
+            } else {
+                0.5
+            }
+
+            return (titleOverlap * 0.60) + (artistScore * 0.25) + (durationScore * 0.15)
+        }
+
+        internal fun mapReadableError(error: Throwable): Throwable = when (error) {
             is ReCaptchaException ->
                 IllegalStateException("YouTube rate-limited requests (HTTP 429). Please wait a moment and try again.", error)
-            else -> error
+            is ContentNotAvailableException ->
+                IllegalStateException("This track is currently unavailable on YouTube. Try skipping to the next song.", error)
+            else -> {
+                val msg = error.message.orEmpty()
+                if (msg.contains("UNPLAYABLE", ignoreCase = true) ||
+                    msg.contains("This video is not available", ignoreCase = true)
+                ) {
+                    IllegalStateException("This track is currently unavailable on YouTube. Try skipping to the next song.", error)
+                } else {
+                    error
+                }
+            }
         }
     }
 }
