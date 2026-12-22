@@ -5,14 +5,21 @@ import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import com.musicplayer.app.data.CrashReportStore
 import com.musicplayer.app.data.OkHttpDownloader
 import java.io.File
 
 /**
  * Custom Application providing a tuned, shared Coil [ImageLoader] that reuses
- * [OkHttpDownloader.sharedClient] for HTTP/2 pooling and caps image caches.
+ * [OkHttpDownloader.sharedClient] for HTTP/2 pooling, caps image caches, and installs
+ * local on-device crash reporting.
  */
 class YtmApplication : Application(), ImageLoaderFactory {
+
+    override fun onCreate() {
+        super.onCreate()
+        CrashReportStore.install(this)
+    }
 
     override fun newImageLoader(): ImageLoader {
         return ImageLoader.Builder(this)

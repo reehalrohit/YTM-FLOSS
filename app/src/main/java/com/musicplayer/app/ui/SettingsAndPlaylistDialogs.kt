@@ -22,6 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -37,11 +38,13 @@ import com.musicplayer.app.data.TrackItem
 @Composable
 fun SettingsSheet(
     settings: AppSettings,
+    crashReportCount: Int = 0,
     onSelectRegion: (String) -> Unit,
     onSelectAudioQuality: (AudioQuality) -> Unit,
     onToggleAutoplay: (Boolean) -> Unit,
     onToggleDynamicColors: (Boolean) -> Unit,
     onClearHistory: () -> Unit,
+    onOpenCrashReports: () -> Unit,
     onOpenAbout: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -108,6 +111,19 @@ fun SettingsSheet(
                 onClick = {
                     onClearHistory()
                     onDismiss()
+                }
+            )
+            SettingsRow(
+                icon = Icons.Rounded.BugReport,
+                title = stringResource(R.string.settings_crash_reports_title),
+                subtitle = if (crashReportCount > 0) {
+                    pluralStringResource(R.plurals.settings_crash_reports_count, crashReportCount, crashReportCount)
+                } else {
+                    stringResource(R.string.settings_crash_reports_none)
+                },
+                onClick = {
+                    onDismiss()
+                    onOpenCrashReports()
                 }
             )
             SettingsRow(

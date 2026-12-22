@@ -344,7 +344,7 @@ private fun AboutLinkRow(
     }
 }
 
-private fun openExternalUrl(context: Context, url: String) {
+internal fun openExternalUrl(context: Context, url: String) {
     val intent = Intent(Intent.ACTION_VIEW, url.toUri())
     runCatching { context.startActivity(intent) }
         .onFailure {
