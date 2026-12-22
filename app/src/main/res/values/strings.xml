@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">YTM Floss</string>
+    <string name="action_like_add">Add to liked songs</string>
+    <string name="action_like_remove">Remove from liked songs</string>
+    <string name="search_empty_prompt">Search YouTube Music</string>
+    <string name="search_no_results">No songs found</string>
+    <string name="home_empty_message">Could not load music right now. Pull or tap refresh to try again.</string>
+</resources>

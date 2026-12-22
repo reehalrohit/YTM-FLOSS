@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -51,7 +52,7 @@ fun LyricsPane(
         }
 
         LaunchedEffect(activeIndex) {
-            if (activeIndex >= 0) {
+            if (activeIndex >= 0 && !listState.isScrollInProgress) {
                 listState.animateScrollToItem((activeIndex - 2).coerceAtLeast(0))
             }
         }
@@ -62,7 +63,10 @@ fun LyricsPane(
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            itemsIndexed(lyrics.syncedLines) { index, line ->
+            itemsIndexed(
+                items = lyrics.syncedLines,
+                key = { index, line -> "${index}_${line.timeMs}" }
+            ) { index, line ->
                 val isActive = index == activeIndex
                 Text(
                     text = line.text,
@@ -73,7 +77,7 @@ fun LyricsPane(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable { onSeekTo(line.timeMs) }
+                        .clickable(role = Role.Button) { onSeekTo(line.timeMs) }
                         .padding(vertical = 4.dp)
                 )
             }
@@ -187,7 +191,7 @@ fun SleepTimerDialog(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
                             .background(YtmSurface)
-                            .clickable {
+                            .clickable(role = Role.Button) {
                                 onSelectMinutes(mins)
                                 onDismiss()
                             }
@@ -236,14 +240,14 @@ fun PlaybackSpeedDialog(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
                             .background(if (selected) YtmAccent.copy(alpha = 0.25f) else YtmSurface)
-                            .clickable {
+                            .clickable(role = Role.Button) {
                                 onSelectSpeed(speed)
                                 onDismiss()
                             }
                             .padding(horizontal = 14.dp, vertical = 12.dp)
                     ) {
                         Text(
-                            text = "${speed}x" + if (speed == 1.0f) " (Normal)" else "",
+                            text = formatSpeed(speed) + if (kotlin.math.abs(speed - 1.0f) < 0.01f) " (Normal)" else "",
                             color = if (selected) YtmAccent else Color.White,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
                         )
