@@ -15,6 +15,7 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -28,7 +29,9 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.musicplayer.app.MainActivity
 import com.musicplayer.app.data.AudioCacheProvider
+import com.musicplayer.app.data.AudioStreamCandidate
 import com.musicplayer.app.data.DownloadManager
+import com.musicplayer.app.data.InnerTubeStreamFallback
 import com.musicplayer.app.data.OkHttpDownloader
 import com.musicplayer.app.data.SettingsStore
 import com.musicplayer.app.data.TrackDetails
@@ -58,7 +61,14 @@ class MusicPlaybackService : MediaSessionService() {
     private var resolveJob: Job? = null
     private var prefetchJob: Job? = null
     private var sleepTimerJob: Job? = null
-    private var retriedTrackUrl: String? = null
+
+    private var activeAttemptTrackUrl: String? = null
+    private var activeStreamUrl: String? = null
+    private var activeDetails: TrackDetails? = null
+    private var fallbackQueue: ArrayDeque<AudioStreamCandidate> = ArrayDeque()
+    private val failedStreamUrls = mutableSetOf<String>()
+    private var alternateClientTried: Boolean = false
+    private var freshExtractionTried: Boolean = false
 
     override fun onCreate() {
         super.onCreate()
@@ -67,8 +77,13 @@ class MusicPlaybackService : MediaSessionService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
-        val okHttpDataSourceFactory = OkHttpDataSource.Factory(OkHttpDownloader.getInstance().sharedClient)
-            .setUserAgent(OkHttpDownloader.USER_AGENT)
+        // Shares OkHttpDownloader's connection pool & dispatcher while aligning UA/Origin/Referer
+        // with each googlevideo.com stream's `c=` client parameter to avoid HTTP 403 errors.
+        val streamHttpClient = OkHttpDownloader.getInstance().sharedClient.newBuilder()
+            .addInterceptor(InnerTubeStreamFallback.newClientHeaderInterceptor())
+            .build()
+
+        val okHttpDataSourceFactory = OkHttpDataSource.Factory(streamHttpClient)
 
         val cacheDataSourceFactory = CacheDataSource.Factory()
             .setCache(AudioCacheProvider.get(this))
@@ -179,31 +194,68 @@ class MusicPlaybackService : MediaSessionService() {
 
         override fun onPlayerError(error: PlaybackException) {
             val currentTrack = PlaybackStore.state.value.currentTrack
-            val isRetriable = error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
-                error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
-            if (isRetriable &&
-                currentTrack != null &&
-                retriedTrackUrl != currentTrack.url
-            ) {
-                retriedTrackUrl = currentTrack.url
-                if (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS) {
+            val httpCode = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+            val isBadHttp = error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
+            val isTimeout = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+
+            if (currentTrack != null && (isBadHttp || isTimeout)) {
+                val resumePos = (exoPlayer?.currentPosition ?: PlaybackStore.position.value.positionMs)
+                    .coerceAtLeast(0L)
+                if (activeAttemptTrackUrl != currentTrack.url) {
+                    resetRetryState(currentTrack.url)
+                }
+                activeStreamUrl?.let { failedStreamUrls.add(it) }
+
+                // Stage 1: Instantly try the next alternate format (e.g. M4A 128k after WebM Opus 160k 403)
+                if (isBadHttp && fallbackQueue.isNotEmpty()) {
+                    val nextFormat = fallbackQueue.removeFirst()
+                    if (nextFormat.url !in failedStreamUrls) {
+                        PlaybackStore.update { it.copy(isBuffering = true, playerError = null) }
+                        playCandidateStream(currentTrack, nextFormat, resumePos)
+                        return
+                    }
+                }
+
+                // Stage 2: Re-extract preferring alternate InnerTube clients (ANDROID 2AMB / IOS 2AMB / ANDROID_MUSIC)
+                if (isBadHttp && !alternateClientTried) {
+                    alternateClientTried = true
                     YtMusicRepository.invalidatePlaybackCache(
                         currentTrack.url,
                         settingsStore.settings.value.audioQuality
                     )
+                    PlaybackStore.update { it.copy(isBuffering = true, playerError = null) }
+                    resolveAndPlay(
+                        track = currentTrack,
+                        startPositionMs = resumePos,
+                        isRetry = true,
+                        preferAlternateClient = true
+                    )
+                    return
                 }
-                val resumePos = (exoPlayer?.currentPosition ?: PlaybackStore.position.value.positionMs)
-                    .coerceAtLeast(0L)
-                PlaybackStore.update {
-                    it.copy(isBuffering = true, playerError = null)
+
+                // Stage 3: One fresh extraction excluding already-failed URLs
+                if (!freshExtractionTried) {
+                    freshExtractionTried = true
+                    YtMusicRepository.invalidatePlaybackCache(
+                        currentTrack.url,
+                        settingsStore.settings.value.audioQuality
+                    )
+                    PlaybackStore.update { it.copy(isBuffering = true, playerError = null) }
+                    resolveAndPlay(
+                        track = currentTrack,
+                        startPositionMs = resumePos,
+                        isRetry = true,
+                        preferAlternateClient = false
+                    )
+                    return
                 }
-                resolveAndPlay(currentTrack, startPositionMs = resumePos, isRetry = true)
-                return
             }
 
             val friendly = when (error.errorCode) {
-                PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ->
-                    "Stream expired or blocked by server. Tap next or retry."
+                PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> {
+                    val codePart = httpCode?.let { " (HTTP $it)" }.orEmpty()
+                    "Stream expired or blocked by server$codePart. Tap next or retry."
+                }
                 PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
                 PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ->
                     "Network error during playback. Check your connection."
@@ -262,12 +314,69 @@ class MusicPlaybackService : MediaSessionService() {
         }
     }
 
+    private fun resetRetryState(trackUrl: String) {
+        activeAttemptTrackUrl = trackUrl
+        activeStreamUrl = null
+        activeDetails = null
+        fallbackQueue = ArrayDeque()
+        failedStreamUrls.clear()
+        alternateClientTried = false
+        freshExtractionTried = false
+    }
+
+    private fun buildStreamCacheKey(trackUrl: String, qualityName: String, formatName: String): String {
+        val idPart = YtAccountStore.extractVideoIdFromUrl(trackUrl) ?: trackUrl.hashCode()
+        val cleanFormat = formatName.substringBefore(" •").uppercase().replace(Regex("[^A-Z0-9]"), "")
+            .ifBlank { "AUDIO" }
+        return "ytm_${idPart}_${qualityName}_$cleanFormat"
+    }
+
+    private fun playCandidateStream(
+        track: TrackItem,
+        candidate: AudioStreamCandidate,
+        startPositionMs: Long
+    ) {
+        val quality = settingsStore.settings.value.audioQuality
+        activeStreamUrl = candidate.url
+        val updatedDetails = (activeDetails ?: PlaybackStore.state.value.currentDetails)?.copy(
+            audioBitrateKbps = candidate.bitrateKbps,
+            audioFormat = candidate.formatName
+        )
+        activeDetails = updatedDetails
+
+        val metadata = MediaMetadata.Builder()
+            .setTitle(track.title)
+            .setArtist(track.artist)
+            .setArtworkUri(track.thumbnailUrl?.let(Uri::parse))
+            .build()
+        val mediaItem = MediaItem.Builder()
+            .setUri(candidate.url)
+            .setCustomCacheKey(buildStreamCacheKey(track.url, quality.name, candidate.formatName))
+            .setMediaMetadata(metadata)
+            .build()
+
+        PlaybackStore.update { state ->
+            state.copy(
+                currentDetails = updatedDetails ?: state.currentDetails,
+                isBuffering = true,
+                playerError = null
+            )
+        }
+        exoPlayer?.apply {
+            if (startPositionMs > 0L) setMediaItem(mediaItem, startPositionMs) else setMediaItem(mediaItem)
+            setPlaybackParameters(PlaybackParameters(PlaybackStore.state.value.playbackSpeed))
+            prepare()
+            play()
+        }
+    }
+
     private fun resolveAndPlay(
         track: TrackItem,
         startPositionMs: Long = 0L,
-        isRetry: Boolean = false
+        isRetry: Boolean = false,
+        preferAlternateClient: Boolean = false
     ) {
-        if (!isRetry) retriedTrackUrl = null
+        if (!isRetry) resetRetryState(track.url)
         resolveJob?.cancel()
         prefetchJob?.cancel()
         resolveJob = serviceScope.launch {
@@ -336,8 +445,14 @@ class MusicPlaybackService : MediaSessionService() {
                 val resolved = repository.resolvePlayback(
                     track = track,
                     audioQuality = quality,
-                    useCache = !isRetry
+                    useCache = !isRetry,
+                    preferAlternateClient = preferAlternateClient,
+                    excludeStreamUrls = failedStreamUrls.toSet()
                 )
+                activeStreamUrl = resolved.streamUrl
+                activeDetails = resolved.details
+                fallbackQueue = ArrayDeque(resolved.fallbackStreams.filter { it.url !in failedStreamUrls })
+
                 val updatedTrack = track.copy(
                     title = resolved.details.title,
                     artist = resolved.details.artist,
@@ -352,16 +467,9 @@ class MusicPlaybackService : MediaSessionService() {
                     .setArtworkUri(updatedTrack.thumbnailUrl?.let(Uri::parse))
                     .build()
 
-                val cacheKey = buildString {
-                    append("ytm_")
-                    append(YtAccountStore.extractVideoIdFromUrl(updatedTrack.url) ?: updatedTrack.url.hashCode())
-                    append('_')
-                    append(quality.name)
-                }
-
                 val mediaItem = MediaItem.Builder()
                     .setUri(resolved.streamUrl)
-                    .setCustomCacheKey(cacheKey)
+                    .setCustomCacheKey(buildStreamCacheKey(updatedTrack.url, quality.name, resolved.details.audioFormat))
                     .setMediaMetadata(metadata)
                     .build()
 
