@@ -13,6 +13,8 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "liked_tracks")
@@ -95,6 +97,30 @@ data class PlaylistTrackEntity(
     )
 }
 
+@Entity(tableName = "downloaded_tracks")
+data class DownloadedTrackEntity(
+    @PrimaryKey val url: String,
+    val title: String,
+    val artist: String,
+    val thumbnailUrl: String?,
+    val durationSeconds: Long,
+    val viewCount: Long,
+    val localPath: String,
+    val fileSizeBytes: Long,
+    val bitrateKbps: Int,
+    val audioFormat: String,
+    val downloadedAtMs: Long
+) {
+    fun toTrackItem() = TrackItem(
+        title = title,
+        artist = artist,
+        url = url,
+        thumbnailUrl = thumbnailUrl,
+        durationSeconds = durationSeconds,
+        viewCount = viewCount
+    )
+}
+
 data class PlaylistSummary(
     val id: Long,
     val name: String,
@@ -163,6 +189,9 @@ interface LibraryDao {
     )
     fun observePlaylists(): Flow<List<PlaylistSummary>>
 
+    @Query("SELECT * FROM playlists WHERE name = :name LIMIT 1")
+    suspend fun getPlaylistByName(name: String): PlaylistEntity?
+
     @Insert
     suspend fun insertPlaylist(playlist: PlaylistEntity): Long
 
@@ -216,6 +245,20 @@ interface LibraryDao {
             updatePlaylistTrackPosition(playlistId, entry.url, idx)
         }
     }
+
+    // --- Downloads ---
+
+    @Query("SELECT * FROM downloaded_tracks ORDER BY downloadedAtMs DESC")
+    fun observeDownloads(): Flow<List<DownloadedTrackEntity>>
+
+    @Query("SELECT * FROM downloaded_tracks WHERE url = :url LIMIT 1")
+    suspend fun getDownloadByUrl(url: String): DownloadedTrackEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertDownload(download: DownloadedTrackEntity)
+
+    @Query("DELETE FROM downloaded_tracks WHERE url = :url")
+    suspend fun deleteDownloadByUrl(url: String)
 }
 
 @Database(
@@ -223,15 +266,39 @@ interface LibraryDao {
         LikedTrackEntity::class,
         RecentTrackEntity::class,
         PlaylistEntity::class,
-        PlaylistTrackEntity::class
+        PlaylistTrackEntity::class,
+        DownloadedTrackEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun libraryDao(): LibraryDao
 
     companion object {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `downloaded_tracks` (
+                        `url` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `artist` TEXT NOT NULL,
+                        `thumbnailUrl` TEXT,
+                        `durationSeconds` INTEGER NOT NULL,
+                        `viewCount` INTEGER NOT NULL,
+                        `localPath` TEXT NOT NULL,
+                        `fileSizeBytes` INTEGER NOT NULL,
+                        `bitrateKbps` INTEGER NOT NULL,
+                        `audioFormat` TEXT NOT NULL,
+                        `downloadedAtMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`url`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var instance: AppDatabase? = null
 
@@ -241,7 +308,10 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "ytm_floss.db"
-                ).build().also { instance = it }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .build()
+                    .also { instance = it }
             }
     }
 }

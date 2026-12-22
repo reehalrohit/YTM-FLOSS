@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -97,6 +98,8 @@ fun TrackListRow(
     track: TrackItem,
     isCurrent: Boolean,
     isLiked: Boolean = false,
+    isDownloaded: Boolean = false,
+    downloadProgress: Int? = null,
     onToggleLike: (() -> Unit)? = null,
     onMoreClick: (() -> Unit)? = null,
     onClick: () -> Unit
@@ -126,20 +129,52 @@ fun TrackListRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            val meta = buildString {
-                append(track.artist)
-                if (track.durationSeconds > 0) {
-                    append(" • ")
-                    append(formatTime(track.durationSeconds * 1000L))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (isDownloaded) {
+                    Icon(
+                        imageVector = Icons.Rounded.DownloadDone,
+                        contentDescription = stringResource(R.string.player_downloaded),
+                        tint = YtmAccent,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                }
+                val meta = buildString {
+                    append(track.artist)
+                    if (track.durationSeconds > 0) {
+                        append(" • ")
+                        append(formatTime(track.durationSeconds * 1000L))
+                    }
+                }
+                Text(
+                    text = meta,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = YtmSubtext,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        if (downloadProgress != null) {
+            Box(
+                modifier = Modifier.size(28.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                if (downloadProgress >= 0) {
+                    CircularProgressIndicator(
+                        progress = { downloadProgress / 100f },
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = YtmAccent
+                    )
+                } else {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = YtmAccent
+                    )
                 }
             }
-            Text(
-                text = meta,
-                style = MaterialTheme.typography.bodySmall,
-                color = YtmSubtext,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
         if (onToggleLike != null) {
             IconButton(onClick = onToggleLike) {
@@ -575,7 +610,10 @@ fun FullScreenPlayer(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = YtmSubtext,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.clickable(role = Role.Button) {
+                                    vm.openArtistForTrack(track)
+                                }
                             )
                         }
                         IconButton(onClick = { vm.toggleLike(track) }) {
@@ -590,8 +628,12 @@ fun FullScreenPlayer(
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))
+                    val isTrackDownloaded = state.downloadedUrls.contains(track.url)
+                    val trackDlProgress = state.downloadingProgress[track.url]
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         ActionPill(
@@ -607,9 +649,26 @@ fun FullScreenPlayer(
                             accentColor = accentColor,
                             onClick = { showTimerDialog = true }
                         )
+                        ActionPill(
+                            text = when {
+                                isTrackDownloaded -> stringResource(R.string.player_downloaded)
+                                trackDlProgress != null && trackDlProgress >= 0 -> "$trackDlProgress%"
+                                trackDlProgress != null -> "…"
+                                else -> stringResource(R.string.player_download)
+                            },
+                            highlighted = isTrackDownloaded || trackDlProgress != null,
+                            accentColor = accentColor,
+                            onClick = {
+                                when {
+                                    isTrackDownloaded -> vm.removeDownload(track.url)
+                                    trackDlProgress != null -> vm.cancelDownload(track.url)
+                                    else -> vm.downloadTrack(track)
+                                }
+                            }
+                        )
                         state.currentDetails?.takeIf { it.viewCount > 0 }?.let { details ->
                             ActionPill(
-                                text = stringResource(R.string.player_views_fmt, formatCount(details.viewCount)),
+                                text = formatCount(details.viewCount),
                                 highlighted = false,
                                 accentColor = accentColor,
                                 onClick = { selectedSection = 2 }

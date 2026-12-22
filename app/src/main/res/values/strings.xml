@@ -113,6 +113,46 @@
     <string name="about_app_license_url" translatable="false">https://github.com/reehalrohit/YTM-FLOSS/blob/main/LICENSE</string>
     <string name="about_oss_licenses_title">Open-Source Libraries</string>
     <string name="about_oss_licenses_subtitle">Third-party notices, licenses &amp; credits</string>
-    <string name="about_disclaimer">Not affiliated with YouTube or Google. Audio and metadata are fetched directly from public endpoints on-device with no accounts or telemetry.</string>
+    <string name="about_disclaimer">Not affiliated with YouTube or Google. Audio and metadata are fetched directly from YouTube endpoints on-device with optional local sign-in and no telemetry.</string>
     <string name="about_open_link_error">No app available to open this link</string>
+
+    <!-- Account & Sync -->
+    <string name="account_title">YouTube Music Account</string>
+    <string name="account_signed_out_title">Sign in to sync your library</string>
+    <string name="account_signed_out_desc">Pull your Liked Songs, Playlists, and Listening History directly from YouTube Music, and sync likes back.</string>
+    <string name="account_sign_in_button">Sign in with Google</string>
+    <string name="account_paste_cookie_button">Paste Cookie Header</string>
+    <string name="account_paste_cookie_hint">Paste your music.youtube.com Cookie header (must include SAPISID or __Secure-3PAPISID).</string>
+    <string name="account_webview_title">Sign in to YouTube Music</string>
+    <string name="account_connected_fallback">YouTube Music Connected</string>
+    <string name="account_last_synced_fmt">Last synced: %1$s</string>
+    <string name="account_sync_now">Sync Now</string>
+    <string name="account_syncing">Syncing…</string>
+    <string name="account_sign_out">Sign Out</string>
+    <string name="account_privacy_note">Session cookies are encrypted with Android Keystore and stored only on this device. Nothing is sent to third-party servers.</string>
+    <string name="action_done">Done</string>
+    <string name="action_shuffle">Shuffle</string>
+
+    <!-- Offline Downloads -->
+    <string name="library_downloads_chip">Downloads (%1$d)</string>
+    <string name="library_downloads_empty">Downloaded songs are saved for offline playback</string>
+    <string name="downloads_storage_fmt">Offline storage: %1$s</string>
+    <string name="action_download">Download offline</string>
+    <string name="action_download_remove">Remove download</string>
+    <string name="action_download_cancel">Cancel download</string>
+    <string name="player_downloaded">Offline</string>
+    <string name="player_download">Download</string>
+
+    <!-- Search & Artists -->
+    <string name="search_filter_songs">Songs</string>
+    <string name="search_filter_artists">Artists</string>
+    <string name="search_no_artists">No artists or channels found</string>
+    <string name="action_view_artist">View artist / channel</string>
+    <string name="artist_label">Artist / Channel</string>
+    <string name="artist_subscribers_fmt">%1$s subscribers</string>
+    <string name="artist_top_songs">Top Songs</string>
+    <string name="artist_albums">Albums &amp; Releases</string>
+    <string name="artist_videos">Videos</string>
+    <string name="artist_playlists">Playlists</string>
+    <string name="artist_load_error">Could not load artist page</string>
 </resources>

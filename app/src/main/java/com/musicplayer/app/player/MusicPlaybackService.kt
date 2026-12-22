@@ -24,8 +24,10 @@ import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.musicplayer.app.MainActivity
+import com.musicplayer.app.data.DownloadManager
 import com.musicplayer.app.data.OkHttpDownloader
 import com.musicplayer.app.data.SettingsStore
+import com.musicplayer.app.data.TrackDetails
 import com.musicplayer.app.data.TrackItem
 import com.musicplayer.app.data.YtMusicRepository
 import kotlinx.coroutines.CancellationException
@@ -36,6 +38,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.File
 
 @OptIn(UnstableApi::class)
 class MusicPlaybackService : MediaSessionService() {
@@ -43,6 +46,7 @@ class MusicPlaybackService : MediaSessionService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val repository by lazy { YtMusicRepository() }
     private val settingsStore by lazy { SettingsStore.getInstance(this) }
+    private val downloadManager by lazy { DownloadManager.getInstance(this) }
 
     private var mediaSession: MediaSession? = null
     private var exoPlayer: ExoPlayer? = null
@@ -234,13 +238,74 @@ class MusicPlaybackService : MediaSessionService() {
         resolveJob?.cancel()
         resolveJob = serviceScope.launch {
             try {
+                // Offline-first: play directly from downloaded file if available
+                if (!isRetry) {
+                    val local = downloadManager.getPlayableLocalEntity(track.url)
+                    if (local != null) {
+                        val offlineTrack = track.copy(
+                            title = local.title,
+                            artist = local.artist,
+                            thumbnailUrl = local.thumbnailUrl ?: track.thumbnailUrl,
+                            durationSeconds = if (local.durationSeconds > 0) local.durationSeconds else track.durationSeconds
+                        )
+                        val offlineDetails = TrackDetails(
+                            title = offlineTrack.title,
+                            artist = offlineTrack.artist,
+                            url = offlineTrack.url,
+                            thumbnailUrl = offlineTrack.thumbnailUrl,
+                            durationSeconds = offlineTrack.durationSeconds,
+                            viewCount = local.viewCount,
+                            likeCount = -1L,
+                            uploadDate = "Offline",
+                            description = "Saved on this device (${DownloadManager.formatBytes(local.fileSizeBytes)}).",
+                            audioBitrateKbps = local.bitrateKbps,
+                            audioFormat = "${local.audioFormat} • Offline",
+                            uploaderUrl = offlineTrack.uploaderUrl
+                        )
+                        val metadata = MediaMetadata.Builder()
+                            .setTitle(offlineTrack.title)
+                            .setArtist(offlineTrack.artist)
+                            .setArtworkUri(offlineTrack.thumbnailUrl?.let(Uri::parse))
+                            .build()
+                        val mediaItem = MediaItem.Builder()
+                            .setUri(Uri.fromFile(File(local.localPath)))
+                            .setMediaMetadata(metadata)
+                            .build()
+
+                        PlaybackStore.update { state ->
+                            val updatedQueue = state.queue.map { existing ->
+                                if (existing.url == offlineTrack.url) offlineTrack else existing
+                            }
+                            val updatedIndex = updatedQueue.indexOfFirst { it.url == offlineTrack.url }
+                                .coerceAtLeast(0)
+                            state.copy(
+                                currentTrack = offlineTrack,
+                                currentDetails = offlineDetails,
+                                queue = updatedQueue,
+                                currentIndex = updatedIndex,
+                                isBuffering = false,
+                                playerError = null
+                            )
+                        }
+
+                        exoPlayer?.apply {
+                            if (startPositionMs > 0L) setMediaItem(mediaItem, startPositionMs) else setMediaItem(mediaItem)
+                            setPlaybackParameters(PlaybackParameters(PlaybackStore.state.value.playbackSpeed))
+                            prepare()
+                            play()
+                        }
+                        return@launch
+                    }
+                }
+
                 val quality = settingsStore.settings.value.audioQuality
                 val resolved = repository.resolvePlayback(track, audioQuality = quality)
                 val updatedTrack = track.copy(
                     title = resolved.details.title,
                     artist = resolved.details.artist,
                     thumbnailUrl = resolved.details.thumbnailUrl ?: track.thumbnailUrl,
-                    durationSeconds = resolved.details.durationSeconds
+                    durationSeconds = resolved.details.durationSeconds,
+                    uploaderUrl = resolved.details.uploaderUrl ?: track.uploaderUrl
                 )
 
                 val metadata = MediaMetadata.Builder()

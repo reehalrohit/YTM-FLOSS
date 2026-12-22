@@ -285,10 +285,14 @@ private fun SettingsSwitchRow(
 fun TrackActionsSheet(
     track: TrackItem,
     isLiked: Boolean,
+    isDownloaded: Boolean,
+    downloadProgress: Int?,
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onToggleLike: () -> Unit,
+    onDownloadAction: () -> Unit,
+    onViewArtist: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -331,6 +335,25 @@ fun TrackActionsSheet(
             }
             SheetActionItem(Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.action_add_to_playlist)) {
                 onAddToPlaylist()
+                onDismiss()
+            }
+            SheetActionItem(
+                icon = when {
+                    isDownloaded -> Icons.Rounded.DeleteOutline
+                    downloadProgress != null -> Icons.Rounded.Cancel
+                    else -> Icons.Rounded.Download
+                },
+                label = when {
+                    isDownloaded -> stringResource(R.string.action_download_remove)
+                    downloadProgress != null -> stringResource(R.string.action_download_cancel)
+                    else -> stringResource(R.string.action_download)
+                }
+            ) {
+                onDownloadAction()
+                onDismiss()
+            }
+            SheetActionItem(Icons.Rounded.Person, stringResource(R.string.action_view_artist)) {
+                onViewArtist()
                 onDismiss()
             }
             SheetActionItem(
