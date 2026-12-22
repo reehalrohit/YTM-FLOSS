@@ -78,10 +78,17 @@ data class TrackDetails(
     val uploaderUrl: String? = null
 )
 
+data class AudioStreamCandidate(
+    val url: String,
+    val bitrateKbps: Int,
+    val formatName: String
+)
+
 data class ResolvedPlayback(
     val streamUrl: String,
     val details: TrackDetails,
-    val relatedTracks: List<TrackItem>
+    val relatedTracks: List<TrackItem>,
+    val fallbackStreams: List<AudioStreamCandidate> = emptyList()
 )
 
 data class HomeFeed(
@@ -353,52 +360,74 @@ class YtMusicRepository {
     suspend fun resolvePlayback(
         track: TrackItem,
         audioQuality: AudioQuality = AudioQuality.HIGH,
-        useCache: Boolean = true
+        useCache: Boolean = true,
+        preferAlternateClient: Boolean = false,
+        excludeStreamUrls: Set<String> = emptySet()
     ): ResolvedPlayback = withContext(Dispatchers.IO) {
         val cacheKey = playbackCacheKey(track.url, audioQuality)
-        if (useCache) {
+        if (useCache && !preferAlternateClient && excludeStreamUrls.isEmpty()) {
             playbackCache.get(cacheKey)?.let { return@withContext it }
         }
 
-        // Tier 1: Direct extraction via NewPipeExtractor
-        val primaryResult = runCatchingCancellable {
-            resolveDirectViaNewPipe(track, audioQuality, targetUrl = track.url, formatSuffix = null)
-        }
-        primaryResult.getOrNull()?.let { resolved ->
-            playbackCache.put(cacheKey, resolved)
-            return@withContext resolved
-        }
-
-        val primaryError = primaryResult.exceptionOrNull()
-        if (primaryError is ReCaptchaException) {
-            throw mapReadableError(primaryError)
-        }
-
-        // Tier 2: InnerTube alternate clients (ANDROID_VR / ANDROID_MUSIC / IOS) + redirect follow
         val triedUrls = mutableSetOf(track.url)
+        var primaryError: Throwable? = null
+
+        // Tier 1: Direct extraction via NewPipeExtractor (skipped when retrying with alternate client)
+        if (!preferAlternateClient) {
+            val primaryResult = runCatchingCancellable {
+                resolveDirectViaNewPipe(
+                    track = track,
+                    audioQuality = audioQuality,
+                    targetUrl = track.url,
+                    formatSuffix = null,
+                    excludeStreamUrls = excludeStreamUrls
+                )
+            }
+            primaryResult.getOrNull()?.let { resolved ->
+                playbackCache.put(cacheKey, resolved)
+                return@withContext resolved
+            }
+
+            primaryError = primaryResult.exceptionOrNull()
+            if (primaryError is ReCaptchaException) {
+                throw mapReadableError(primaryError)
+            }
+        }
+
+        // Tier 2: InnerTube alternate clients (ANDROID 2AMB / IOS 2AMB / ANDROID_MUSIC / ANDROID_VR) + redirect follow
         val videoId = YtAccountStore.extractVideoIdFromUrl(track.url)
         if (!videoId.isNullOrBlank()) {
-            val outcome = InnerTubeStreamFallback.resolve(videoId = videoId, quality = audioQuality)
+            val outcome = InnerTubeStreamFallback.resolve(
+                videoId = videoId,
+                quality = audioQuality,
+                excludeStreamUrls = excludeStreamUrls
+            )
             when (outcome) {
                 is InnerTubePlayerOutcome.Redirected -> {
                     val redirectUrl = "https://www.youtube.com/watch?v=${outcome.replacementVideoId}"
                     triedUrls.add(redirectUrl)
-                    val redirected = runCatchingCancellable {
-                        resolveDirectViaNewPipe(track, audioQuality, targetUrl = redirectUrl, formatSuffix = null)
-                    }.getOrNull()
-                    if (redirected != null) {
-                        playbackCache.put(cacheKey, redirected)
-                        return@withContext redirected
-                    }
-                    // Also try InnerTube direct stream on the redirected ID
                     val redirectedInnerTube = InnerTubeStreamFallback.resolve(
                         videoId = outcome.replacementVideoId,
-                        quality = audioQuality
+                        quality = audioQuality,
+                        excludeStreamUrls = excludeStreamUrls
                     ) as? InnerTubePlayerOutcome.StreamFound
                     if (redirectedInnerTube != null) {
                         val resolved = redirectedInnerTube.toResolvedPlayback(track, redirectUrl)
                         playbackCache.put(cacheKey, resolved)
                         return@withContext resolved
+                    }
+                    val redirected = runCatchingCancellable {
+                        resolveDirectViaNewPipe(
+                            track = track,
+                            audioQuality = audioQuality,
+                            targetUrl = redirectUrl,
+                            formatSuffix = null,
+                            excludeStreamUrls = excludeStreamUrls
+                        )
+                    }.getOrNull()
+                    if (redirected != null) {
+                        playbackCache.put(cacheKey, redirected)
+                        return@withContext redirected
                     }
                 }
                 is InnerTubePlayerOutcome.StreamFound -> {
@@ -410,8 +439,14 @@ class YtMusicRepository {
             }
         }
 
-        // Tier 3: Alternate upload search fallback when the original ID is UNPLAYABLE / removed
-        val alternate = resolveViaAlternateUpload(track, audioQuality, triedUrls)
+        // Tier 3: Alternate upload search fallback when the original ID is UNPLAYABLE / blocked
+        val alternate = resolveViaAlternateUpload(
+            track = track,
+            audioQuality = audioQuality,
+            triedUrls = triedUrls,
+            preferAlternateClient = preferAlternateClient,
+            excludeStreamUrls = excludeStreamUrls
+        )
         if (alternate != null) {
             playbackCache.put(cacheKey, alternate)
             return@withContext alternate
@@ -424,19 +459,29 @@ class YtMusicRepository {
         track: TrackItem,
         audioQuality: AudioQuality,
         targetUrl: String,
-        formatSuffix: String?
+        formatSuffix: String?,
+        excludeStreamUrls: Set<String> = emptySet()
     ): ResolvedPlayback {
         val streamInfo = StreamInfo.getInfo(ServiceList.YouTube, targetUrl)
-        val validStreams = streamInfo.audioStreams
+        val rawCandidates = streamInfo.audioStreams
             .filter { !it.content.isNullOrBlank() }
-        if (validStreams.isEmpty()) {
+            .map { stream ->
+                AudioStreamCandidate(
+                    url = InnerTubeStreamFallback.ensureCpnParam(stream.content),
+                    bitrateKbps = stream.averageBitrate,
+                    formatName = stream.format?.name ?: "AUDIO"
+                )
+            }
+        val ordered = orderAudioCandidates(
+            candidates = rawCandidates,
+            quality = audioQuality,
+            excludeUrls = excludeStreamUrls
+        )
+        if (ordered.isEmpty()) {
             throw IllegalStateException("No playable audio stream found")
         }
-        val selectedIndex = pickStreamIndexByQuality(
-            bitrates = validStreams.map { it.averageBitrate },
-            quality = audioQuality
-        )
-        val selectedAudio = validStreams[selectedIndex]
+        val selectedAudio = ordered.first()
+        val fallbacks = ordered.drop(1).take(3)
 
         val rawDescription = streamInfo.description?.content.orEmpty()
         val cleanDescription = if (rawDescription.isNotBlank()) {
@@ -454,7 +499,7 @@ class YtMusicRepository {
             .distinctBy { it.url }
             .take(20)
 
-        val baseFormat = selectedAudio.format?.name ?: "AUDIO"
+        val baseFormat = selectedAudio.formatName
         val details = TrackDetails(
             title = if (formatSuffix != null) track.title else streamInfo.name.orEmpty().ifBlank { track.title },
             artist = if (formatSuffix != null) track.artist else streamInfo.uploaderName.orEmpty().ifBlank { track.artist },
@@ -469,22 +514,25 @@ class YtMusicRepository {
             likeCount = streamInfo.likeCount,
             uploadDate = streamInfo.textualUploadDate.orEmpty().ifBlank { "Unknown" },
             description = cleanDescription,
-            audioBitrateKbps = selectedAudio.averageBitrate,
+            audioBitrateKbps = selectedAudio.bitrateKbps,
             audioFormat = if (formatSuffix != null) "$baseFormat • $formatSuffix" else baseFormat,
             uploaderUrl = track.uploaderUrl ?: streamInfo.uploaderUrl?.ifBlank { null }
         )
 
         return ResolvedPlayback(
-            streamUrl = selectedAudio.content,
+            streamUrl = selectedAudio.url,
             details = details,
-            relatedTracks = relatedTracks
+            relatedTracks = relatedTracks,
+            fallbackStreams = fallbacks
         )
     }
 
     private suspend fun resolveViaAlternateUpload(
         track: TrackItem,
         audioQuality: AudioQuality,
-        triedUrls: MutableSet<String>
+        triedUrls: MutableSet<String>,
+        preferAlternateClient: Boolean = false,
+        excludeStreamUrls: Set<String> = emptySet()
     ): ResolvedPlayback? {
         val cleanTitle = LyricsRepository.cleanQueryText(track.title)
         val cleanArtist = LyricsRepository.cleanArtistText(track.artist)
@@ -513,15 +561,35 @@ class YtMusicRepository {
 
             for ((candidate, _) in ranked) {
                 triedUrls.add(candidate.url)
+                val candidateId = YtAccountStore.extractVideoIdFromUrl(candidate.url)
+                if (preferAlternateClient && !candidateId.isNullOrBlank()) {
+                    val viaInnerTube = InnerTubeStreamFallback.resolve(
+                        videoId = candidateId,
+                        quality = audioQuality,
+                        excludeStreamUrls = excludeStreamUrls
+                    ) as? InnerTubePlayerOutcome.StreamFound
+                    if (viaInnerTube != null) {
+                        return viaInnerTube.toResolvedPlayback(track, candidate.url, formatSuffix = "Alt source")
+                    }
+                }
+
                 val viaNewPipe = runCatchingCancellable {
-                    resolveDirectViaNewPipe(track, audioQuality, targetUrl = candidate.url, formatSuffix = "Alt source")
+                    resolveDirectViaNewPipe(
+                        track = track,
+                        audioQuality = audioQuality,
+                        targetUrl = candidate.url,
+                        formatSuffix = "Alt source",
+                        excludeStreamUrls = excludeStreamUrls
+                    )
                 }.getOrNull()
                 if (viaNewPipe != null) return viaNewPipe
 
-                val candidateId = YtAccountStore.extractVideoIdFromUrl(candidate.url)
-                if (!candidateId.isNullOrBlank()) {
-                    val viaInnerTube = InnerTubeStreamFallback.resolve(candidateId, audioQuality)
-                        as? InnerTubePlayerOutcome.StreamFound
+                if (!preferAlternateClient && !candidateId.isNullOrBlank()) {
+                    val viaInnerTube = InnerTubeStreamFallback.resolve(
+                        videoId = candidateId,
+                        quality = audioQuality,
+                        excludeStreamUrls = excludeStreamUrls
+                    ) as? InnerTubePlayerOutcome.StreamFound
                     if (viaInnerTube != null) {
                         return viaInnerTube.toResolvedPlayback(track, candidate.url, formatSuffix = "Alt source")
                     }
@@ -553,7 +621,8 @@ class YtMusicRepository {
                 audioFormat = label,
                 uploaderUrl = track.uploaderUrl
             ),
-            relatedTracks = emptyList()
+            relatedTracks = emptyList(),
+            fallbackStreams = emptyList()
         )
     }
 
@@ -623,6 +692,30 @@ class YtMusicRepository {
                     kotlin.math.abs((if (bitrates[it] > 0) bitrates[it] else 0) - quality.targetBitrateKbps)
                 } ?: 0
             }
+        }
+
+        /**
+         * Returns candidates ordered with the primary quality pick first, followed immediately
+         * by a distinct container/codec format (e.g. M4A after WebM Opus) so HTTP 403 retries
+         * can switch formats instantly before re-extracting.
+         */
+        internal fun orderAudioCandidates(
+            candidates: List<AudioStreamCandidate>,
+            quality: AudioQuality,
+            excludeUrls: Set<String> = emptySet()
+        ): List<AudioStreamCandidate> {
+            val usable = candidates.filter { it.url.isNotBlank() && it.url !in excludeUrls }
+            if (usable.isEmpty()) return emptyList()
+            val primaryIdx = pickStreamIndexByQuality(usable.map { it.bitrateKbps }, quality)
+            val primary = usable[primaryIdx]
+            val remaining = usable.filterIndexed { idx, _ -> idx != primaryIdx }
+            val differentFormat = remaining.filter {
+                !it.formatName.equals(primary.formatName, ignoreCase = true)
+            }.sortedByDescending { it.bitrateKbps }
+            val sameFormat = remaining.filter {
+                it.formatName.equals(primary.formatName, ignoreCase = true)
+            }.sortedByDescending { it.bitrateKbps }
+            return listOf(primary) + differentFormat + sameFormat
         }
 
         private fun ensureNewPipeInitialized() {

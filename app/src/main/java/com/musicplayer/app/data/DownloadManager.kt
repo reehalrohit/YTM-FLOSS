@@ -54,63 +54,93 @@ class DownloadManager private constructor(context: Context) {
         val job = scope.launch {
             try {
                 val resolved = repository.resolvePlayback(track, audioQuality = quality)
-                val ext = extensionForAudioFormat(resolved.details.audioFormat)
+                val candidates = buildList {
+                    add(
+                        AudioStreamCandidate(
+                            url = resolved.streamUrl,
+                            bitrateKbps = resolved.details.audioBitrateKbps,
+                            formatName = resolved.details.audioFormat
+                        )
+                    )
+                    addAll(resolved.fallbackStreams)
+                }
                 val baseName = sha256Hex(track.url).take(24)
-                val tempFile = File(downloadsDir, "$baseName.$ext.part")
-                val finalFile = File(downloadsDir, "$baseName.$ext")
+                val client = OkHttpDownloader.getInstance().sharedClient
 
-                val request = Request.Builder()
-                    .url(resolved.streamUrl)
-                    .header("User-Agent", OkHttpDownloader.USER_AGENT)
-                    .build()
+                var savedFile: File? = null
+                var savedCandidate: AudioStreamCandidate? = null
+                var lastError: Throwable? = null
 
-                val bytesWritten = OkHttpDownloader.getInstance().sharedClient
-                    .newCall(request)
-                    .execute()
-                    .use { response ->
-                        if (!response.isSuccessful) {
-                            throw IllegalStateException("Download failed (HTTP ${response.code})")
-                        }
-                        val body = response.body ?: throw IllegalStateException("Empty download response")
-                        val total = body.contentLength()
-                        var downloaded = 0L
-                        var lastPct = -1
-                        var lastEmitMs = 0L
+                for (candidate in candidates) {
+                    val ext = extensionForAudioFormat(candidate.formatName.substringBefore(" •"))
+                    val tempFile = File(downloadsDir, "$baseName.$ext.part")
+                    val finalFile = File(downloadsDir, "$baseName.$ext")
+                    val headers = InnerTubeStreamFallback.resolveStreamHeaders(candidate.url)
+                    val reqBuilder = Request.Builder()
+                        .url(candidate.url)
+                        .header("User-Agent", headers.userAgent)
+                    headers.origin?.let { reqBuilder.header("Origin", it) }
+                    headers.referer?.let { reqBuilder.header("Referer", it) }
 
-                        FileOutputStream(tempFile).use { out ->
-                            body.byteStream().use { input ->
-                                val buffer = ByteArray(16 * 1024)
-                                while (true) {
-                                    val read = input.read(buffer)
-                                    if (read == -1) break
-                                    out.write(buffer, 0, read)
-                                    downloaded += read
-                                    if (total > 0L) {
-                                        val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
-                                        val nowMs = System.currentTimeMillis()
-                                        if (pct == 100 || (pct != lastPct && (pct - lastPct >= 2 || nowMs - lastEmitMs >= 120L))) {
-                                            lastPct = pct
-                                            lastEmitMs = nowMs
-                                            _progress.update { it + (track.url to pct) }
+                    val attempt = runCatching {
+                        val bytesWritten = client.newCall(reqBuilder.build()).execute().use { response ->
+                            if (!response.isSuccessful) {
+                                throw IllegalStateException("Download failed (HTTP ${response.code})")
+                            }
+                            val body = response.body ?: throw IllegalStateException("Empty download response")
+                            val total = body.contentLength()
+                            var downloaded = 0L
+                            var lastPct = -1
+                            var lastEmitMs = 0L
+
+                            FileOutputStream(tempFile).use { out ->
+                                body.byteStream().use { input ->
+                                    val buffer = ByteArray(16 * 1024)
+                                    while (true) {
+                                        val read = input.read(buffer)
+                                        if (read == -1) break
+                                        out.write(buffer, 0, read)
+                                        downloaded += read
+                                        if (total > 0L) {
+                                            val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
+                                            val nowMs = System.currentTimeMillis()
+                                            if (pct == 100 || (pct != lastPct && (pct - lastPct >= 2 || nowMs - lastEmitMs >= 120L))) {
+                                                lastPct = pct
+                                                lastEmitMs = nowMs
+                                                _progress.update { it + (track.url to pct) }
+                                            }
                                         }
                                     }
+                                    out.flush()
                                 }
-                                out.flush()
                             }
+                            downloaded
                         }
-                        downloaded
+
+                        if (bytesWritten <= 0L) {
+                            tempFile.delete()
+                            throw IllegalStateException("Downloaded file was empty")
+                        }
+                        if (finalFile.exists()) finalFile.delete()
+                        if (!tempFile.renameTo(finalFile)) {
+                            tempFile.copyTo(finalFile, overwrite = true)
+                            tempFile.delete()
+                        }
+                        finalFile
                     }
-
-                if (bytesWritten <= 0L) {
+                    attempt.getOrNull()?.let { file ->
+                        savedFile = file
+                        savedCandidate = candidate
+                    }
+                    if (savedFile != null) break
                     tempFile.delete()
-                    throw IllegalStateException("Downloaded file was empty")
+                    val err = attempt.exceptionOrNull()
+                    if (err is CancellationException) throw err
+                    lastError = err
                 }
 
-                if (finalFile.exists()) finalFile.delete()
-                if (!tempFile.renameTo(finalFile)) {
-                    tempFile.copyTo(finalFile, overwrite = true)
-                    tempFile.delete()
-                }
+                val finalFile = savedFile ?: throw (lastError ?: IllegalStateException("Download failed"))
+                val finalCandidate = savedCandidate!!
 
                 val entity = DownloadedTrackEntity(
                     url = track.url,
@@ -121,8 +151,8 @@ class DownloadManager private constructor(context: Context) {
                     viewCount = resolved.details.viewCount,
                     localPath = finalFile.absolutePath,
                     fileSizeBytes = finalFile.length(),
-                    bitrateKbps = resolved.details.audioBitrateKbps,
-                    audioFormat = resolved.details.audioFormat,
+                    bitrateKbps = finalCandidate.bitrateKbps,
+                    audioFormat = finalCandidate.formatName,
                     downloadedAtMs = System.currentTimeMillis()
                 )
                 libraryStore.saveDownload(entity)
