@@ -90,10 +90,11 @@ dependencies {
     implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
-    // Media3 (ExoPlayer + Background Service)
+    // Media3 (ExoPlayer + Background Service + OkHttp pooling)
     val media3Version = "1.8.0"
     implementation("androidx.media3:media3-exoplayer:$media3Version")
     implementation("androidx.media3:media3-session:$media3Version")
+    implementation("androidx.media3:media3-datasource-okhttp:$media3Version")
 
     // Room Database (Liked songs, History, Custom Playlists)
     val roomVersion = "2.7.2"

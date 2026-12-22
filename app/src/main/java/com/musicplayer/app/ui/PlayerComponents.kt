@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.musicplayer.app.R
 import com.musicplayer.app.data.TrackItem
 import com.musicplayer.app.player.PlaybackPosition
@@ -457,8 +458,17 @@ fun FullScreenPlayer(
             )
     ) {
         // Blurred Album Artwork Backdrop (API 31+), subtle dimmed fallback on API 24-30
+        val backdropRequest = remember(artworkUrl) {
+            artworkUrl?.let { url ->
+                ImageRequest.Builder(context)
+                    .data(url)
+                    .size(160)
+                    .crossfade(true)
+                    .build()
+            }
+        }
         AsyncImage(
-            model = artworkUrl,
+            model = backdropRequest,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier

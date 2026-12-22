@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.musicplayer.app.data.LyricLine
 import com.musicplayer.app.data.LyricsResult
 import com.musicplayer.app.data.TrackDetails
 import com.musicplayer.app.data.TrackItem
@@ -48,7 +49,7 @@ fun LyricsPane(
     if (lyrics.syncedLines.isNotEmpty()) {
         val listState = rememberLazyListState()
         val activeIndex = remember(currentPositionMs, lyrics.syncedLines) {
-            lyrics.syncedLines.indexOfLast { it.timeMs <= currentPositionMs + 250L }
+            findActiveLyricIndex(lyrics.syncedLines, currentPositionMs)
         }
 
         LaunchedEffect(activeIndex) {
@@ -269,4 +270,26 @@ private fun DetailRow(label: String, value: String) {
         Text(text = label, style = MaterialTheme.typography.labelSmall, color = YtmSubtext)
         Text(text = value, style = MaterialTheme.typography.bodyMedium, color = Color.White)
     }
+}
+
+internal fun findActiveLyricIndex(
+    lines: List<LyricLine>,
+    positionMs: Long,
+    lookaheadMs: Long = 250L
+): Int {
+    if (lines.isEmpty()) return -1
+    val target = positionMs + lookaheadMs
+    var low = 0
+    var high = lines.lastIndex
+    var result = -1
+    while (low <= high) {
+        val mid = (low + high) ushr 1
+        if (lines[mid].timeMs <= target) {
+            result = mid
+            low = mid + 1
+        } else {
+            high = mid - 1
+        }
+    }
+    return result
 }

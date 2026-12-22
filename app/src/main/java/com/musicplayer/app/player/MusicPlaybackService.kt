@@ -14,7 +14,10 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
@@ -24,11 +27,13 @@ import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.musicplayer.app.MainActivity
+import com.musicplayer.app.data.AudioCacheProvider
 import com.musicplayer.app.data.DownloadManager
 import com.musicplayer.app.data.OkHttpDownloader
 import com.musicplayer.app.data.SettingsStore
 import com.musicplayer.app.data.TrackDetails
 import com.musicplayer.app.data.TrackItem
+import com.musicplayer.app.data.YtAccountStore
 import com.musicplayer.app.data.YtMusicRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -51,6 +56,7 @@ class MusicPlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private var exoPlayer: ExoPlayer? = null
     private var resolveJob: Job? = null
+    private var prefetchJob: Job? = null
     private var sleepTimerJob: Job? = null
     private var retriedTrackUrl: String? = null
 
@@ -61,17 +67,35 @@ class MusicPlaybackService : MediaSessionService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
-        val httpDataSourceFactory = DefaultHttpDataSource.Factory()
+        val okHttpDataSourceFactory = OkHttpDataSource.Factory(OkHttpDownloader.getInstance().sharedClient)
             .setUserAgent(OkHttpDownloader.USER_AGENT)
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(20_000)
+
+        val cacheDataSourceFactory = CacheDataSource.Factory()
+            .setCache(AudioCacheProvider.get(this))
+            .setUpstreamDataSourceFactory(okHttpDataSourceFactory)
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+
+        // DefaultDataSource handles file:// offline downloads locally and delegates http(s):// to cacheDataSourceFactory
+        val dataSourceFactory = DefaultDataSource.Factory(this, cacheDataSourceFactory)
+
+        // Audio-tuned buffering: faster initial start and faster recovery while keeping instant back-seek
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                /* minBufferMs = */ 15_000,
+                /* maxBufferMs = */ 60_000,
+                /* bufferForPlaybackMs = */ 1_000,
+                /* bufferForPlaybackAfterRebufferMs = */ 2_500
+            )
+            .setBackBuffer(15_000, /* retainBackBufferFromKeyframe = */ true)
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
 
         val player = ExoPlayer.Builder(this)
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(httpDataSourceFactory))
+            .setLoadControl(loadControl)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .build()
 
         player.addListener(playerListener)
@@ -146,6 +170,7 @@ class MusicPlaybackService : MediaSessionService() {
                         )
                     }
                     PlaybackStore.update { it.copy(isBuffering = false) }
+                    scheduleNextTrackPrefetch()
                 }
                 Player.STATE_IDLE -> PlaybackStore.update { it.copy(isBuffering = false) }
                 Player.STATE_ENDED -> playNext(autoAdvance = true)
@@ -154,11 +179,19 @@ class MusicPlaybackService : MediaSessionService() {
 
         override fun onPlayerError(error: PlaybackException) {
             val currentTrack = PlaybackStore.state.value.currentTrack
-            if (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS &&
+            val isRetriable = error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
+                error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+            if (isRetriable &&
                 currentTrack != null &&
                 retriedTrackUrl != currentTrack.url
             ) {
                 retriedTrackUrl = currentTrack.url
+                if (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS) {
+                    YtMusicRepository.invalidatePlaybackCache(
+                        currentTrack.url,
+                        settingsStore.settings.value.audioQuality
+                    )
+                }
                 val resumePos = (exoPlayer?.currentPosition ?: PlaybackStore.position.value.positionMs)
                     .coerceAtLeast(0L)
                 PlaybackStore.update {
@@ -236,6 +269,7 @@ class MusicPlaybackService : MediaSessionService() {
     ) {
         if (!isRetry) retriedTrackUrl = null
         resolveJob?.cancel()
+        prefetchJob?.cancel()
         resolveJob = serviceScope.launch {
             try {
                 // Offline-first: play directly from downloaded file if available
@@ -299,7 +333,11 @@ class MusicPlaybackService : MediaSessionService() {
                 }
 
                 val quality = settingsStore.settings.value.audioQuality
-                val resolved = repository.resolvePlayback(track, audioQuality = quality)
+                val resolved = repository.resolvePlayback(
+                    track = track,
+                    audioQuality = quality,
+                    useCache = !isRetry
+                )
                 val updatedTrack = track.copy(
                     title = resolved.details.title,
                     artist = resolved.details.artist,
@@ -314,8 +352,16 @@ class MusicPlaybackService : MediaSessionService() {
                     .setArtworkUri(updatedTrack.thumbnailUrl?.let(Uri::parse))
                     .build()
 
+                val cacheKey = buildString {
+                    append("ytm_")
+                    append(YtAccountStore.extractVideoIdFromUrl(updatedTrack.url) ?: updatedTrack.url.hashCode())
+                    append('_')
+                    append(quality.name)
+                }
+
                 val mediaItem = MediaItem.Builder()
                     .setUri(resolved.streamUrl)
+                    .setCustomCacheKey(cacheKey)
                     .setMediaMetadata(metadata)
                     .build()
 
@@ -368,6 +414,28 @@ class MusicPlaybackService : MediaSessionService() {
                         playerError = err.message ?: "Stream extraction failed"
                     )
                 }
+            }
+        }
+    }
+
+    private fun scheduleNextTrackPrefetch() {
+        prefetchJob?.cancel()
+        val state = PlaybackStore.state.value
+        val nextTrack = when {
+            state.currentIndex + 1 in state.queue.indices -> state.queue[state.currentIndex + 1]
+            settingsStore.settings.value.autoplayRelated -> state.relatedTracks.firstOrNull()
+            else -> null
+        } ?: return
+
+        val quality = settingsStore.settings.value.audioQuality
+        if (YtMusicRepository.hasCachedPlayback(nextTrack.url, quality)) return
+
+        prefetchJob = serviceScope.launch {
+            // Wait until initial playback is settled before warming the next stream URL
+            delay(3_000L)
+            if (downloadManager.getPlayableLocalEntity(nextTrack.url) != null) return@launch
+            runCatching {
+                repository.resolvePlayback(nextTrack, audioQuality = quality, useCache = true)
             }
         }
     }
@@ -435,6 +503,7 @@ class MusicPlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         resolveJob?.cancel()
+        prefetchJob?.cancel()
         sleepTimerJob?.cancel()
         serviceScope.cancel()
         exoPlayer?.removeListener(playerListener)

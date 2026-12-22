@@ -354,7 +354,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             }
             try {
                 val region = settingsStore.settings.value.region
-                val feed = repository.loadHomeFeed(region)
+                val feed = repository.loadHomeFeed(region, forceRefresh = isRefresh)
                 _uiState.update {
                     it.copy(
                         isHomeLoading = false,
