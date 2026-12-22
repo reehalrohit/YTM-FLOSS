@@ -25,7 +25,7 @@ jobs:
           gradle-version: 8.10.2
 
       - name: Build Debug APK
-        run: gradle assembleDebug --stacktrace
+        run: gradle assembleDebug --stacktrace --console=plain
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
