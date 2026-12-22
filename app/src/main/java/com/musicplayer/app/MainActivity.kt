@@ -285,7 +285,6 @@ private fun HomeScreen(state: PlayerUiState, vm: PlayerViewModel) {
                 )
             }
         } else {
-            // Dynamic YT Music-style Recommendations based on what you play
             if (state.recommendations.isNotEmpty()) {
                 item {
                     SectionHeader(
@@ -309,7 +308,6 @@ private fun HomeScreen(state: PlayerUiState, vm: PlayerViewModel) {
                 }
             }
 
-            // Top Charts India
             if (state.indiaCharts.isNotEmpty()) {
                 item {
                     SectionHeader(
@@ -335,7 +333,6 @@ private fun HomeScreen(state: PlayerUiState, vm: PlayerViewModel) {
                 }
             }
 
-            // Quick Picks vertical list
             if (state.quickPicks.isNotEmpty()) {
                 item {
                     SectionHeader(
@@ -353,7 +350,6 @@ private fun HomeScreen(state: PlayerUiState, vm: PlayerViewModel) {
                 item { Spacer(modifier = Modifier.height(18.dp)) }
             }
 
-            // Top Charts Global
             if (state.globalCharts.isNotEmpty()) {
                 item {
                     SectionHeader(
@@ -507,6 +503,106 @@ private fun SectionHeader(title: String, subtitle: String) {
 }
 
 @Composable
+private fun ChartSquareCard(
+    track: TrackItem,
+    rank: Int?,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .width(146.dp)
+            .clickable(onClick = onClick)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(146.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(YtmSurfaceElevated)
+        ) {
+            AsyncImage(
+                model = track.thumbnailUrl,
+                contentDescription = track.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            if (rank != null) {
+                Box(
+                    modifier = Modifier
+               .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) YtmSurfaceElevated else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = if (selected) Color.White else YtmSubtext
+        )
+    }
+}
+
+@Composable
+private fun SongDetailsPane(track: TrackItem, details: TrackDetails?) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (details == null) {
+            DetailRow("Title", track.title)
+            DetailRow("Artist / Channel", track.artist)
+            Text(
+                text = "Loading full track details...",
+                color = YtmSubtext,
+                style = MaterialTheme.typography.bodySmall
+            )
+        } else {
+            DetailRow("Title", details.title)
+            DetailRow("Artist / Channel", details.artist)
+            DetailRow("Duration", formatTime(details.durationSeconds * 1000L))
+            if (details.viewCount > 0) DetailRow("Views", formatCount(details.viewCount))
+            if (details.likeCount > 0) DetailRow("Likes", formatCount(details.likeCount))
+            DetailRow("Published", details.uploadDate)
+            DetailRow("Audio Stream", "${details.audioBitrateKbps} kbps (${details.audioFormat})")
+            DetailRow("Source", details.url)
+
+            HorizontalDivider(color = Color.White.copy(alpha = 0.1f))
+            Text(
+                text = "Description",
+                style = MaterialTheme.typography.labelMedium,
+                color = YtmSubtext
+            )
+            Text(
+                text = details.description,
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.85f)
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun DetailRow(label: String, value: String) {
+    Column {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = YtmSubtext
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = Color.White
+        )
+    }
+}
+
+@Composable
 private fun MetaPill(text: String) {
     Box(
         modifier = Modifier
@@ -535,4 +631,4 @@ private fun formatCount(count: Long): String = when {
     count >= 1_000_000 -> String.format(Locale.US, "%.1fM", count / 1_000_000.0)
     count >= 1_000 -> String.format(Locale.US, "%.1fK", count / 1_000.0)
     else -> count.toString()
-} 
+}
