@@ -1,6 +1,7 @@
 package com.musicplayer.app
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
 import android.os.Build
@@ -62,27 +63,58 @@ import com.musicplayer.app.player.PlayerViewModel
 import com.musicplayer.app.ui.*
 
 class MainActivity : ComponentActivity() {
+    private val pendingDeepLink = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) {
+            extractDeepLinkText(intent)?.let { pendingDeepLink.value = it }
+        }
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
         )
         setContent {
+            val incomingLink by pendingDeepLink
             MaterialTheme(colorScheme = YtmDarkScheme) {
                 Surface(modifier = Modifier.fillMaxSize(), color = YtmBg) {
-                    YtmApp()
+                    YtmApp(
+                        incomingDeepLink = incomingLink,
+                        onDeepLinkConsumed = { pendingDeepLink.value = null }
+                    )
                 }
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractDeepLinkText(intent)?.let { pendingDeepLink.value = it }
+    }
+
+    private fun extractDeepLinkText(intent: Intent?): String? = when (intent?.action) {
+        Intent.ACTION_VIEW -> intent.dataString
+        Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
+        else -> null
+    }
 }
 
 @Composable
-fun YtmApp(vm: PlayerViewModel = viewModel()) {
+fun YtmApp(
+    incomingDeepLink: String? = null,
+    onDeepLinkConsumed: () -> Unit = {},
+    vm: PlayerViewModel = viewModel()
+) {
     val state by vm.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(incomingDeepLink) {
+        val raw = incomingDeepLink ?: return@LaunchedEffect
+        vm.handleDeepLink(raw)
+        onDeepLinkConsumed()
+    }
 
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showCrashReportsSheet by remember { mutableStateOf(false) }
@@ -295,11 +327,13 @@ fun YtmApp(vm: PlayerViewModel = viewModel()) {
     if (showSettingsSheet) {
         SettingsSheet(
             settings = state.settings,
+            audioSessionId = state.audioSessionId,
             crashReportCount = crashReportCount,
             onSelectRegion = vm::setRegion,
             onSelectAudioQuality = vm::setAudioQuality,
             onToggleAutoplay = vm::setAutoplayRelated,
             onToggleDynamicColors = vm::setDynamicColors,
+            onToggleSkipSilence = vm::setSkipSilence,
             onClearHistory = vm::clearHistory,
             onOpenCrashReports = { showCrashReportsSheet = true },
             onOpenAbout = { showAboutSheet = true },
@@ -717,7 +751,65 @@ private fun SearchScreen(
             Spacer(modifier = Modifier.height(8.dp))
         }
 
-        if (state.searchFilter == 1) {
+        if (!state.hasSearched && state.searchHistory.isNotEmpty() && !state.isSearching) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.search_recent_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = YtmSubtext,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = vm::clearSearchHistory) {
+                    Text(stringResource(R.string.search_recent_clear), color = YtmAccent)
+                }
+            }
+            LazyColumn(modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom = 20.dp)) {
+                items(state.searchHistory, key = { "sh_$it" }) { item ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(role = Role.Button) {
+                                focusManager.clearFocus()
+                                vm.applySearchHistoryItem(item)
+                            }
+                            .padding(horizontal = 6.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.History,
+                            contentDescription = null,
+                            tint = YtmSubtext,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = item,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = { vm.removeSearchHistoryItem(item) },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.action_remove),
+                                tint = YtmSubtext,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        } else if (state.searchFilter == 1) {
             if (state.artistResults.isEmpty() && !state.isSearching) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {

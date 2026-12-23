@@ -113,8 +113,10 @@ class MusicPlaybackService : MediaSessionService() {
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .build()
 
+        player.skipSilenceEnabled = settingsStore.settings.value.skipSilence
         player.addListener(playerListener)
         exoPlayer = player
+        PlaybackStore.update { it.copy(audioSessionId = player.audioSessionId) }
 
         val forwardingPlayer = object : ForwardingPlayer(player) {
             override fun getAvailableCommands(): Player.Commands {
@@ -282,6 +284,7 @@ class MusicPlaybackService : MediaSessionService() {
                 .add(SessionCommand(PlaybackStore.CMD_PLAY_PREVIOUS, Bundle.EMPTY))
                 .add(SessionCommand(PlaybackStore.CMD_SET_SPEED, Bundle.EMPTY))
                 .add(SessionCommand(PlaybackStore.CMD_SET_SLEEP_TIMER, Bundle.EMPTY))
+                .add(SessionCommand(PlaybackStore.CMD_SET_SKIP_SILENCE, Bundle.EMPTY))
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(sessionCommands)
@@ -308,6 +311,10 @@ class MusicPlaybackService : MediaSessionService() {
                 PlaybackStore.CMD_SET_SLEEP_TIMER -> {
                     val minutes = args.getInt(PlaybackStore.EXTRA_MINUTES, 0)
                     setSleepTimer(if (minutes > 0) minutes else null)
+                }
+                PlaybackStore.CMD_SET_SKIP_SILENCE -> {
+                    val enabled = args.getBoolean(PlaybackStore.EXTRA_ENABLED, false)
+                    exoPlayer?.skipSilenceEnabled = enabled
                 }
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))

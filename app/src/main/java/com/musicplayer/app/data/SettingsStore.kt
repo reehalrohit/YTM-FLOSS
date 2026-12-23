@@ -26,7 +26,8 @@ data class AppSettings(
     val regionCode: String = DEFAULT_REGION_CODE,
     val audioQuality: AudioQuality = AudioQuality.HIGH,
     val autoplayRelated: Boolean = true,
-    val dynamicColors: Boolean = true
+    val dynamicColors: Boolean = true,
+    val skipSilence: Boolean = false
 ) {
     val region: ChartRegion
         get() = SUPPORTED_REGIONS.firstOrNull { it.code == regionCode } ?: SUPPORTED_REGIONS.first()
@@ -135,11 +136,13 @@ class SettingsStore private constructor(context: Context) {
             ?: AudioQuality.HIGH
         val autoplay = prefs.getBoolean(KEY_AUTOPLAY, true)
         val dynamicColors = prefs.getBoolean(KEY_DYNAMIC_COLORS, true)
+        val skipSilence = prefs.getBoolean(KEY_SKIP_SILENCE, false)
         return AppSettings(
             regionCode = regionCode,
             audioQuality = audioQuality,
             autoplayRelated = autoplay,
-            dynamicColors = dynamicColors
+            dynamicColors = dynamicColors,
+            skipSilence = skipSilence
         )
     }
 
@@ -149,6 +152,7 @@ class SettingsStore private constructor(context: Context) {
             putString(KEY_AUDIO_QUALITY, updated.audioQuality.name)
             putBoolean(KEY_AUTOPLAY, updated.autoplayRelated)
             putBoolean(KEY_DYNAMIC_COLORS, updated.dynamicColors)
+            putBoolean(KEY_SKIP_SILENCE, updated.skipSilence)
         }
         _settings.value = updated
     }
@@ -170,12 +174,17 @@ class SettingsStore private constructor(context: Context) {
         persistAndEmit(_settings.value.copy(dynamicColors = enabled))
     }
 
+    fun setSkipSilence(enabled: Boolean) {
+        persistAndEmit(_settings.value.copy(skipSilence = enabled))
+    }
+
     companion object {
         private const val PREFS_NAME = "ytm_floss_settings"
         private const val KEY_REGION = "region_code"
         private const val KEY_AUDIO_QUALITY = "audio_quality"
         private const val KEY_AUTOPLAY = "autoplay_related"
         private const val KEY_DYNAMIC_COLORS = "dynamic_colors"
+        private const val KEY_SKIP_SILENCE = "skip_silence"
 
         @Volatile
         private var instance: SettingsStore? = null

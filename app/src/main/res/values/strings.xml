@@ -74,12 +74,21 @@
     <string name="player_tab_details">DETAILS</string>
     <string name="player_minimize">Minimize</string>
     <string name="player_timer">Timer</string>
-    <string name="player_views_fmt">%1$s views</string>
+    <string name="player_retry">Retry</string>
+    <string name="player_skip">Skip</string>
 
     <!-- Settings -->
     <string name="settings_title">Settings</string>
     <string name="settings_region_title">Charts Region</string>
     <string name="settings_audio_quality_title">Audio Quality</string>
+    <string name="settings_skip_silence_title">Skip Silence</string>
+    <string name="settings_skip_silence_subtitle">Automatically trim silent pauses during playback</string>
+    <string name="settings_equalizer_title">Equalizer</string>
+    <string name="settings_equalizer_subtitle">Open your device audio effects panel</string>
+    <string name="settings_equalizer_unavailable">No system equalizer available on this device</string>
+    <string name="settings_clear_cache_title">Clear Cache</string>
+    <string name="settings_clear_cache_fmt">Audio &amp; images cache: %1$s</string>
+    <string name="settings_cache_cleared">Cache cleared</string>
     <string name="settings_autoplay_title">Autoplay Related</string>
     <string name="settings_autoplay_subtitle">Automatically queue similar songs when playback ends</string>
     <string name="settings_dynamic_colors_title">Dynamic Artwork Colors</string>
@@ -91,7 +100,6 @@
     <string name="settings_version_footer">YTM Floss v%1$s • GPL-3.0</string>
 
     <!-- About -->
-    <string name="about_title">About</string>
     <string name="about_tagline">Lightweight, ad-free YouTube Music client</string>
     <string name="about_version_fmt">Version %1$s (%2$d)</string>
     <string name="about_section_links">Links</string>
@@ -147,6 +155,8 @@
     <string name="search_filter_songs">Songs</string>
     <string name="search_filter_artists">Artists</string>
     <string name="search_no_artists">No artists or channels found</string>
+    <string name="search_recent_title">Recent Searches</string>
+    <string name="search_recent_clear">Clear</string>
     <string name="action_view_artist">View artist / channel</string>
     <string name="artist_label">Artist / Channel</string>
     <string name="artist_subscribers_fmt">%1$s subscribers</string>

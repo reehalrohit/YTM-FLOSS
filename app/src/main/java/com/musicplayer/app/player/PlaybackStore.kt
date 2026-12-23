@@ -27,6 +27,7 @@ data class PlaybackSnapshot(
     val isRepeatOne: Boolean = false,
     val playbackSpeed: Float = 1.0f,
     val sleepTimerRemainingSec: Int? = null,
+    val audioSessionId: Int = 0,
     val playerError: String? = null
 )
 
@@ -41,8 +42,10 @@ object PlaybackStore {
     const val CMD_PLAY_PREVIOUS = "com.musicplayer.app.CMD_PLAY_PREVIOUS"
     const val CMD_SET_SPEED = "com.musicplayer.app.CMD_SET_SPEED"
     const val CMD_SET_SLEEP_TIMER = "com.musicplayer.app.CMD_SET_SLEEP_TIMER"
+    const val CMD_SET_SKIP_SILENCE = "com.musicplayer.app.CMD_SET_SKIP_SILENCE"
     const val EXTRA_SPEED = "speed"
     const val EXTRA_MINUTES = "minutes"
+    const val EXTRA_ENABLED = "enabled"
 
     private val _state = MutableStateFlow(PlaybackSnapshot())
     val state: StateFlow<PlaybackSnapshot> = _state.asStateFlow()

@@ -82,4 +82,30 @@ object AudioCacheProvider {
             }
         }
     }
+
+    fun getCacheSizeBytes(context: Context): Long {
+        val existing = cache
+        if (existing != null) {
+            return runCatching { existing.cacheSpace }.getOrDefault(0L)
+        }
+        val dir = File(context.applicationContext.cacheDir, CACHE_DIR_NAME)
+        if (!dir.exists()) return 0L
+        return runCatching {
+            dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        }.getOrDefault(0L)
+    }
+
+    fun clearCache(context: Context) {
+        val existing = cache
+        if (existing != null) {
+            runCatching {
+                existing.keys.toList().forEach { key ->
+                    runCatching { existing.removeResource(key) }
+                }
+            }
+            return
+        }
+        val dir = File(context.applicationContext.cacheDir, CACHE_DIR_NAME)
+        runCatching { dir.deleteRecursively() }
+    }
 }

@@ -688,12 +688,33 @@ fun FullScreenPlayer(
 
                     state.playerError?.let { err ->
                         Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = err,
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = err,
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = vm::retryCurrentTrack,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                            ) {
+                                Text(stringResource(R.string.player_retry), color = accentColor, style = MaterialTheme.typography.labelMedium)
+                            }
+                            if (state.queue.size > 1) {
+                                TextButton(
+                                    onClick = vm::playNext,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                ) {
+                                    Text(stringResource(R.string.player_skip), color = Color.White, style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
                     }
 
                     PlayerSeekSection(

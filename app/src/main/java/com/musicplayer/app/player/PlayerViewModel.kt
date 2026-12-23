@@ -16,12 +16,15 @@ import com.musicplayer.app.data.AppSettings
 import com.musicplayer.app.data.ArtistDetails
 import com.musicplayer.app.data.ArtistItem
 import com.musicplayer.app.data.AudioQuality
+import com.musicplayer.app.data.DeepLinkParser
+import com.musicplayer.app.data.DeepLinkTarget
 import com.musicplayer.app.data.DownloadManager
 import com.musicplayer.app.data.DownloadedTrackEntity
 import com.musicplayer.app.data.LibraryStore
 import com.musicplayer.app.data.LyricsRepository
 import com.musicplayer.app.data.LyricsResult
 import com.musicplayer.app.data.PlaylistSummary
+import com.musicplayer.app.data.SearchHistoryStore
 import com.musicplayer.app.data.SettingsStore
 import com.musicplayer.app.data.TrackDetails
 import com.musicplayer.app.data.TrackItem
@@ -73,6 +76,7 @@ data class PlayerUiState(
 
     val query: String = "",
     val searchFilter: Int = 0, // 0 = Songs, 1 = Artists
+    val searchHistory: List<String> = emptyList(),
     val hasSearched: Boolean = false,
     val searchResults: List<TrackItem> = emptyList(),
     val artistResults: List<ArtistItem> = emptyList(),
@@ -100,6 +104,7 @@ data class PlayerUiState(
     val isRepeatOne: Boolean = false,
     val playbackSpeed: Float = 1.0f,
     val sleepTimerRemainingSec: Int? = null,
+    val audioSessionId: Int = 0,
     val isPlayerExpanded: Boolean = false,
     val playerError: String? = null,
     val userMessage: String? = null
@@ -121,6 +126,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val lyricsRepository = LyricsRepository()
     private val libraryStore = LibraryStore(application)
     private val settingsStore = SettingsStore.getInstance(application)
+    private val searchHistoryStore = SearchHistoryStore.getInstance(application)
     private val downloadManager = DownloadManager.getInstance(application)
     private val accountStore = YtAccountStore.getInstance(application)
     private val syncClient = YtMusicSyncClient(accountStore, libraryStore)
@@ -128,7 +134,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val _uiState = MutableStateFlow(
         PlayerUiState(
             settings = settingsStore.settings.value,
-            accountState = accountStore.accountState.value
+            accountState = accountStore.accountState.value,
+            searchHistory = searchHistoryStore.history.value
         )
     )
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
@@ -140,6 +147,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var pendingPlayCommand: Boolean = false
     private var pendingSpeed: Float? = null
     private var pendingSleepMinutes: Int? = null
+    private var pendingSkipSilence: Boolean? = null
     private var lastLyricsTrackUrl: String? = null
 
     private var homeJob: Job? = null
@@ -151,6 +159,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     init {
         observeSettings()
+        observeSearchHistory()
         observeAccount()
         observeLibraryDatabase()
         observeDownloads()
@@ -158,6 +167,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         observeProgressWhilePlaying()
         connectMediaController(application)
         loadHome()
+    }
+
+    private fun observeSearchHistory() {
+        viewModelScope.launch {
+            searchHistoryStore.history.collect { history ->
+                _uiState.update { it.copy(searchHistory = history) }
+            }
+        }
     }
 
     private fun observeSettings() {
@@ -253,6 +270,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         isRepeatOne = playback.isRepeatOne,
                         playbackSpeed = playback.playbackSpeed,
                         sleepTimerRemainingSec = playback.sleepTimerRemainingSec,
+                        audioSessionId = playback.audioSessionId,
                         playerError = playback.playerError
                     )
                 }
@@ -318,6 +336,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                             sendCustomCommand(
                                 PlaybackStore.CMD_SET_SLEEP_TIMER,
                                 Bundle().apply { putInt(PlaybackStore.EXTRA_MINUTES, mins) }
+                            )
+                        }
+                        pendingSkipSilence?.let { enabled ->
+                            pendingSkipSilence = null
+                            sendCustomCommand(
+                                PlaybackStore.CMD_SET_SKIP_SILENCE,
+                                Bundle().apply { putBoolean(PlaybackStore.EXTRA_ENABLED, enabled) }
                             )
                         }
                     }
@@ -424,10 +449,54 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun applySearchHistoryItem(query: String) {
+        _uiState.update { it.copy(query = query) }
+        search()
+    }
+
+    fun removeSearchHistoryItem(query: String) {
+        searchHistoryStore.remove(query)
+    }
+
+    fun clearSearchHistory() {
+        searchHistoryStore.clear()
+    }
+
+    fun handleDeepLink(rawText: String?) {
+        when (val target = DeepLinkParser.parseFromText(rawText)) {
+            is DeepLinkTarget.Track -> {
+                val placeholder = TrackItem(
+                    title = "Loading track…",
+                    artist = "YouTube Music",
+                    url = target.url,
+                    thumbnailUrl = null,
+                    durationSeconds = 0L
+                )
+                playTrack(placeholder, openPlayer = true)
+            }
+            is DeepLinkTarget.Playlist -> {
+                playAlbumOrPlaylist(
+                    AlbumItem(
+                        title = "Playlist",
+                        url = target.url,
+                        thumbnailUrl = null,
+                        uploaderName = "YouTube Music",
+                        streamCount = 0L
+                    )
+                )
+            }
+            is DeepLinkTarget.Artist -> {
+                openArtist(target.url)
+            }
+            null -> Unit
+        }
+    }
+
     fun search() {
         val q = _uiState.value.query.trim()
         if (q.isEmpty()) return
         val filter = _uiState.value.searchFilter
+        searchHistoryStore.add(q)
 
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
@@ -780,6 +849,28 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setDynamicColors(enabled: Boolean) {
         settingsStore.setDynamicColors(enabled)
+    }
+
+    fun setSkipSilence(enabled: Boolean) {
+        settingsStore.setSkipSilence(enabled)
+        if (mediaController != null) {
+            sendCustomCommand(
+                PlaybackStore.CMD_SET_SKIP_SILENCE,
+                Bundle().apply { putBoolean(PlaybackStore.EXTRA_ENABLED, enabled) }
+            )
+        } else {
+            pendingSkipSilence = enabled
+        }
+    }
+
+    fun retryCurrentTrack() {
+        PlaybackStore.state.value.currentTrack ?: return
+        PlaybackStore.update { it.copy(isBuffering = true, playerError = null) }
+        if (mediaController != null) {
+            sendCustomCommand(PlaybackStore.CMD_PLAY_CURRENT)
+        } else {
+            pendingPlayCommand = true
+        }
     }
 
     fun consumeUserMessage() {
