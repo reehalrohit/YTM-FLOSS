@@ -59,6 +59,7 @@ fun SettingsSheet(
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
     onOpenCrashReports: () -> Unit,
+    onOpenChangelog: () -> Unit,
     onOpenAbout: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -228,6 +229,15 @@ fun SettingsSheet(
                 onClick = {
                     onDismiss()
                     onOpenCrashReports()
+                }
+            )
+            SettingsRow(
+                icon = Icons.Rounded.NewReleases,
+                title = stringResource(R.string.settings_changelog_title),
+                subtitle = stringResource(R.string.settings_changelog_subtitle),
+                onClick = {
+                    onDismiss()
+                    onOpenChangelog()
                 }
             )
             SettingsRow(

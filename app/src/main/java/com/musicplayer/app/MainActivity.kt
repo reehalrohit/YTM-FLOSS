@@ -58,6 +58,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.musicplayer.app.data.BackupCodec
+import com.musicplayer.app.data.ChangelogStore
 import com.musicplayer.app.data.CrashReportStore
 import com.musicplayer.app.data.DownloadManager
 import com.musicplayer.app.data.PlaylistSummary
@@ -133,6 +134,7 @@ fun YtmApp(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    val versionInfo = rememberAppVersionInfo()
 
     LaunchedEffect(incomingDeepLink) {
         val raw = incomingDeepLink ?: return@LaunchedEffect
@@ -149,8 +151,15 @@ fun YtmApp(
 
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showCrashReportsSheet by remember { mutableStateOf(false) }
+    var showChangelogDialog by remember { mutableStateOf(false) }
     var showAboutSheet by remember { mutableStateOf(false) }
     var showAccountSheet by remember { mutableStateOf(false) }
+
+    LaunchedEffect(versionInfo.versionCode) {
+        if (ChangelogStore.shouldShow(context, versionInfo.versionCode)) {
+            showChangelogDialog = true
+        }
+    }
     var crashReportCount by remember { mutableIntStateOf(CrashReportStore.getReportCount(context)) }
     var actionTrack by remember { mutableStateOf<TrackItem?>(null) }
     var playlistPickerTrack by remember { mutableStateOf<TrackItem?>(null) }
@@ -464,8 +473,18 @@ fun YtmApp(
                 importBackupLauncher.launch(arrayOf("application/json", "text/*"))
             },
             onOpenCrashReports = { showCrashReportsSheet = true },
+            onOpenChangelog = { showChangelogDialog = true },
             onOpenAbout = { showAboutSheet = true },
             onDismiss = { showSettingsSheet = false }
+        )
+    }
+
+    if (showChangelogDialog) {
+        ChangelogDialog(
+            onDismiss = {
+                ChangelogStore.markSeen(context, versionInfo.versionCode)
+                showChangelogDialog = false
+            }
         )
     }
 

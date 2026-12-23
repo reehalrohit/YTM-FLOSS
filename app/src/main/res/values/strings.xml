@@ -218,4 +218,12 @@
     <string name="export_format_text">Share as Plain Text</string>
     <string name="export_format_text_desc">Readable track list with links</string>
     <string name="search_suggestion_fill">Use suggestion</string>
+
+    <!-- Changelog -->
+    <string name="settings_changelog_title">What\'s New</string>
+    <string name="settings_changelog_subtitle">Changelog &amp; recent updates</string>
+    <string name="changelog_title">What\'s New</string>
+    <string name="changelog_got_it">Got it</string>
+    <string name="changelog_releases_button">All Releases</string>
+    <string name="changelog_releases_url" translatable="false">https://github.com/reehalrohit/YTM-FLOSS/releases</string>
 </resources>
