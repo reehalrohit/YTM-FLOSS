@@ -13,6 +13,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
@@ -33,6 +34,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import com.musicplayer.app.MainActivity
 import com.musicplayer.app.data.AudioCacheProvider
+import com.musicplayer.app.data.AudioQuality
 import com.musicplayer.app.data.AudioStreamCandidate
 import com.musicplayer.app.data.DownloadManager
 import com.musicplayer.app.data.InnerTubeStreamFallback
@@ -40,6 +42,7 @@ import com.musicplayer.app.data.LibraryStore
 import com.musicplayer.app.data.LocalAudioScanner
 import com.musicplayer.app.data.OkHttpDownloader
 import com.musicplayer.app.data.QueuePersistenceStore
+import com.musicplayer.app.data.ScrobbleManager
 import com.musicplayer.app.data.SettingsStore
 import com.musicplayer.app.data.SkipSegment
 import com.musicplayer.app.data.SponsorBlockClient
@@ -67,6 +70,10 @@ class MusicPlaybackService : MediaLibraryService() {
     private val settingsStore by lazy { SettingsStore.getInstance(this) }
     private val downloadManager by lazy { DownloadManager.getInstance(this) }
     private val queuePersistenceStore by lazy { QueuePersistenceStore.getInstance(this) }
+    private val scrobbleManager by lazy { ScrobbleManager.getInstance(this) }
+
+    private fun currentAudioQuality(): AudioQuality =
+        settingsStore.settings.value.effectiveAudioQuality(downloadManager.isOnUnmeteredNetwork())
 
     private fun persistCurrentQueue(positionMs: Long = exoPlayer?.currentPosition ?: PlaybackStore.position.value.positionMs) {
         val snapshot = PlaybackStore.state.value
@@ -77,11 +84,19 @@ class MusicPlaybackService : MediaLibraryService() {
 
     private var mediaSession: MediaLibrarySession? = null
     private var exoPlayer: ExoPlayer? = null
+    private var standbyPlayer: ExoPlayer? = null
+    private var sharedAudioAttributes: AudioAttributes? = null
+    private var sharedDataSourceFactory: DefaultDataSource.Factory? = null
+    private var currentSourceLabel: String = "Idle"
+
     private var resolveJob: Job? = null
     private var prefetchJob: Job? = null
     private var sleepTimerJob: Job? = null
     private var sponsorBlockFetchJob: Job? = null
     private var sponsorBlockMonitorJob: Job? = null
+    private var monitorJob: Job? = null
+    private var crossfadeJob: Job? = null
+    private var crossfadeAttemptedForUrl: String? = null
 
     private var activeSkipSegments: List<SkipSegment> = emptyList()
     private val skippedSegmentStarts = mutableSetOf<Long>()
@@ -129,6 +144,313 @@ class MusicPlaybackService : MediaLibraryService() {
         }
     }
 
+    private fun updatePipelineStats(sourceOverride: String? = null) {
+        if (sourceOverride != null) currentSourceLabel = sourceOverride
+        val player = exoPlayer
+        val fmt = player?.audioFormat
+        val details = PlaybackStore.state.value.currentDetails
+        val bufferedMs = if (player != null) {
+            (player.bufferedPosition - player.currentPosition).coerceAtLeast(0L)
+        } else 0L
+        val bitrateKbps = when {
+            fmt != null && fmt.bitrate > 0 -> fmt.bitrate / 1000
+            details != null && details.audioBitrateKbps > 0 -> details.audioBitrateKbps
+            else -> 0
+        }
+        PlaybackStore.update { state ->
+            state.copy(
+                pipelineStats = AudioPipelineStats(
+                    sourceType = currentSourceLabel,
+                    codec = fmt?.codecs?.takeIf { it.isNotBlank() } ?: "—",
+                    mimeType = fmt?.sampleMimeType?.takeIf { it.isNotBlank() } ?: "—",
+                    bitrateKbps = bitrateKbps,
+                    sampleRateHz = fmt?.sampleRate?.takeIf { it > 0 } ?: 0,
+                    channelCount = fmt?.channelCount?.takeIf { it > 0 } ?: 0,
+                    audioFormatLabel = details?.audioFormat?.takeIf { it.isNotBlank() } ?: "—",
+                    bufferedMs = bufferedMs,
+                    qualityProfile = currentAudioQuality().label,
+                    crossfadeSeconds = settingsStore.settings.value.crossfadeSeconds
+                )
+            )
+        }
+    }
+
+    private fun buildExoPlayer(handleAudioFocus: Boolean): ExoPlayer {
+        val attrs = sharedAudioAttributes ?: AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build()
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(15_000, 60_000, 1_000, 2_500)
+            .setBackBuffer(15_000, true)
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+        val builder = ExoPlayer.Builder(this)
+            .setAudioAttributes(attrs, handleAudioFocus)
+            .setHandleAudioBecomingNoisy(handleAudioFocus)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .setLoadControl(loadControl)
+        sharedDataSourceFactory?.let { builder.setMediaSourceFactory(DefaultMediaSourceFactory(it)) }
+        return builder.build().apply {
+            skipSilenceEnabled = settingsStore.settings.value.skipSilence
+        }
+    }
+
+    private fun getOrCreateStandbyPlayer(): ExoPlayer {
+        return standbyPlayer ?: buildExoPlayer(handleAudioFocus = false).also { standbyPlayer = it }
+    }
+
+    private fun cancelCrossfade() {
+        crossfadeJob?.cancel()
+        crossfadeJob = null
+        exoPlayer?.volume = 1f
+        standbyPlayer?.let { sp ->
+            sp.pause()
+            sp.stop()
+            sp.clearMediaItems()
+            sp.volume = 0f
+        }
+    }
+
+    private fun wrapForwardingPlayer(player: ExoPlayer): ForwardingPlayer = object : ForwardingPlayer(player) {
+        override fun getAvailableCommands(): Player.Commands {
+            return super.getAvailableCommands().buildUpon()
+                .addAll(
+                    Player.COMMAND_SEEK_TO_NEXT,
+                    Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                    Player.COMMAND_SEEK_TO_PREVIOUS,
+                    Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM
+                )
+                .build()
+        }
+
+        override fun isCommandAvailable(command: Int): Boolean = when (command) {
+            Player.COMMAND_SEEK_TO_NEXT,
+            Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM ->
+                PlaybackStore.hasNext(settingsStore.settings.value.autoplayRelated)
+            Player.COMMAND_SEEK_TO_PREVIOUS,
+            Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> PlaybackStore.hasPrevious()
+            else -> super.isCommandAvailable(command)
+        }
+
+        override fun hasNextMediaItem(): Boolean =
+            PlaybackStore.hasNext(settingsStore.settings.value.autoplayRelated)
+
+        override fun hasPreviousMediaItem(): Boolean = PlaybackStore.hasPrevious()
+
+        override fun seekToNext() = playNext(autoAdvance = false)
+
+        override fun seekToNextMediaItem() = playNext(autoAdvance = false)
+
+        override fun seekToPrevious() = playPrevious()
+
+        override fun seekToPreviousMediaItem() = playPrevious()
+    }
+
+    private fun startPlaybackMonitor() {
+        monitorJob?.cancel()
+        monitorJob = serviceScope.launch {
+            while (true) {
+                val player = exoPlayer
+                val snap = PlaybackStore.state.value
+                val track = snap.currentTrack
+                if (player != null && player.isPlaying && track != null) {
+                    val pos = player.currentPosition
+                    val dur = player.duration.takeIf { it > 0L } ?: (track.durationSeconds * 1000L)
+                    updatePipelineStats()
+                    scrobbleManager.onPlaybackProgress(track, pos, dur)
+
+                    val crossfadeSec = settingsStore.settings.value.crossfadeSeconds
+                    if (crossfadeJob == null &&
+                        crossfadeAttemptedForUrl != track.url &&
+                        CrossfadeMath.shouldArmCrossfade(pos, dur, crossfadeSec, snap.isRepeatOne)
+                    ) {
+                        crossfadeAttemptedForUrl = track.url
+                        beginCrossfadeToNext(crossfadeSec)
+                    }
+                }
+                delay(400L)
+            }
+        }
+    }
+
+    private fun beginCrossfadeToNext(crossfadeSec: Int) {
+        val snap = PlaybackStore.state.value
+        val nextTrack = when {
+            snap.isShuffleEnabled && snap.queue.size > 1 ->
+                snap.queue.firstOrNull { it.url != snap.currentTrack?.url }
+            snap.currentIndex + 1 in snap.queue.indices -> snap.queue[snap.currentIndex + 1]
+            settingsStore.settings.value.autoplayRelated -> snap.relatedTracks.firstOrNull()
+            else -> null
+        } ?: return
+
+        val outgoing = exoPlayer ?: return
+        val incoming = getOrCreateStandbyPlayer()
+        crossfadeJob = serviceScope.launch {
+            try {
+                val quality = currentAudioQuality()
+                val mediaItem: MediaItem
+                val resolvedDetails: TrackDetails
+                val sourceLabel: String
+                var updatedTrack = nextTrack
+
+                when {
+                    LocalAudioScanner.isLocalContentUri(nextTrack.url) -> {
+                        sourceLabel = "Local Device"
+                        resolvedDetails = TrackDetails(
+                            title = nextTrack.title, artist = nextTrack.artist, url = nextTrack.url,
+                            thumbnailUrl = nextTrack.thumbnailUrl, durationSeconds = nextTrack.durationSeconds,
+                            viewCount = -1L, likeCount = -1L, uploadDate = "Local Device",
+                            description = "Playing directly from device storage.",
+                            audioBitrateKbps = 0, audioFormat = "Local Audio", uploaderUrl = null
+                        )
+                        mediaItem = MediaItem.Builder()
+                            .setUri(Uri.parse(nextTrack.url))
+                            .setMediaMetadata(
+                                MediaMetadata.Builder()
+                                    .setTitle(nextTrack.title)
+                                    .setArtist(nextTrack.artist)
+                                    .setArtworkUri(nextTrack.thumbnailUrl?.let(Uri::parse))
+                                    .build()
+                            )
+                            .build()
+                    }
+                    else -> {
+                        val local = downloadManager.getPlayableLocalEntity(nextTrack.url)
+                        if (local != null) {
+                            sourceLabel = "Offline Download"
+                            updatedTrack = nextTrack.copy(
+                                title = local.title, artist = local.artist,
+                                thumbnailUrl = local.thumbnailUrl ?: nextTrack.thumbnailUrl,
+                                durationSeconds = if (local.durationSeconds > 0) local.durationSeconds else nextTrack.durationSeconds
+                            )
+                            resolvedDetails = TrackDetails(
+                                title = updatedTrack.title, artist = updatedTrack.artist, url = updatedTrack.url,
+                                thumbnailUrl = updatedTrack.thumbnailUrl, durationSeconds = updatedTrack.durationSeconds,
+                                viewCount = local.viewCount, likeCount = -1L, uploadDate = "Offline",
+                                description = "Saved on this device (${DownloadManager.formatBytes(local.fileSizeBytes)}).",
+                                audioBitrateKbps = local.bitrateKbps,
+                                audioFormat = "${local.audioFormat} • Offline",
+                                uploaderUrl = updatedTrack.uploaderUrl
+                            )
+                            mediaItem = MediaItem.Builder()
+                                .setUri(Uri.fromFile(File(local.localPath)))
+                                .setMediaMetadata(
+                                    MediaMetadata.Builder()
+                                        .setTitle(updatedTrack.title)
+                                        .setArtist(updatedTrack.artist)
+                                        .setArtworkUri(updatedTrack.thumbnailUrl?.let(Uri::parse))
+                                        .build()
+                                )
+                                .build()
+                        } else {
+                            val resolved = repository.resolvePlayback(nextTrack, audioQuality = quality, useCache = true)
+                            sourceLabel = "Stream (${quality.label})"
+                            updatedTrack = nextTrack.copy(
+                                title = resolved.details.title, artist = resolved.details.artist,
+                                thumbnailUrl = resolved.details.thumbnailUrl ?: nextTrack.thumbnailUrl,
+                                durationSeconds = resolved.details.durationSeconds,
+                                uploaderUrl = resolved.details.uploaderUrl ?: nextTrack.uploaderUrl
+                            )
+                            resolvedDetails = resolved.details
+                            mediaItem = MediaItem.Builder()
+                                .setUri(resolved.streamUrl)
+                                .setCustomCacheKey(buildStreamCacheKey(updatedTrack.url, quality.name, resolved.details.audioFormat))
+                                .setMediaMetadata(
+                                    MediaMetadata.Builder()
+                                        .setTitle(updatedTrack.title)
+                                        .setArtist(updatedTrack.artist)
+                                        .setArtworkUri(updatedTrack.thumbnailUrl?.let(Uri::parse))
+                                        .build()
+                                )
+                                .build()
+                        }
+                    }
+                }
+
+                // Abort if playback paused or user switched tracks while resolving
+                if (!outgoing.isPlaying || PlaybackStore.state.value.currentTrack?.url != snap.currentTrack?.url) {
+                    return@launch
+                }
+
+                incoming.volume = 0f
+                incoming.setMediaItem(mediaItem)
+                incoming.setPlaybackParameters(PlaybackParameters(PlaybackStore.state.value.playbackSpeed))
+                incoming.prepare()
+                incoming.play()
+
+                val fadeMs = (crossfadeSec * 1000L).coerceIn(1000L, 12_000L)
+                val stepMs = 50L
+                val steps = (fadeMs / stepMs).toInt().coerceAtLeast(1)
+                for (i in 1..steps) {
+                    if (!outgoing.isPlaying) {
+                        cancelCrossfade()
+                        return@launch
+                    }
+                    val progress = i.toFloat() / steps.toFloat()
+                    outgoing.volume = CrossfadeMath.fadeOutGain(progress)
+                    incoming.volume = CrossfadeMath.fadeInGain(progress)
+                    delay(stepMs)
+                }
+
+                // Swap active/standby player roles cleanly
+                outgoing.removeListener(playerListener)
+                sharedAudioAttributes?.let { attrs ->
+                    outgoing.setAudioAttributes(attrs, false)
+                    incoming.setAudioAttributes(attrs, true)
+                }
+                outgoing.pause()
+                outgoing.stop()
+                outgoing.clearMediaItems()
+                outgoing.volume = 1f
+
+                incoming.volume = 1f
+                incoming.addListener(playerListener)
+                exoPlayer = incoming
+                standbyPlayer = outgoing
+                mediaSession?.player = wrapForwardingPlayer(incoming)
+
+                activeAttemptTrackUrl = updatedTrack.url
+                activeDetails = resolvedDetails
+                crossfadeAttemptedForUrl = null
+                PlaybackStore.update { s ->
+                    val newQueue = if (s.queue.any { it.url == updatedTrack.url }) {
+                        s.queue.map { if (it.url == updatedTrack.url) updatedTrack else it }
+                    } else s.queue + updatedTrack
+                    val newIdx = newQueue.indexOfFirst { it.url == updatedTrack.url }.coerceAtLeast(0)
+                    s.copy(
+                        currentTrack = updatedTrack,
+                        currentDetails = resolvedDetails,
+                        queue = newQueue,
+                        currentIndex = newIdx,
+                        audioSessionId = incoming.audioSessionId,
+                        isPlaying = true,
+                        isBuffering = false,
+                        playerError = null
+                    )
+                }
+                updatePipelineStats(sourceLabel)
+                persistCurrentQueue(incoming.currentPosition)
+                MusicWidgetProvider.updateAll(this@MusicPlaybackService)
+                scheduleSponsorBlockFetch(updatedTrack.url)
+                scrobbleManager.onTrackPlaying(updatedTrack)
+                scheduleNextTrackPrefetch()
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                outgoing.volume = 1f
+                standbyPlayer?.let {
+                    it.pause()
+                    it.stop()
+                    it.clearMediaItems()
+                    it.volume = 0f
+                }
+            } finally {
+                crossfadeJob = null
+            }
+        }
+    }
+
     private var lastAutoSearchQuery: String = ""
     private var lastAutoSearchResults: List<TrackItem> = emptyList()
 
@@ -146,6 +468,7 @@ class MusicPlaybackService : MediaLibraryService() {
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
+        sharedAudioAttributes = audioAttributes
 
         // Shares OkHttpDownloader's connection pool & dispatcher while aligning UA/Origin/Referer
         // with each googlevideo.com stream's `c=` client parameter to avoid HTTP 403 errors.
@@ -162,66 +485,14 @@ class MusicPlaybackService : MediaLibraryService() {
 
         // DefaultDataSource handles file:// offline downloads locally and delegates http(s):// to cacheDataSourceFactory
         val dataSourceFactory = DefaultDataSource.Factory(this, cacheDataSourceFactory)
+        sharedDataSourceFactory = dataSourceFactory
 
-        // Audio-tuned buffering: faster initial start and faster recovery while keeping instant back-seek
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(
-                /* minBufferMs = */ 15_000,
-                /* maxBufferMs = */ 60_000,
-                /* bufferForPlaybackMs = */ 1_000,
-                /* bufferForPlaybackAfterRebufferMs = */ 2_500
-            )
-            .setBackBuffer(15_000, /* retainBackBufferFromKeyframe = */ true)
-            .setPrioritizeTimeOverSizeThresholds(true)
-            .build()
-
-        val player = ExoPlayer.Builder(this)
-            .setAudioAttributes(audioAttributes, true)
-            .setHandleAudioBecomingNoisy(true)
-            .setWakeMode(C.WAKE_MODE_NETWORK)
-            .setLoadControl(loadControl)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
-            .build()
-
-        player.skipSilenceEnabled = settingsStore.settings.value.skipSilence
+        val player = buildExoPlayer(handleAudioFocus = true)
         player.addListener(playerListener)
         exoPlayer = player
         PlaybackStore.update { it.copy(audioSessionId = player.audioSessionId) }
 
-        val forwardingPlayer = object : ForwardingPlayer(player) {
-            override fun getAvailableCommands(): Player.Commands {
-                return super.getAvailableCommands().buildUpon()
-                    .addAll(
-                        Player.COMMAND_SEEK_TO_NEXT,
-                        Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
-                        Player.COMMAND_SEEK_TO_PREVIOUS,
-                        Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM
-                    )
-                    .build()
-            }
-
-            override fun isCommandAvailable(command: Int): Boolean = when (command) {
-                Player.COMMAND_SEEK_TO_NEXT,
-                Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM ->
-                    PlaybackStore.hasNext(settingsStore.settings.value.autoplayRelated)
-                Player.COMMAND_SEEK_TO_PREVIOUS,
-                Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> PlaybackStore.hasPrevious()
-                else -> super.isCommandAvailable(command)
-            }
-
-            override fun hasNextMediaItem(): Boolean =
-                PlaybackStore.hasNext(settingsStore.settings.value.autoplayRelated)
-
-            override fun hasPreviousMediaItem(): Boolean = PlaybackStore.hasPrevious()
-
-            override fun seekToNext() = playNext(autoAdvance = false)
-
-            override fun seekToNextMediaItem() = playNext(autoAdvance = false)
-
-            override fun seekToPrevious() = playPrevious()
-
-            override fun seekToPreviousMediaItem() = playPrevious()
-        }
+        val forwardingPlayer = wrapForwardingPlayer(player)
 
         val sessionActivityIntent = PendingIntent.getActivity(
             this,
@@ -265,11 +536,18 @@ class MusicPlaybackService : MediaLibraryService() {
             PlaybackStore.update { it.copy(isPlaying = isPlaying) }
             if (isPlaying) {
                 startSponsorBlockMonitor()
+                startPlaybackMonitor()
+                PlaybackStore.state.value.currentTrack?.let { scrobbleManager.onTrackPlaying(it) }
             } else {
                 sponsorBlockMonitorJob?.cancel()
+                monitorJob?.cancel()
                 persistCurrentQueue()
             }
             MusicWidgetProvider.updateAll(this@MusicPlaybackService)
+        }
+
+        override fun onTracksChanged(tracks: Tracks) {
+            updatePipelineStats()
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -286,10 +564,14 @@ class MusicPlaybackService : MediaLibraryService() {
                         )
                     }
                     PlaybackStore.update { it.copy(isBuffering = false) }
+                    updatePipelineStats()
                     scheduleNextTrackPrefetch()
                 }
                 Player.STATE_IDLE -> PlaybackStore.update { it.copy(isBuffering = false) }
-                Player.STATE_ENDED -> playNext(autoAdvance = true)
+                Player.STATE_ENDED -> {
+                    cancelCrossfade()
+                    playNext(autoAdvance = true)
+                }
             }
         }
 
@@ -322,7 +604,7 @@ class MusicPlaybackService : MediaLibraryService() {
                     alternateClientTried = true
                     YtMusicRepository.invalidatePlaybackCache(
                         currentTrack.url,
-                        settingsStore.settings.value.audioQuality
+                        currentAudioQuality()
                     )
                     PlaybackStore.update { it.copy(isBuffering = true, playerError = null) }
                     resolveAndPlay(
@@ -339,7 +621,7 @@ class MusicPlaybackService : MediaLibraryService() {
                     freshExtractionTried = true
                     YtMusicRepository.invalidatePlaybackCache(
                         currentTrack.url,
-                        settingsStore.settings.value.audioQuality
+                        currentAudioQuality()
                     )
                     PlaybackStore.update { it.copy(isBuffering = true, playerError = null) }
                     resolveAndPlay(
@@ -384,6 +666,7 @@ class MusicPlaybackService : MediaLibraryService() {
                 .add(SessionCommand(PlaybackStore.CMD_SET_SPEED, Bundle.EMPTY))
                 .add(SessionCommand(PlaybackStore.CMD_SET_SLEEP_TIMER, Bundle.EMPTY))
                 .add(SessionCommand(PlaybackStore.CMD_SET_SKIP_SILENCE, Bundle.EMPTY))
+                .add(SessionCommand(PlaybackStore.CMD_SET_CROSSFADE, Bundle.EMPTY))
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(sessionCommands)
@@ -414,6 +697,12 @@ class MusicPlaybackService : MediaLibraryService() {
                 PlaybackStore.CMD_SET_SKIP_SILENCE -> {
                     val enabled = args.getBoolean(PlaybackStore.EXTRA_ENABLED, false)
                     exoPlayer?.skipSilenceEnabled = enabled
+                    standbyPlayer?.skipSilenceEnabled = enabled
+                }
+                PlaybackStore.CMD_SET_CROSSFADE -> {
+                    val sec = args.getInt(PlaybackStore.EXTRA_SECONDS, 0).coerceIn(0, 12)
+                    if (sec == 0) cancelCrossfade()
+                    updatePipelineStats()
                 }
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
@@ -636,7 +925,7 @@ class MusicPlaybackService : MediaLibraryService() {
         candidate: AudioStreamCandidate,
         startPositionMs: Long
     ) {
-        val quality = settingsStore.settings.value.audioQuality
+        val quality = currentAudioQuality()
         activeStreamUrl = candidate.url
         val updatedDetails = (activeDetails ?: PlaybackStore.state.value.currentDetails)?.copy(
             audioBitrateKbps = candidate.bitrateKbps,
@@ -662,6 +951,7 @@ class MusicPlaybackService : MediaLibraryService() {
                 playerError = null
             )
         }
+        updatePipelineStats("Stream (${quality.label})")
         MusicWidgetProvider.updateAll(this@MusicPlaybackService)
         exoPlayer?.apply {
             if (startPositionMs > 0L) setMediaItem(mediaItem, startPositionMs) else setMediaItem(mediaItem)
@@ -677,7 +967,11 @@ class MusicPlaybackService : MediaLibraryService() {
         isRetry: Boolean = false,
         preferAlternateClient: Boolean = false
     ) {
-        if (!isRetry) resetRetryState(track.url)
+        if (!isRetry) {
+            resetRetryState(track.url)
+            crossfadeAttemptedForUrl = null
+        }
+        cancelCrossfade()
         val effectiveStartMs = if (startPositionMs > 0L) {
             startPositionMs
         } else if (!isRetry) {
@@ -726,6 +1020,7 @@ class MusicPlaybackService : MediaLibraryService() {
                             playerError = null
                         )
                     }
+                    updatePipelineStats("Local Device")
                     persistCurrentQueue(effectiveStartMs)
                     MusicWidgetProvider.updateAll(this@MusicPlaybackService)
 
@@ -787,6 +1082,7 @@ class MusicPlaybackService : MediaLibraryService() {
                                 playerError = null
                             )
                         }
+                        updatePipelineStats("Offline Download")
                         persistCurrentQueue(effectiveStartMs)
                         MusicWidgetProvider.updateAll(this@MusicPlaybackService)
                         scheduleSponsorBlockFetch(offlineTrack.url)
@@ -801,7 +1097,7 @@ class MusicPlaybackService : MediaLibraryService() {
                     }
                 }
 
-                val quality = settingsStore.settings.value.audioQuality
+                val quality = currentAudioQuality()
                 val resolved = repository.resolvePlayback(
                     track = track,
                     audioQuality = quality,
@@ -861,6 +1157,7 @@ class MusicPlaybackService : MediaLibraryService() {
                         playerError = null
                     )
                 }
+                updatePipelineStats("Stream (${quality.label})")
                 persistCurrentQueue(effectiveStartMs)
                 MusicWidgetProvider.updateAll(this@MusicPlaybackService)
                 scheduleSponsorBlockFetch(updatedTrack.url)
@@ -899,7 +1196,7 @@ class MusicPlaybackService : MediaLibraryService() {
         } ?: return
 
         if (LocalAudioScanner.isLocalContentUri(nextTrack.url)) return
-        val quality = settingsStore.settings.value.audioQuality
+        val quality = currentAudioQuality()
         if (YtMusicRepository.hasCachedPlayback(nextTrack.url, quality)) return
 
         prefetchJob = serviceScope.launch {
@@ -913,6 +1210,7 @@ class MusicPlaybackService : MediaLibraryService() {
     }
 
     private fun playNext(autoAdvance: Boolean) {
+        cancelCrossfade()
         val state = PlaybackStore.state.value
         if (autoAdvance && state.isRepeatOne && state.currentTrack != null) {
             exoPlayer?.apply {
@@ -929,6 +1227,7 @@ class MusicPlaybackService : MediaLibraryService() {
     }
 
     private fun playPrevious() {
+        cancelCrossfade()
         val pos = exoPlayer?.currentPosition ?: PlaybackStore.position.value.positionMs
         if (pos > 3000L) {
             exoPlayer?.seekTo(0L)
@@ -977,11 +1276,15 @@ class MusicPlaybackService : MediaLibraryService() {
     override fun onDestroy() {
         persistCurrentQueue()
         resetSponsorBlock()
+        cancelCrossfade()
+        monitorJob?.cancel()
         resolveJob?.cancel()
         prefetchJob?.cancel()
         sleepTimerJob?.cancel()
         serviceScope.cancel()
         exoPlayer?.removeListener(playerListener)
+        standbyPlayer?.release()
+        standbyPlayer = null
         mediaSession?.run {
             player.release()
             release()

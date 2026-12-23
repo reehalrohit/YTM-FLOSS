@@ -117,6 +117,7 @@ data class PlayerUiState(
     val playbackSpeed: Float = 1.0f,
     val sleepTimerRemainingSec: Int? = null,
     val audioSessionId: Int = 0,
+    val pipelineStats: AudioPipelineStats = AudioPipelineStats(),
     val isPlayerExpanded: Boolean = false,
     val playerError: String? = null,
     val userMessage: String? = null
@@ -163,6 +164,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var pendingSpeed: Float? = null
     private var pendingSleepMinutes: Int? = null
     private var pendingSkipSilence: Boolean? = null
+    private var pendingCrossfadeSeconds: Int? = null
     private var lastLyricsTrackUrl: String? = null
     private var lastRecordedStatKey: String? = null
 
@@ -315,6 +317,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         playbackSpeed = playback.playbackSpeed,
                         sleepTimerRemainingSec = playback.sleepTimerRemainingSec,
                         audioSessionId = playback.audioSessionId,
+                        pipelineStats = playback.pipelineStats,
                         playerError = playback.playerError
                     )
                 }
@@ -387,6 +390,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                             sendCustomCommand(
                                 PlaybackStore.CMD_SET_SKIP_SILENCE,
                                 Bundle().apply { putBoolean(PlaybackStore.EXTRA_ENABLED, enabled) }
+                            )
+                        }
+                        pendingCrossfadeSeconds?.let { sec ->
+                            pendingCrossfadeSeconds = null
+                            sendCustomCommand(
+                                PlaybackStore.CMD_SET_CROSSFADE,
+                                Bundle().apply { putInt(PlaybackStore.EXTRA_SECONDS, sec) }
                             )
                         }
                     }
@@ -967,6 +977,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 backup.settings?.let { s ->
                     setRegion(s.regionCode)
                     settingsStore.setAudioQuality(s.audioQuality)
+                    settingsStore.setMobileAudioQuality(s.mobileAudioQuality)
+                    setCrossfadeSeconds(s.crossfadeSeconds)
                     settingsStore.setAutoplayRelated(s.autoplayRelated)
                     settingsStore.setDynamicColors(s.dynamicColors)
                     setSkipSilence(s.skipSilence)
@@ -1064,7 +1076,25 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setAudioQuality(quality: AudioQuality) {
         settingsStore.setAudioQuality(quality)
-        showMessage("Audio quality: ${quality.label}")
+        showMessage("Wi-Fi audio quality: ${quality.label}")
+    }
+
+    fun setMobileAudioQuality(quality: AudioQuality) {
+        settingsStore.setMobileAudioQuality(quality)
+        showMessage("Mobile data quality: ${quality.label}")
+    }
+
+    fun setCrossfadeSeconds(seconds: Int) {
+        val clamped = seconds.coerceIn(0, 12)
+        settingsStore.setCrossfadeSeconds(clamped)
+        if (mediaController != null) {
+            sendCustomCommand(
+                PlaybackStore.CMD_SET_CROSSFADE,
+                Bundle().apply { putInt(PlaybackStore.EXTRA_SECONDS, clamped) }
+            )
+        } else {
+            pendingCrossfadeSeconds = clamped
+        }
     }
 
     fun setAutoplayRelated(enabled: Boolean) {

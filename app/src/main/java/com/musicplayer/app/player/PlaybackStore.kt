@@ -13,6 +13,19 @@ import kotlin.random.Random
  * Holds only immutable data models (no Context, View, or Player references) so background
  * playback survives Activity/ViewModel recreation without leaks or Binder size limits.
  */
+data class AudioPipelineStats(
+    val sourceType: String = "Idle",
+    val codec: String = "—",
+    val mimeType: String = "—",
+    val bitrateKbps: Int = 0,
+    val sampleRateHz: Int = 0,
+    val channelCount: Int = 0,
+    val audioFormatLabel: String = "—",
+    val bufferedMs: Long = 0L,
+    val qualityProfile: String = "—",
+    val crossfadeSeconds: Int = 0
+)
+
 data class PlaybackSnapshot(
     val currentTrack: TrackItem? = null,
     val currentDetails: TrackDetails? = null,
@@ -28,6 +41,7 @@ data class PlaybackSnapshot(
     val playbackSpeed: Float = 1.0f,
     val sleepTimerRemainingSec: Int? = null,
     val audioSessionId: Int = 0,
+    val pipelineStats: AudioPipelineStats = AudioPipelineStats(),
     val playerError: String? = null
 )
 
@@ -43,9 +57,11 @@ object PlaybackStore {
     const val CMD_SET_SPEED = "com.musicplayer.app.CMD_SET_SPEED"
     const val CMD_SET_SLEEP_TIMER = "com.musicplayer.app.CMD_SET_SLEEP_TIMER"
     const val CMD_SET_SKIP_SILENCE = "com.musicplayer.app.CMD_SET_SKIP_SILENCE"
+    const val CMD_SET_CROSSFADE = "com.musicplayer.app.CMD_SET_CROSSFADE"
     const val EXTRA_SPEED = "speed"
     const val EXTRA_MINUTES = "minutes"
     const val EXTRA_ENABLED = "enabled"
+    const val EXTRA_SECONDS = "seconds"
 
     private val _state = MutableStateFlow(PlaybackSnapshot())
     val state: StateFlow<PlaybackSnapshot> = _state.asStateFlow()

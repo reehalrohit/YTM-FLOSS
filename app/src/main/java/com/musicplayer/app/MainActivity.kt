@@ -63,12 +63,15 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.musicplayer.app.data.AppUpdateChecker
 import com.musicplayer.app.data.BackupCodec
 import com.musicplayer.app.data.ChangelogStore
 import com.musicplayer.app.data.CrashReportStore
 import com.musicplayer.app.data.PlaylistSummary
+import com.musicplayer.app.data.ScrobbleManager
 import com.musicplayer.app.data.SettingsStore
 import com.musicplayer.app.data.TrackItem
+import com.musicplayer.app.data.UpdateDownloadState
 import com.musicplayer.app.player.PlayerViewModel
 import com.musicplayer.app.ui.*
 import kotlinx.coroutines.Dispatchers
@@ -169,6 +172,15 @@ fun YtmApp(
     var playlistPickerTrack by remember { mutableStateOf<TrackItem?>(null) }
     var pendingExportPlaylist by remember { mutableStateOf<PlaylistSummary?>(null) }
     var exportFormatTarget by remember { mutableStateOf<PlaylistSummary?>(null) }
+    var showScrobblingDialog by remember { mutableStateOf(false) }
+    val scrobbleManager = remember { ScrobbleManager.getInstance(context) }
+    val scrobbleStatus by scrobbleManager.status.collectAsStateWithLifecycle()
+    val availableUpdate by AppUpdateChecker.availableUpdate.collectAsStateWithLifecycle()
+    val updateDownloadState by AppUpdateChecker.downloadState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(Unit) {
+        AppUpdateChecker.checkForUpdate(context)
+    }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -465,12 +477,31 @@ fun YtmApp(
             crashReportCount = crashReportCount,
             onSelectRegion = vm::setRegion,
             onSelectAudioQuality = vm::setAudioQuality,
+            onSelectMobileAudioQuality = vm::setMobileAudioQuality,
+            onChangeCrossfadeSeconds = vm::setCrossfadeSeconds,
             onToggleAutoplay = vm::setAutoplayRelated,
             onToggleDynamicColors = vm::setDynamicColors,
             onToggleSkipSilence = vm::setSkipSilence,
             onToggleAmoledTheme = vm::setAmoledTheme,
             onToggleSponsorBlock = vm::setSponsorBlockEnabled,
             onToggleWifiOnlyDownloads = vm::setWifiOnlyDownloads,
+            onOpenScrobbling = { showScrobblingDialog = true },
+            onCheckForUpdates = {
+                scope.launch {
+                    val result = AppUpdateChecker.checkForUpdate(context)
+                    result.onSuccess { info ->
+                        if (info == null) {
+                            Toast.makeText(context, "You're on the latest version", Toast.LENGTH_SHORT).show()
+                        }
+                    }.onFailure { err ->
+                        Toast.makeText(
+                            context,
+                            err.message ?: "Could not check for updates",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            },
             onClearHistory = vm::clearHistory,
             onExportBackup = {
                 exportBackupLauncher.launch("ytm-floss-backup.json")
@@ -482,6 +513,40 @@ fun YtmApp(
             onOpenChangelog = { showChangelogDialog = true },
             onOpenAbout = { showAboutSheet = true },
             onDismiss = { showSettingsSheet = false }
+        )
+    }
+
+    if (showScrobblingDialog) {
+        ScrobblingDialog(
+            status = scrobbleStatus,
+            onSaveListenBrainz = { token, enabled -> scrobbleManager.configureListenBrainz(token, enabled) },
+            onToggleListenBrainz = { enabled -> scrobbleManager.setListenBrainzEnabled(enabled) },
+            onSaveLastFm = { key, secret, sk, user, enabled ->
+                scrobbleManager.configureLastFmSession(key, secret, sk, user, enabled)
+            },
+            onToggleLastFm = { enabled -> scrobbleManager.setLastFmEnabled(enabled) },
+            onFlushQueue = { scrobbleManager.flushOutbox() },
+            onClearQueue = { scrobbleManager.clearOutbox() },
+            onDismiss = { showScrobblingDialog = false }
+        )
+    }
+
+    availableUpdate?.let { info ->
+        UpdateAvailableDialog(
+            info = info,
+            downloadState = updateDownloadState,
+            onDownload = { AppUpdateChecker.startDownload(context, info) },
+            onCancelDownload = { AppUpdateChecker.cancelDownload() },
+            onInstall = {
+                val ready = updateDownloadState as? UpdateDownloadState.Ready
+                if (ready != null) {
+                    val launched = AppUpdateChecker.installApk(context, ready.file)
+                    if (!launched) {
+                        Toast.makeText(context, "Allow installing unknown apps, then tap Install again", Toast.LENGTH_LONG).show()
+                    }
+                }
+            },
+            onDismiss = { AppUpdateChecker.dismissUpdate() }
         )
     }
 

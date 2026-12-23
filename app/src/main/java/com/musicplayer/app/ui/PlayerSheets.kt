@@ -1,5 +1,6 @@
 package com.musicplayer.app.ui
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -9,14 +10,20 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -26,6 +33,7 @@ import com.musicplayer.app.data.LyricLine
 import com.musicplayer.app.data.LyricsResult
 import com.musicplayer.app.data.TrackDetails
 import com.musicplayer.app.data.TrackItem
+import kotlinx.coroutines.launch
 
 @Composable
 fun LyricsPane(
@@ -33,8 +41,13 @@ fun LyricsPane(
     isLoading: Boolean,
     currentPositionMs: Long,
     onSeekTo: (Long) -> Unit,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    track: TrackItem? = null,
+    accentColor: Color = YtmAccent
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
     if (isLoading) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -58,29 +71,72 @@ fun LyricsPane(
             }
         }
 
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            itemsIndexed(
-                items = lyrics.syncedLines,
-                key = { index, line -> "${index}_${line.timeMs}" }
-            ) { index, line ->
-                val isActive = index == activeIndex
-                Text(
-                    text = line.text,
-                    fontSize = if (isActive) 20.sp else 16.sp,
-                    lineHeight = if (isActive) 28.sp else 24.sp,
-                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                    color = if (isActive) Color.White else Color.White.copy(alpha = 0.42f),
+        Column(modifier = Modifier.fillMaxSize()) {
+            if (track != null || lyrics.source.isNotBlank()) {
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(role = Role.Button) { onSeekTo(line.timeMs) }
-                        .padding(vertical = 4.dp)
-                )
+                        .padding(horizontal = 20.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = if (lyrics.source.isNotBlank()) "Source: ${lyrics.source}" else "",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = YtmSubtext
+                    )
+                    if (track != null) {
+                        TextButton(
+                            onClick = {
+                                val start = activeIndex.coerceAtLeast(0)
+                                val snippet = lyrics.syncedLines
+                                    .subList(start, (start + 3).coerceAtMost(lyrics.syncedLines.size))
+                                    .map { it.text }
+                                scope.launch {
+                                    val ok = LyricsShareCard.shareLyricQuote(
+                                        context = context,
+                                        track = track,
+                                        lines = snippet,
+                                        accentColorArgb = accentColor.toArgb()
+                                    )
+                                    if (!ok) {
+                                        Toast.makeText(context, "Could not create lyric card", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Icon(Icons.Rounded.Share, contentDescription = null, tint = YtmAccent, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Share Card", color = YtmAccent, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            }
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                itemsIndexed(
+                    items = lyrics.syncedLines,
+                    key = { index, line -> "${index}_${line.timeMs}" }
+                ) { index, line ->
+                    val isActive = index == activeIndex
+                    Text(
+                        text = line.text,
+                        fontSize = if (isActive) 20.sp else 16.sp,
+                        lineHeight = if (isActive) 28.sp else 24.sp,
+                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isActive) Color.White else Color.White.copy(alpha = 0.42f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(role = Role.Button) { onSeekTo(line.timeMs) }
+                            .padding(vertical = 4.dp)
+                    )
+                }
             }
         }
         return
@@ -91,8 +147,48 @@ fun LyricsPane(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 14.dp)
+                .padding(horizontal = 20.dp, vertical = 10.dp)
         ) {
+            if (track != null || lyrics.source.isNotBlank()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = if (lyrics.source.isNotBlank()) "Source: ${lyrics.source}" else "",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = YtmSubtext
+                    )
+                    if (track != null) {
+                        TextButton(
+                            onClick = {
+                                val snippet = lyrics.plainLyrics.lineSequence()
+                                    .map { it.trim() }
+                                    .filter { it.isNotEmpty() }
+                                    .take(4)
+                                    .toList()
+                                scope.launch {
+                                    val ok = LyricsShareCard.shareLyricQuote(
+                                        context = context,
+                                        track = track,
+                                        lines = snippet,
+                                        accentColorArgb = accentColor.toArgb()
+                                    )
+                                    if (!ok) {
+                                        Toast.makeText(context, "Could not create lyric card", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Icon(Icons.Rounded.Share, contentDescription = null, tint = YtmAccent, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Share Card", color = YtmAccent, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            }
             Text(
                 text = lyrics.plainLyrics,
                 style = MaterialTheme.typography.bodyLarge,
@@ -124,7 +220,11 @@ fun LyricsPane(
 }
 
 @Composable
-fun SongDetailsPane(track: TrackItem, details: TrackDetails?) {
+fun SongDetailsPane(
+    track: TrackItem,
+    details: TrackDetails?,
+    onOpenStatsForNerds: (() -> Unit)? = null
+) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -132,6 +232,16 @@ fun SongDetailsPane(track: TrackItem, details: TrackDetails?) {
             .padding(horizontal = 18.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        if (onOpenStatsForNerds != null) {
+            OutlinedButton(
+                onClick = onOpenStatsForNerds,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Rounded.BarChart, contentDescription = null, tint = YtmAccent, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Stats for Nerds", color = Color.White)
+            }
+        }
         if (details == null) {
             DetailRow("Title", track.title)
             DetailRow("Artist / Channel", track.artist)

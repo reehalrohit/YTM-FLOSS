@@ -459,6 +459,7 @@ fun FullScreenPlayer(
     val context = LocalContext.current
     var selectedSection by rememberSaveable { mutableIntStateOf(0) } // 0 = Up Next, 1 = Lyrics, 2 = Details
     var showTimerDialog by remember { mutableStateOf(false) }
+    var showStatsForNerds by remember { mutableStateOf(false) }
     var showSpeedDialog by remember { mutableStateOf(false) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     val animatedOffsetY by animateFloatAsState(targetValue = dragOffsetY, label = "dismissOffset")
@@ -858,15 +859,29 @@ fun FullScreenPlayer(
                                     isLoading = state.isLyricsLoading,
                                     currentPositionMs = position.positionMs,
                                     onSeekTo = vm::seekTo,
-                                    onRetry = { vm.loadLyrics(track.title, track.artist) }
+                                    onRetry = { vm.loadLyrics(track.title, track.artist) },
+                                    track = track,
+                                    accentColor = accentColor
                                 )
                             }
-                            else -> SongDetailsPane(track = track, details = state.currentDetails)
+                            else -> SongDetailsPane(
+                                track = track,
+                                details = state.currentDetails,
+                                onOpenStatsForNerds = { showStatsForNerds = true }
+                            )
                         }
                     }
                 }
             }
         }
+    }
+
+    if (showStatsForNerds) {
+        StatsForNerdsDialog(
+            stats = state.pipelineStats,
+            trackTitle = track.title,
+            onDismiss = { showStatsForNerds = false }
+        )
     }
 
     if (showTimerDialog) {

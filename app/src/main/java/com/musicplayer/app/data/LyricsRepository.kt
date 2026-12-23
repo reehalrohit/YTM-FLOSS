@@ -23,7 +23,8 @@ data class LyricLine(
 
 data class LyricsResult(
     val syncedLines: List<LyricLine> = emptyList(),
-    val plainLyrics: String? = null
+    val plainLyrics: String? = null,
+    val source: String = ""
 ) {
     val isEmpty: Boolean get() = syncedLines.isEmpty() && plainLyrics.isNullOrBlank()
 }
@@ -44,11 +45,24 @@ class LyricsRepository(
             val cleanArtist = cleanArtistText(artist)
 
             val exact = fetchExact(cleanTitle, cleanArtist)
-            if (exact != null && !exact.isEmpty) return@withContext exact
+            if (exact != null && exact.syncedLines.isNotEmpty()) return@withContext exact
 
-            fetchSearch("$cleanTitle $cleanArtist")
+            val lrclibSearch = fetchSearch("$cleanTitle $cleanArtist")
                 ?: fetchSearch(cleanTitle)
-                ?: LyricsResult()
+            if (lrclibSearch != null && lrclibSearch.syncedLines.isNotEmpty()) {
+                return@withContext lrclibSearch
+            }
+
+            // Secondary synced/plain provider inspired by BitChord's multi-provider stack
+            val simp = fetchSimpMusic("$cleanTitle $cleanArtist".trim())
+            if (simp != null && simp.syncedLines.isNotEmpty()) return@withContext simp
+
+            val plainBest = exact?.takeUnless { it.isEmpty }
+                ?: lrclibSearch?.takeUnless { it.isEmpty }
+                ?: simp?.takeUnless { it.isEmpty }
+            if (plainBest != null) return@withContext plainBest
+
+            fetchLyricsOvh(cleanArtist, cleanTitle) ?: LyricsResult()
         }
 
     private suspend fun fetchExact(title: String, artist: String): LyricsResult? {
@@ -101,6 +115,45 @@ class LyricsRepository(
         }
     }
 
+    private suspend fun fetchSimpMusic(query: String): LyricsResult? {
+        if (query.isBlank()) return null
+        val url = "https://api-lyrics.simpmusic.org/v1/search".toHttpUrl().newBuilder()
+            .addQueryParameter("q", query.trim())
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", USER_AGENT)
+            .build()
+        val body = executeCancellable(request) ?: return null
+        return try {
+            parseSimpMusicResponse(body)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private suspend fun fetchLyricsOvh(artist: String, title: String): LyricsResult? {
+        if (artist.isBlank() || title.isBlank()) return null
+        val url = "https://api.lyrics.ovh/v1".toHttpUrl().newBuilder()
+            .addPathSegment(artist.trim())
+            .addPathSegment(title.trim())
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", USER_AGENT)
+            .build()
+        val body = executeCancellable(request) ?: return null
+        return try {
+            parseLyricsOvhResponse(body)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     private suspend fun executeCancellable(request: Request): String? =
         suspendCancellableCoroutine { cont ->
             val call = client.newCall(request)
@@ -123,7 +176,7 @@ class LyricsRepository(
         val syncedRaw = obj.optString("syncedLyrics", "").takeIf { it.isNotBlank() && it != "null" }
         val plainRaw = obj.optString("plainLyrics", "").takeIf { it.isNotBlank() && it != "null" }
         val synced = syncedRaw?.let(::parseLrc).orEmpty()
-        return LyricsResult(syncedLines = synced, plainLyrics = plainRaw)
+        return LyricsResult(syncedLines = synced, plainLyrics = plainRaw, source = "LRCLIB")
     }
 
     companion object {
@@ -174,5 +227,32 @@ class LyricsRepository(
             .replace(TRAILING_MUSIC_REGEX, "")
             .replace(WHITESPACE_REGEX, " ")
             .trim()
+
+        internal fun parseSimpMusicResponse(body: String): LyricsResult? {
+            val array = runCatching { JSONArray(body) }.getOrNull() ?: return null
+            var plainFallback: LyricsResult? = null
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val syncedRaw = obj.optString("syncedLyrics", "")
+                    .takeIf { it.isNotBlank() && it != "null" }
+                val plainRaw = obj.optString("plainLyrics", "")
+                    .takeIf { it.isNotBlank() && it != "null" }
+                val synced = syncedRaw?.let(::parseLrc).orEmpty()
+                if (synced.isNotEmpty()) {
+                    return LyricsResult(syncedLines = synced, plainLyrics = plainRaw, source = "SimpMusic")
+                }
+                if (plainFallback == null && !plainRaw.isNullOrBlank()) {
+                    plainFallback = LyricsResult(plainLyrics = plainRaw, source = "SimpMusic")
+                }
+            }
+            return plainFallback
+        }
+
+        internal fun parseLyricsOvhResponse(body: String): LyricsResult? {
+            val obj = runCatching { JSONObject(body) }.getOrNull() ?: return null
+            val raw = obj.optString("lyrics", "").trim().takeIf { it.isNotEmpty() && it != "null" }
+                ?: return null
+            return LyricsResult(plainLyrics = raw, source = "Lyrics.ovh")
+        }
     }
 }
