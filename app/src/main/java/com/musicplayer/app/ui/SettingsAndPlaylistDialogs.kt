@@ -54,6 +54,7 @@ fun SettingsSheet(
     onToggleAutoplay: (Boolean) -> Unit,
     onToggleDynamicColors: (Boolean) -> Unit,
     onToggleSkipSilence: (Boolean) -> Unit,
+    onToggleAmoledTheme: (Boolean) -> Unit,
     onClearHistory: () -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
@@ -153,6 +154,13 @@ fun SettingsSheet(
                 subtitle = stringResource(R.string.settings_dynamic_colors_subtitle),
                 checked = settings.dynamicColors,
                 onCheckedChange = onToggleDynamicColors
+            )
+            SettingsSwitchRow(
+                icon = Icons.Rounded.DarkMode,
+                title = stringResource(R.string.settings_amoled_title),
+                subtitle = stringResource(R.string.settings_amoled_subtitle),
+                checked = settings.amoledTheme,
+                onCheckedChange = onToggleAmoledTheme
             )
 
             HorizontalDivider(color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 4.dp))
@@ -644,4 +652,92 @@ fun PlaylistNameDialog(
             }
         }
     )
+}
+
+@Composable
+fun ExportPlaylistFormatDialog(
+    playlistName: String,
+    onExportJson: () -> Unit,
+    onExportM3u: () -> Unit,
+    onShareText: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = YtmSurfaceElevated,
+        title = {
+            Column {
+                Text(stringResource(R.string.export_format_title), fontWeight = FontWeight.Bold)
+                Text(
+                    text = playlistName,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = YtmSubtext,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ExportFormatOption(
+                    icon = Icons.Rounded.DataObject,
+                    title = stringResource(R.string.export_format_json),
+                    subtitle = stringResource(R.string.export_format_json_desc),
+                    onClick = {
+                        onDismiss()
+                        onExportJson()
+                    }
+                )
+                ExportFormatOption(
+                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                    title = stringResource(R.string.export_format_m3u),
+                    subtitle = stringResource(R.string.export_format_m3u_desc),
+                    onClick = {
+                        onDismiss()
+                        onExportM3u()
+                    }
+                )
+                ExportFormatOption(
+                    icon = Icons.Rounded.Share,
+                    title = stringResource(R.string.export_format_text),
+                    subtitle = stringResource(R.string.export_format_text_desc),
+                    onClick = {
+                        onDismiss()
+                        onShareText()
+                    }
+                )
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_close), color = YtmSubtext)
+            }
+        }
+    )
+}
+
+@Composable
+private fun ExportFormatOption(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(YtmSurface)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = YtmAccent, modifier = Modifier.size(22.dp))
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = YtmSubtext)
+        }
+    }
 }

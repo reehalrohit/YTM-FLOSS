@@ -38,6 +38,7 @@ import com.musicplayer.app.data.DownloadManager
 import com.musicplayer.app.data.InnerTubeStreamFallback
 import com.musicplayer.app.data.LibraryStore
 import com.musicplayer.app.data.OkHttpDownloader
+import com.musicplayer.app.data.QueuePersistenceStore
 import com.musicplayer.app.data.SettingsStore
 import com.musicplayer.app.data.TrackDetails
 import com.musicplayer.app.data.TrackItem
@@ -62,6 +63,14 @@ class MusicPlaybackService : MediaLibraryService() {
     private val libraryStore by lazy { LibraryStore(this) }
     private val settingsStore by lazy { SettingsStore.getInstance(this) }
     private val downloadManager by lazy { DownloadManager.getInstance(this) }
+    private val queuePersistenceStore by lazy { QueuePersistenceStore.getInstance(this) }
+
+    private fun persistCurrentQueue(positionMs: Long = exoPlayer?.currentPosition ?: PlaybackStore.position.value.positionMs) {
+        val snapshot = PlaybackStore.state.value
+        if (snapshot.queue.isNotEmpty()) {
+            queuePersistenceStore.save(snapshot.queue, snapshot.currentIndex, positionMs)
+        }
+    }
 
     private var mediaSession: MediaLibrarySession? = null
     private var exoPlayer: ExoPlayer? = null
@@ -203,6 +212,7 @@ class MusicPlaybackService : MediaLibraryService() {
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             PlaybackStore.update { it.copy(isPlaying = isPlaying) }
+            if (!isPlaying) persistCurrentQueue()
             MusicWidgetProvider.updateAll(this@MusicPlaybackService)
         }
 
@@ -612,6 +622,13 @@ class MusicPlaybackService : MediaLibraryService() {
         preferAlternateClient: Boolean = false
     ) {
         if (!isRetry) resetRetryState(track.url)
+        val effectiveStartMs = if (startPositionMs > 0L) {
+            startPositionMs
+        } else if (!isRetry) {
+            PlaybackStore.consumePendingResumePositionMs(track.url)
+        } else {
+            0L
+        }
         resolveJob?.cancel()
         prefetchJob?.cancel()
         resolveJob = serviceScope.launch {
@@ -665,10 +682,11 @@ class MusicPlaybackService : MediaLibraryService() {
                                 playerError = null
                             )
                         }
+                        persistCurrentQueue(effectiveStartMs)
                         MusicWidgetProvider.updateAll(this@MusicPlaybackService)
 
                         exoPlayer?.apply {
-                            if (startPositionMs > 0L) setMediaItem(mediaItem, startPositionMs) else setMediaItem(mediaItem)
+                            if (effectiveStartMs > 0L) setMediaItem(mediaItem, effectiveStartMs) else setMediaItem(mediaItem)
                             setPlaybackParameters(PlaybackParameters(PlaybackStore.state.value.playbackSpeed))
                             prepare()
                             play()
@@ -737,11 +755,12 @@ class MusicPlaybackService : MediaLibraryService() {
                         playerError = null
                     )
                 }
+                persistCurrentQueue(effectiveStartMs)
                 MusicWidgetProvider.updateAll(this@MusicPlaybackService)
 
                 exoPlayer?.apply {
-                    if (startPositionMs > 0L) {
-                        setMediaItem(mediaItem, startPositionMs)
+                    if (effectiveStartMs > 0L) {
+                        setMediaItem(mediaItem, effectiveStartMs)
                     } else {
                         setMediaItem(mediaItem)
                     }
@@ -840,6 +859,7 @@ class MusicPlaybackService : MediaLibraryService() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        persistCurrentQueue()
         val player = exoPlayer
         if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
             stopSelf()
@@ -847,6 +867,7 @@ class MusicPlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        persistCurrentQueue()
         resolveJob?.cancel()
         prefetchJob?.cancel()
         sleepTimerJob?.cancel()

@@ -68,6 +68,7 @@ object BackupCodec {
                     put("autoplayRelated", settings.autoplayRelated)
                     put("dynamicColors", settings.dynamicColors)
                     put("skipSilence", settings.skipSilence)
+                    put("amoledTheme", settings.amoledTheme)
                 }
             )
         }
@@ -88,6 +89,40 @@ object BackupCodec {
             put("tracks", encodeTrackArray(tracks))
         }
         return root.toString(2)
+    }
+
+    /**
+     * Encodes a playlist as an extended M3U file compatible with standard media players.
+     */
+    fun encodePlaylistM3u(name: String, tracks: List<TrackItem>): String = buildString {
+        val cleanName = name.replace(Regex("[\\r\\n]+"), " ").trim().ifBlank { "Playlist" }
+        appendLine("#EXTM3U")
+        appendLine("#PLAYLIST:$cleanName")
+        tracks.forEach { t ->
+            val dur = t.durationSeconds.coerceAtLeast(-1L).let { if (it == 0L) -1L else it }
+            val cleanArtist = t.artist.replace(Regex("[\\r\\n]+"), " ").trim()
+            val cleanTitle = t.title.replace(Regex("[\\r\\n]+"), " ").trim()
+            appendLine("#EXTINF:$dur,$cleanArtist - $cleanTitle")
+            appendLine(t.url)
+        }
+    }
+
+    /**
+     * Formats a playlist as readable plain text suitable for sharing via chat or notes.
+     */
+    fun encodePlaylistText(name: String, tracks: List<TrackItem>): String = buildString {
+        val cleanName = name.trim().ifBlank { "Playlist" }
+        appendLine(cleanName)
+        if (tracks.isEmpty()) {
+            append("(Empty playlist)")
+            return@buildString
+        }
+        appendLine()
+        tracks.forEachIndexed { idx, t ->
+            appendLine("${idx + 1}. ${t.title} — ${t.artist}")
+            append(t.url)
+            if (idx < tracks.lastIndex) appendLine()
+        }
     }
 
     /**
@@ -126,7 +161,8 @@ object BackupCodec {
                     audioQuality = quality,
                     autoplayRelated = s.optBoolean("autoplayRelated", true),
                     dynamicColors = s.optBoolean("dynamicColors", true),
-                    skipSilence = s.optBoolean("skipSilence", false)
+                    skipSilence = s.optBoolean("skipSilence", false),
+                    amoledTheme = s.optBoolean("amoledTheme", false)
                 )
             }
             LibraryBackup(

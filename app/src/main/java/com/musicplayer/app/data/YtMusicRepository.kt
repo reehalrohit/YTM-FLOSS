@@ -222,6 +222,25 @@ class YtMusicRepository {
         }
     }
 
+    suspend fun getSearchSuggestions(query: String): List<String> = withContext(Dispatchers.IO) {
+        val trimmed = query.trim()
+        if (trimmed.length < 2) return@withContext emptyList()
+        val key = trimmed.lowercase(Locale.US)
+        suggestionCache.get(key)?.let { return@withContext it }
+        val results = runCatchingCancellable {
+            ServiceList.YouTube.suggestionExtractor
+                .suggestionList(trimmed)
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+                .take(8)
+        }.getOrDefault(emptyList())
+        if (results.isNotEmpty()) {
+            suggestionCache.put(key, results)
+        }
+        results
+    }
+
     suspend fun searchArtists(query: String): List<ArtistItem> = withContext(Dispatchers.IO) {
         try {
             val youtube = ServiceList.YouTube
@@ -666,6 +685,10 @@ class YtMusicRepository {
         private val playbackCache = TtlLruCache<String, ResolvedPlayback>(
             maxEntries = 24,
             ttlMs = 15 * 60 * 1000L
+        )
+        private val suggestionCache = TtlLruCache<String, List<String>>(
+            maxEntries = 32,
+            ttlMs = 5 * 60 * 1000L
         )
 
         private fun playbackCacheKey(trackUrl: String, quality: AudioQuality): String =

@@ -64,6 +64,7 @@ import com.musicplayer.app.data.PlaylistSummary
 import com.musicplayer.app.data.TrackItem
 import com.musicplayer.app.player.PlayerUiState
 import com.musicplayer.app.player.PlayerViewModel
+import com.musicplayer.app.data.SettingsStore
 import com.musicplayer.app.ui.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -82,10 +83,13 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
         )
+        val settingsStore = SettingsStore.getInstance(this)
         setContent {
             val incomingLink by pendingDeepLink
             val incomingVoice by pendingVoiceQuery
-            MaterialTheme(colorScheme = YtmDarkScheme) {
+            val appSettings by settingsStore.settings.collectAsStateWithLifecycle()
+            applyAmoledTheme(appSettings.amoledTheme)
+            MaterialTheme(colorScheme = if (appSettings.amoledTheme) YtmAmoledScheme else YtmDarkScheme) {
                 Surface(modifier = Modifier.fillMaxSize(), color = YtmBg) {
                     YtmApp(
                         incomingDeepLink = incomingLink,
@@ -151,6 +155,7 @@ fun YtmApp(
     var actionTrack by remember { mutableStateOf<TrackItem?>(null) }
     var playlistPickerTrack by remember { mutableStateOf<TrackItem?>(null) }
     var pendingExportPlaylist by remember { mutableStateOf<PlaylistSummary?>(null) }
+    var exportFormatTarget by remember { mutableStateOf<PlaylistSummary?>(null) }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -184,6 +189,28 @@ fun YtmApp(
                 withContext(Dispatchers.IO) {
                     context.contentResolver.openOutputStream(uri)?.use { out ->
                         out.write(json.toByteArray(Charsets.UTF_8))
+                    } ?: error("Could not open output stream")
+                }
+            }.onSuccess {
+                Toast.makeText(context, context.getString(R.string.backup_export_success), Toast.LENGTH_SHORT).show()
+            }.onFailure {
+                Toast.makeText(context, context.getString(R.string.backup_export_error), Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val exportM3uLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("audio/x-mpegurl")
+    ) { uri ->
+        val pl = pendingExportPlaylist
+        pendingExportPlaylist = null
+        if (uri == null || pl == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                val m3u = vm.exportPlaylistM3u(pl.id, pl.name)
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(m3u.toByteArray(Charsets.UTF_8))
                     } ?: error("Could not open output stream")
                 }
             }.onSuccess {
@@ -346,8 +373,7 @@ fun YtmApp(
                         state = state,
                         vm = vm,
                         onExportPlaylist = { pl ->
-                            pendingExportPlaylist = pl
-                            exportPlaylistLauncher.launch("${BackupCodec.sanitizeFileName(pl.name)}.json")
+                            exportFormatTarget = pl
                         },
                         onImportBackup = {
                             importBackupLauncher.launch(arrayOf("application/json", "text/*"))
@@ -429,6 +455,7 @@ fun YtmApp(
             onToggleAutoplay = vm::setAutoplayRelated,
             onToggleDynamicColors = vm::setDynamicColors,
             onToggleSkipSilence = vm::setSkipSilence,
+            onToggleAmoledTheme = vm::setAmoledTheme,
             onClearHistory = vm::clearHistory,
             onExportBackup = {
                 exportBackupLauncher.launch("ytm-floss-backup.json")
@@ -439,6 +466,32 @@ fun YtmApp(
             onOpenCrashReports = { showCrashReportsSheet = true },
             onOpenAbout = { showAboutSheet = true },
             onDismiss = { showSettingsSheet = false }
+        )
+    }
+
+    exportFormatTarget?.let { pl ->
+        ExportPlaylistFormatDialog(
+            playlistName = pl.name,
+            onExportJson = {
+                pendingExportPlaylist = pl
+                exportPlaylistLauncher.launch("${BackupCodec.sanitizeFileName(pl.name)}.json")
+            },
+            onExportM3u = {
+                pendingExportPlaylist = pl
+                exportM3uLauncher.launch("${BackupCodec.sanitizeFileName(pl.name)}.m3u")
+            },
+            onShareText = {
+                scope.launch {
+                    val text = vm.exportPlaylistText(pl.id, pl.name)
+                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, pl.name)
+                        putExtra(Intent.EXTRA_TEXT, text)
+                    }
+                    context.startActivity(Intent.createChooser(sendIntent, pl.name))
+                }
+            },
+            onDismiss = { exportFormatTarget = null }
         )
     }
 
@@ -852,7 +905,50 @@ private fun SearchScreen(
             Spacer(modifier = Modifier.height(8.dp))
         }
 
-        if (!state.hasSearched && state.searchHistory.isNotEmpty() && !state.isSearching) {
+        if (state.showSuggestions && state.searchSuggestions.isNotEmpty() && !state.isSearching) {
+            LazyColumn(modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom = 20.dp)) {
+                items(state.searchSuggestions, key = { "sug_$it" }) { suggestion ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(role = Role.Button) {
+                                focusManager.clearFocus()
+                                vm.applySearchHistoryItem(suggestion)
+                            }
+                            .padding(horizontal = 6.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = YtmSubtext,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = suggestion,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = { vm.fillSearchSuggestion(suggestion) },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.NorthWest,
+                                contentDescription = stringResource(R.string.search_suggestion_fill),
+                                tint = YtmSubtext,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        } else if (!state.hasSearched && state.searchHistory.isNotEmpty() && !state.isSearching) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically

@@ -69,7 +69,39 @@ object PlaybackStore {
         }
     }
 
+    @Volatile
+    private var pendingResumePositionMs: Long = 0L
+
+    fun restorePersistedQueue(queue: List<TrackItem>, currentIndex: Int, positionMs: Long): Boolean {
+        if (queue.isEmpty() || _state.value.currentTrack != null) return false
+        val safeIdx = currentIndex.coerceIn(0, queue.lastIndex)
+        val track = queue[safeIdx]
+        val clampedPos = positionMs.coerceAtLeast(0L)
+        pendingResumePositionMs = clampedPos
+        _state.update { s ->
+            s.copy(
+                currentTrack = track,
+                currentDetails = null,
+                queue = queue,
+                currentIndex = safeIdx,
+                isPlaying = false,
+                isBuffering = false,
+                playerError = null
+            )
+        }
+        val fallbackDur = (track.durationSeconds * 1000L).coerceAtLeast(0L)
+        updatePosition(if (fallbackDur > 0L) clampedPos.coerceAtMost(fallbackDur) else clampedPos, fallbackDur)
+        return true
+    }
+
+    fun consumePendingResumePositionMs(trackUrl: String): Long {
+        val pos = pendingResumePositionMs
+        pendingResumePositionMs = 0L
+        return if (_state.value.currentTrack?.url == trackUrl) pos else 0L
+    }
+
     fun prepareTrack(track: TrackItem, sourceList: List<TrackItem>) {
+        pendingResumePositionMs = 0L
         _state.update { currentState ->
             val newQueue = when {
                 sourceList.isNotEmpty() -> {
