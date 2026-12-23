@@ -59,7 +59,7 @@
 
 - **JDK 17+**
 - **Android SDK 36** (Build Tools `35.0.0+`)
-- **Gradle Wrapper** (`./gradlew`, Gradle `8.14.9`)
+- **Gradle Wrapper** (`./gradlew`, Gradle `8.14.9` — latest patched 8.x; pinned for AGP `8.13.2` / Kotlin `2.1.21` / `NewPipeExtractor:v0.27.1` compatibility)
 
 ### Clone & Build
 
@@ -71,7 +71,13 @@ cd YTM-FLOSS
 
 ### Signed Release Builds
 
-Tagging a commit `v*` triggers `.github/workflows/release.yml`, which runs tests, lint, builds the R8-shrunk release APK, and publishes a GitHub Release. Configure these secrets to produce signed APKs automatically:
+Tagging a commit `v*` triggers `.github/workflows/release.yml`, and every push to `main` refreshes the rolling `nightly` pre-release via `.github/workflows/build-apk.yml`. Run the interactive helper locally (never commit `.jks` files or passwords) to generate a release keystore and upload all 4 GitHub Actions secrets at once:
+
+```bash
+./scripts/setup-signing.sh
+```
+
+Or configure the secrets manually (both CI workflows fail fast if only some are set, and verify the APK signature with `apksigner` when signed):
 
 | Variable / Secret | Description |
 | :--- | :--- |
@@ -79,6 +85,8 @@ Tagging a commit `v*` triggers `.github/workflows/release.yml`, which runs tests
 | `RELEASE_STORE_PASSWORD` | Keystore password |
 | `RELEASE_KEY_ALIAS` | Signing key alias |
 | `RELEASE_KEY_PASSWORD` | Signing key password |
+
+For local signed builds, you can also place a gitignored `keystore.properties` file at the repo root with `storeFile`, `storePassword`, `keyAlias`, and `keyPassword`.
 
 You can optionally override `applicationId` at build time:
 

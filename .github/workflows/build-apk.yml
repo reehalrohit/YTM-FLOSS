@@ -36,8 +36,20 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
+          SET_COUNT=0
+          [ -n "$KEYSTORE_BASE64" ] && SET_COUNT=$((SET_COUNT + 1))
+          [ -n "$STORE_PASS" ] && SET_COUNT=$((SET_COUNT + 1))
+          [ -n "$KEY_ALIAS" ] && SET_COUNT=$((SET_COUNT + 1))
+          [ -n "$KEY_PASS" ] && SET_COUNT=$((SET_COUNT + 1))
+          if [ "$SET_COUNT" -gt 0 ] && [ "$SET_COUNT" -lt 4 ]; then
+            echo "::error::Incomplete release signing secrets ($SET_COUNT/4 set). Configure all four: RELEASE_KEYSTORE_BASE64, RELEASE_STORE_PASSWORD, RELEASE_KEY_ALIAS, RELEASE_KEY_PASSWORD."
+            exit 1
+          fi
+          if [ "$SET_COUNT" -eq 4 ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
             echo "signed=true" >> "$GITHUB_OUTPUT"
             echo "keystore_path=$RUNNER_TEMP/release.jks" >> "$GITHUB_OUTPUT"
@@ -52,6 +64,16 @@ jobs:
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease --stacktrace --console=plain
+
+      - name: Verify signed release APK
+        if: steps.keystore.outputs.signed == 'true'
+        run: |
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)"
+          "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk
+
+      - name: Remove temporary keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v7
@@ -75,16 +97,20 @@ jobs:
           if [ -f app/build/outputs/apk/release/app-release.apk ]; then
             cp app/build/outputs/apk/release/app-release.apk ytm-floss-nightly-release.apk
             ASSETS="$ASSETS ytm-floss-nightly-release.apk"
+            INSTALL_HINT="Install \`ytm-floss-nightly-release.apk\` (signed release build)."
           elif [ -f app/build/outputs/apk/release/app-release-unsigned.apk ]; then
             cp app/build/outputs/apk/release/app-release-unsigned.apk ytm-floss-nightly-release-unsigned.apk
             ASSETS="$ASSETS ytm-floss-nightly-release-unsigned.apk"
+            INSTALL_HINT="Use \`ytm-floss-nightly-debug.apk\` for direct installation unless release signing secrets are configured."
+          else
+            INSTALL_HINT="Use \`ytm-floss-nightly-debug.apk\` for direct installation."
           fi
 
           git tag -f nightly "$GITHUB_SHA"
           git push origin nightly --force
 
           SHORT_SHA="${GITHUB_SHA::7}"
-          NOTES="Automated rolling build from \`main\` (\`${SHORT_SHA}\`). Use \`ytm-floss-nightly-debug.apk\` for direct installation unless release signing secrets are configured."
+          NOTES="Automated rolling build from \`main\` (\`${SHORT_SHA}\`). $INSTALL_HINT"
 
           if gh release view nightly >/dev/null 2>&1; then
             # shellcheck disable=SC2086
