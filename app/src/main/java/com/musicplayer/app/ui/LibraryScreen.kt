@@ -1,5 +1,10 @@
 package com.musicplayer.app.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -12,28 +17,34 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -51,8 +63,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.musicplayer.app.R
 import com.musicplayer.app.data.DownloadManager
+import com.musicplayer.app.data.ListeningStatsCodec
+import com.musicplayer.app.data.ListeningStatsSummary
 import com.musicplayer.app.data.PlaylistSummary
 import com.musicplayer.app.data.TrackItem
 import com.musicplayer.app.player.PlayerUiState
@@ -66,9 +81,35 @@ fun LibraryScreen(
     onImportBackup: () -> Unit,
     onTrackMore: (TrackItem) -> Unit
 ) {
-    var selectedFilter by rememberSaveable { mutableIntStateOf(0) } // 0 = Liked, 1 = History, 2 = Playlists
+    val context = LocalContext.current
+    var selectedFilter by rememberSaveable { mutableIntStateOf(0) } // 0=Liked, 1=History, 2=Playlists, 3=Downloads, 4=Local
     var showCreatePlaylist by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<PlaylistSummary?>(null) }
+
+    val audioPermission = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+    }
+    var hasAudioPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, audioPermission) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasAudioPermission = granted
+        if (granted) vm.scanLocalAudio()
+    }
+
+    LaunchedEffect(selectedFilter, hasAudioPermission) {
+        if (selectedFilter == 4 && hasAudioPermission && state.localTracks.isEmpty() && !state.isLoadingLocal) {
+            vm.scanLocalAudio()
+        }
+    }
 
     val activePlaylist = state.activePlaylistId?.let { id ->
         state.playlists.firstOrNull { it.id == id }
@@ -85,6 +126,7 @@ fun LibraryScreen(
                     vm.playTrack(first, state.activePlaylistTracks)
                 }
             },
+            onDownloadAll = { vm.downloadAllTracks(state.activePlaylistTracks) },
             onPlayTrack = { track -> vm.playTrack(track, state.activePlaylistTracks) },
             onMoveUp = { idx -> vm.movePlaylistTrack(activePlaylist.id, idx, idx - 1) },
             onMoveDown = { idx -> vm.movePlaylistTrack(activePlaylist.id, idx, idx + 1) },
@@ -110,6 +152,13 @@ fun LibraryScreen(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f)
                 )
+                if (selectedFilter == 0 && state.likedTracks.isNotEmpty()) {
+                    TextButton(onClick = { vm.downloadAllTracks(state.likedTracks) }) {
+                        Icon(Icons.Rounded.Download, null, tint = YtmAccent, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(stringResource(R.string.action_download_all), color = YtmAccent)
+                    }
+                }
                 if (selectedFilter == 1 && state.recentTracks.isNotEmpty()) {
                     TextButton(onClick = vm::clearHistory) {
                         Text(stringResource(R.string.action_clear), color = YtmAccent)
@@ -125,6 +174,11 @@ fun LibraryScreen(
                         Icon(Icons.Rounded.Add, null, tint = YtmAccent, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(stringResource(R.string.action_create), color = YtmAccent)
+                    }
+                }
+                if (selectedFilter == 4 && hasAudioPermission) {
+                    IconButton(onClick = vm::scanLocalAudio) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.home_refresh), tint = YtmAccent)
                     }
                 }
             }
@@ -196,197 +250,287 @@ fun LibraryScreen(
                         border = null
                     )
                 }
+                item {
+                    FilterChip(
+                        selected = selectedFilter == 4,
+                        onClick = { selectedFilter = 4 },
+                        label = { Text(stringResource(R.string.library_local_chip, state.localTracks.size)) },
+                        leadingIcon = { Icon(Icons.Rounded.FolderOpen, null, modifier = Modifier.size(16.dp)) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Color.White,
+                            selectedLabelColor = Color.Black,
+                            selectedLeadingIconColor = YtmAccent,
+                            containerColor = YtmSurfaceElevated,
+                            labelColor = Color.White
+                        ),
+                        border = null
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            if (selectedFilter == 3) {
-                if (state.downloads.isEmpty()) {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(
-                            text = stringResource(R.string.library_downloads_empty),
-                            color = YtmSubtext,
-                            style = MaterialTheme.typography.bodyMedium,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 24.dp)
-                        )
-                    }
-                } else {
-                    val totalBytes = remember(state.downloads) {
-                        state.downloads.sumOf { it.fileSizeBytes }
-                    }
-                    val offlineTracks = remember(state.downloads) {
-                        state.downloads.map { it.toTrackItem() }
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = stringResource(
-                                R.string.downloads_storage_fmt,
-                                DownloadManager.formatBytes(totalBytes)
-                            ),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = YtmSubtext,
-                            modifier = Modifier.weight(1f)
-                        )
-                        TextButton(
-                            onClick = {
-                                offlineTracks.firstOrNull()?.let { vm.playTrack(it, offlineTracks) }
-                            }
-                        ) {
-                            Icon(Icons.Rounded.PlayArrow, null, tint = YtmAccent, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(stringResource(R.string.action_play_all), color = YtmAccent)
-                        }
-                    }
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 24.dp)
-                    ) {
-                        items(state.downloads, key = { "dl_${it.url}" }) { entity ->
-                            val track = entity.toTrackItem()
-                            val isCurrent = state.currentTrack?.url == track.url
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable(role = Role.Button) { vm.playTrack(track, offlineTracks) }
-                                    .background(if (isCurrent) YtmAccent.copy(alpha = 0.14f) else Color.Transparent)
-                                    .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
+            when (selectedFilter) {
+                4 -> {
+                    if (!hasAudioPermission) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.padding(horizontal = 28.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                ArtworkBox(
-                                    model = track.thumbnailUrl,
-                                    contentDescription = track.title,
-                                    modifier = Modifier
-                                        .size(52.dp)
-                                        .clip(RoundedCornerShape(10.dp))
+                                Icon(Icons.Rounded.FolderOpen, null, tint = YtmAccent, modifier = Modifier.size(44.dp))
+                                Text(
+                                    text = stringResource(R.string.library_local_permission_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
                                 )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        track.title,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isCurrent) YtmAccent else Color.White,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        "${track.artist} • ${DownloadManager.formatBytes(entity.fileSizeBytes)} • ${entity.bitrateKbps} kbps",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = YtmSubtext,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                IconButton(onClick = { vm.removeDownload(track.url) }) {
-                                    Icon(
-                                        Icons.Rounded.DeleteOutline,
-                                        contentDescription = stringResource(R.string.action_download_remove),
-                                        tint = YtmSubtext,
-                                        modifier = Modifier.size(20.dp)
-                                    )
+                                Text(
+                                    text = stringResource(R.string.library_local_permission_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = YtmSubtext,
+                                    textAlign = TextAlign.Center
+                                )
+                                Button(
+                                    onClick = { audioPermissionLauncher.launch(audioPermission) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = YtmAccent, contentColor = Color.White)
+                                ) {
+                                    Text(stringResource(R.string.library_local_permission_button))
                                 }
                             }
                         }
-                    }
-                }
-            } else if (selectedFilter == 2) {
-                if (state.playlists.isEmpty()) {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.padding(horizontal = 24.dp)
-                        ) {
+                    } else if (state.isLoadingLocal) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), color = YtmAccent)
+                    } else if (state.localTracks.isEmpty()) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text(
-                                text = stringResource(R.string.library_playlists_empty),
+                                text = stringResource(R.string.library_local_empty),
                                 color = YtmSubtext,
                                 style = MaterialTheme.typography.bodyMedium,
-                                textAlign = TextAlign.Center
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 24.dp)
                             )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            OutlinedButton(onClick = { showCreatePlaylist = true }) {
-                                Icon(Icons.Rounded.Add, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(stringResource(R.string.playlist_new_button), color = Color.White)
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = 24.dp)
+                        ) {
+                            items(state.localTracks, key = { "loc_${it.url}" }) { track ->
+                                TrackListRow(
+                                    track = track,
+                                    isCurrent = state.currentTrack?.url == track.url,
+                                    isLiked = state.likedUrls.contains(track.url),
+                                    isDownloaded = false,
+                                    downloadProgress = null,
+                                    onToggleLike = { vm.toggleLike(track) },
+                                    onMoreClick = { onTrackMore(track) },
+                                    onClick = { vm.playTrack(track, state.localTracks) }
+                                )
                             }
                         }
                     }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 24.dp)
-                    ) {
-                        items(state.playlists, key = { "pl_${it.id}" }) { pl ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable(role = Role.Button) { vm.openPlaylist(pl.id) }
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                }
+                3 -> {
+                    if (state.downloads.isEmpty()) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = stringResource(R.string.library_downloads_empty),
+                                color = YtmSubtext,
+                                style = MaterialTheme.typography.bodyMedium,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 24.dp)
+                            )
+                        }
+                    } else {
+                        val totalBytes = remember(state.downloads) {
+                            state.downloads.sumOf { it.fileSizeBytes }
+                        }
+                        val offlineTracks = remember(state.downloads) {
+                            state.downloads.map { it.toTrackItem() }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    R.string.downloads_storage_fmt,
+                                    DownloadManager.formatBytes(totalBytes)
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = YtmSubtext,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = {
+                                    offlineTracks.firstOrNull()?.let { vm.playTrack(it, offlineTracks) }
+                                }
                             ) {
-                                Box(
+                                Icon(Icons.Rounded.PlayArrow, null, tint = YtmAccent, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(stringResource(R.string.action_play_all), color = YtmAccent)
+                            }
+                        }
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = 24.dp)
+                        ) {
+                            items(state.downloads, key = { "dl_${it.url}" }) { entity ->
+                                val track = entity.toTrackItem()
+                                val isCurrent = state.currentTrack?.url == track.url
+                                Row(
                                     modifier = Modifier
-                                        .size(52.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(YtmSurfaceElevated),
-                                    contentAlignment = Alignment.Center
+                                        .fillMaxWidth()
+                                        .clickable(role = Role.Button) { vm.playTrack(track, offlineTracks) }
+                                        .background(if (isCurrent) YtmAccent.copy(alpha = 0.14f) else Color.Transparent)
+                                        .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = YtmAccent, modifier = Modifier.size(26.dp))
-                                }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(pl.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(
-                                        pluralStringResource(R.plurals.playlist_track_count, pl.trackCount, pl.trackCount),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = YtmSubtext
+                                    ArtworkBox(
+                                        model = track.thumbnailUrl,
+                                        contentDescription = track.title,
+                                        modifier = Modifier
+                                            .size(52.dp)
+                                            .clip(RoundedCornerShape(10.dp))
                                     )
-                                }
-                                IconButton(onClick = { renameTarget = pl }) {
-                                    Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.action_rename), tint = YtmSubtext, modifier = Modifier.size(18.dp))
-                                }
-                                IconButton(onClick = { vm.deletePlaylist(pl.id) }) {
-                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = stringResource(R.string.action_delete), tint = YtmSubtext, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            track.title,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isCurrent) YtmAccent else Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            "${track.artist} • ${DownloadManager.formatBytes(entity.fileSizeBytes)} • ${entity.bitrateKbps} kbps",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = YtmSubtext,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    IconButton(onClick = { vm.removeDownload(track.url) }) {
+                                        Icon(
+                                            Icons.Rounded.DeleteOutline,
+                                            contentDescription = stringResource(R.string.action_download_remove),
+                                            tint = YtmSubtext,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            } else {
-                val tracks = if (selectedFilter == 0) state.likedTracks else state.recentTracks
-                if (tracks.isEmpty()) {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(
-                            text = stringResource(
-                                if (selectedFilter == 0) R.string.library_liked_empty else R.string.library_history_empty
-                            ),
-                            color = YtmSubtext,
-                            style = MaterialTheme.typography.bodyMedium,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 24.dp)
-                        )
+                2 -> {
+                    if (state.playlists.isEmpty()) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.padding(horizontal = 24.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.library_playlists_empty),
+                                    color = YtmSubtext,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    textAlign = TextAlign.Center
+                                )
+                                Spacer(modifier = Modifier.height(12.dp))
+                                OutlinedButton(onClick = { showCreatePlaylist = true }) {
+                                    Icon(Icons.Rounded.Add, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(stringResource(R.string.playlist_new_button), color = Color.White)
+                                }
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = 24.dp)
+                        ) {
+                            items(state.playlists, key = { "pl_${it.id}" }) { pl ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable(role = Role.Button) { vm.openPlaylist(pl.id) }
+                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(52.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(YtmSurfaceElevated),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = YtmAccent, modifier = Modifier.size(26.dp))
+                                    }
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(pl.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            pluralStringResource(R.plurals.playlist_track_count, pl.trackCount, pl.trackCount),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = YtmSubtext
+                                        )
+                                    }
+                                    IconButton(onClick = { renameTarget = pl }) {
+                                        Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.action_rename), tint = YtmSubtext, modifier = Modifier.size(18.dp))
+                                    }
+                                    IconButton(onClick = { vm.deletePlaylist(pl.id) }) {
+                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = stringResource(R.string.action_delete), tint = YtmSubtext, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        }
                     }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 24.dp)
-                    ) {
-                        items(tracks, key = { "lib_${selectedFilter}_${it.url}" }) { track ->
-                            TrackListRow(
-                                track = track,
-                                isCurrent = state.currentTrack?.url == track.url,
-                                isLiked = state.likedUrls.contains(track.url),
-                                isDownloaded = state.downloadedUrls.contains(track.url),
-                                downloadProgress = state.downloadingProgress[track.url],
-                                onToggleLike = { vm.toggleLike(track) },
-                                onMoreClick = { onTrackMore(track) },
-                                onClick = { vm.playTrack(track, tracks) }
+                }
+                else -> {
+                    val tracks = if (selectedFilter == 0) state.likedTracks else state.recentTracks
+                    val showStats = selectedFilter == 1 && !state.listeningStats.isEmpty
+                    if (tracks.isEmpty() && !showStats) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = stringResource(
+                                    if (selectedFilter == 0) R.string.library_liked_empty else R.string.library_history_empty
+                                ),
+                                color = YtmSubtext,
+                                style = MaterialTheme.typography.bodyMedium,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 24.dp)
                             )
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = 24.dp)
+                        ) {
+                            if (showStats) {
+                                item(key = "listening_stats_card") {
+                                    ListeningStatsCard(
+                                        stats = state.listeningStats,
+                                        onReset = vm::clearListeningStats
+                                    )
+                                }
+                            }
+                            items(tracks, key = { "lib_${selectedFilter}_${it.url}" }) { track ->
+                                TrackListRow(
+                                    track = track,
+                                    isCurrent = state.currentTrack?.url == track.url,
+                                    isLiked = state.likedUrls.contains(track.url),
+                                    isDownloaded = state.downloadedUrls.contains(track.url),
+                                    downloadProgress = state.downloadingProgress[track.url],
+                                    onToggleLike = { vm.toggleLike(track) },
+                                    onMoreClick = { onTrackMore(track) },
+                                    onClick = { vm.playTrack(track, tracks) }
+                                )
+                            }
                         }
                     }
                 }
@@ -415,12 +559,87 @@ fun LibraryScreen(
 }
 
 @Composable
+private fun ListeningStatsCard(
+    stats: ListeningStatsSummary,
+    onReset: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(YtmSurfaceElevated)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.BarChart, contentDescription = null, tint = YtmAccent, modifier = Modifier.size(20.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.stats_card_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+                Text(
+                    text = stringResource(
+                        R.string.stats_card_summary_fmt,
+                        stats.totalPlays,
+                        ListeningStatsCodec.formatDurationSummary(stats.totalListenMs)
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = YtmSubtext
+                )
+            }
+            TextButton(onClick = onReset, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
+                Text(stringResource(R.string.stats_clear), color = YtmSubtext, style = MaterialTheme.typography.labelMedium)
+            }
+        }
+        if (stats.topTracks.isNotEmpty()) {
+            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+            Text(
+                text = stringResource(R.string.stats_top_tracks),
+                style = MaterialTheme.typography.labelSmall,
+                color = YtmSubtext,
+                fontWeight = FontWeight.SemiBold
+            )
+            stats.topTracks.forEachIndexed { idx, t ->
+                Text(
+                    text = "${idx + 1}. ${t.title} — ${t.artist} (${t.playCount}×)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.9f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        if (stats.topArtists.isNotEmpty()) {
+            Text(
+                text = stringResource(R.string.stats_top_artists),
+                style = MaterialTheme.typography.labelSmall,
+                color = YtmSubtext,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = stats.topArtists.joinToString(" • ") { "${it.artist} (${it.playCount}×)" },
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.85f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
 private fun PlaylistDetailView(
     playlist: PlaylistSummary,
     tracks: List<TrackItem>,
     currentTrackUrl: String?,
     onBack: () -> Unit,
     onPlayAll: () -> Unit,
+    onDownloadAll: () -> Unit,
     onPlayTrack: (TrackItem) -> Unit,
     onMoveUp: (Int) -> Unit,
     onMoveDown: (Int) -> Unit,
@@ -465,14 +684,24 @@ private fun PlaylistDetailView(
                 )
             }
         } else {
-            Button(
-                onClick = onPlayAll,
-                colors = ButtonDefaults.buttonColors(containerColor = YtmAccent, contentColor = Color.White),
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Rounded.PlayArrow, null)
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(stringResource(R.string.action_play_all))
+                Button(
+                    onClick = onPlayAll,
+                    colors = ButtonDefaults.buttonColors(containerColor = YtmAccent, contentColor = Color.White)
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, null)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(stringResource(R.string.action_play_all))
+                }
+                OutlinedButton(onClick = onDownloadAll) {
+                    Icon(Icons.Rounded.Download, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(stringResource(R.string.action_download_all), color = Color.White)
+                }
             }
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),

@@ -55,6 +55,8 @@ fun SettingsSheet(
     onToggleDynamicColors: (Boolean) -> Unit,
     onToggleSkipSilence: (Boolean) -> Unit,
     onToggleAmoledTheme: (Boolean) -> Unit,
+    onToggleSponsorBlock: (Boolean) -> Unit,
+    onToggleWifiOnlyDownloads: (Boolean) -> Unit,
     onClearHistory: () -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
@@ -162,6 +164,20 @@ fun SettingsSheet(
                 subtitle = stringResource(R.string.settings_amoled_subtitle),
                 checked = settings.amoledTheme,
                 onCheckedChange = onToggleAmoledTheme
+            )
+            SettingsSwitchRow(
+                icon = Icons.Rounded.SkipNext,
+                title = stringResource(R.string.settings_sponsorblock_title),
+                subtitle = stringResource(R.string.settings_sponsorblock_subtitle),
+                checked = settings.sponsorBlockEnabled,
+                onCheckedChange = onToggleSponsorBlock
+            )
+            SettingsSwitchRow(
+                icon = Icons.Rounded.Wifi,
+                title = stringResource(R.string.settings_wifi_only_title),
+                subtitle = stringResource(R.string.settings_wifi_only_subtitle),
+                checked = settings.wifiOnlyDownloads,
+                onCheckedChange = onToggleWifiOnlyDownloads
             )
 
             HorizontalDivider(color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 4.dp))

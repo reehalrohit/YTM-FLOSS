@@ -469,6 +469,8 @@ fun YtmApp(
             onToggleDynamicColors = vm::setDynamicColors,
             onToggleSkipSilence = vm::setSkipSilence,
             onToggleAmoledTheme = vm::setAmoledTheme,
+            onToggleSponsorBlock = vm::setSponsorBlockEnabled,
+            onToggleWifiOnlyDownloads = vm::setWifiOnlyDownloads,
             onClearHistory = vm::clearHistory,
             onExportBackup = {
                 exportBackupLauncher.launch("ytm-floss-backup.json")

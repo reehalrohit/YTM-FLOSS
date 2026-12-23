@@ -16,23 +16,24 @@ object ChangelogData {
 
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
-            versionLabel = "v1.2.0 • Latest",
-            tagLabel = "Current",
+            versionLabel = "v1.3.0",
+            tagLabel = "Latest",
             changes = listOf(
-                "Home screen widget now displays cached rounded album artwork.",
-                "Queue & resume position persist automatically across app restarts.",
-                "Added AMOLED Pure Black (#000000) theme toggle in Settings.",
-                "Added playlist export format picker: JSON backup, M3U (.m3u), and Plain Text share.",
-                "Added live debounced search autocomplete suggestions.",
-                "Added this What's New changelog popup (reopen anytime from Settings or About)."
+                "Added opt-in SponsorBlock (music_offtopic) skipping for non-music intros and outros.",
+                "Added Local Audio tab in Library to play MP3/FLAC/M4A files stored on your device.",
+                "Added on-device Listening Stats card in Library History (top tracks, artists, minutes).",
+                "Added Download All for playlists & Liked Songs (2 concurrent) plus Wi-Fi-only guard.",
+                "Modularized home, search, and library screens and hardened signed release builds."
             )
         ),
         ChangelogRelease(
             versionLabel = "v1.2.0",
             changes = listOf(
-                "Added SAF JSON backup/restore and single-playlist export/import (no cookies exported).",
-                "Added home screen playback widget with play/pause, previous, and next controls.",
-                "Added Android Auto browsing (MediaLibraryService) and MEDIA_PLAY_FROM_SEARCH voice search."
+                "Added SAF JSON backup/restore, M3U/plain-text playlist export, and rolling nightly pre-releases.",
+                "Added home screen playback widget with cached rounded album artwork.",
+                "Added queue & resume position persistence across app restarts.",
+                "Added Android Auto browsing (MediaLibraryService) and MEDIA_PLAY_FROM_SEARCH voice search.",
+                "Added AMOLED Pure Black theme toggle, live search autocomplete, and What's New popup."
             )
         ),
         ChangelogRelease(

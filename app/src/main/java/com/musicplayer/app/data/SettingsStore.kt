@@ -28,7 +28,9 @@ data class AppSettings(
     val autoplayRelated: Boolean = true,
     val dynamicColors: Boolean = true,
     val skipSilence: Boolean = false,
-    val amoledTheme: Boolean = false
+    val amoledTheme: Boolean = false,
+    val sponsorBlockEnabled: Boolean = false,
+    val wifiOnlyDownloads: Boolean = false
 ) {
     val region: ChartRegion
         get() = SUPPORTED_REGIONS.firstOrNull { it.code == regionCode } ?: SUPPORTED_REGIONS.first()
@@ -139,13 +141,17 @@ class SettingsStore private constructor(context: Context) {
         val dynamicColors = prefs.getBoolean(KEY_DYNAMIC_COLORS, true)
         val skipSilence = prefs.getBoolean(KEY_SKIP_SILENCE, false)
         val amoledTheme = prefs.getBoolean(KEY_AMOLED_THEME, false)
+        val sponsorBlock = prefs.getBoolean(KEY_SPONSOR_BLOCK, false)
+        val wifiOnly = prefs.getBoolean(KEY_WIFI_ONLY_DOWNLOADS, false)
         return AppSettings(
             regionCode = regionCode,
             audioQuality = audioQuality,
             autoplayRelated = autoplay,
             dynamicColors = dynamicColors,
             skipSilence = skipSilence,
-            amoledTheme = amoledTheme
+            amoledTheme = amoledTheme,
+            sponsorBlockEnabled = sponsorBlock,
+            wifiOnlyDownloads = wifiOnly
         )
     }
 
@@ -157,6 +163,8 @@ class SettingsStore private constructor(context: Context) {
             putBoolean(KEY_DYNAMIC_COLORS, updated.dynamicColors)
             putBoolean(KEY_SKIP_SILENCE, updated.skipSilence)
             putBoolean(KEY_AMOLED_THEME, updated.amoledTheme)
+            putBoolean(KEY_SPONSOR_BLOCK, updated.sponsorBlockEnabled)
+            putBoolean(KEY_WIFI_ONLY_DOWNLOADS, updated.wifiOnlyDownloads)
         }
         _settings.value = updated
     }
@@ -186,6 +194,14 @@ class SettingsStore private constructor(context: Context) {
         persistAndEmit(_settings.value.copy(amoledTheme = enabled))
     }
 
+    fun setSponsorBlockEnabled(enabled: Boolean) {
+        persistAndEmit(_settings.value.copy(sponsorBlockEnabled = enabled))
+    }
+
+    fun setWifiOnlyDownloads(enabled: Boolean) {
+        persistAndEmit(_settings.value.copy(wifiOnlyDownloads = enabled))
+    }
+
     companion object {
         private const val PREFS_NAME = "ytm_floss_settings"
         private const val KEY_REGION = "region_code"
@@ -194,6 +210,8 @@ class SettingsStore private constructor(context: Context) {
         private const val KEY_DYNAMIC_COLORS = "dynamic_colors"
         private const val KEY_SKIP_SILENCE = "skip_silence"
         private const val KEY_AMOLED_THEME = "amoled_theme"
+        private const val KEY_SPONSOR_BLOCK = "sponsor_block_enabled"
+        private const val KEY_WIFI_ONLY_DOWNLOADS = "wifi_only_downloads"
 
         @Volatile
         private var instance: SettingsStore? = null
