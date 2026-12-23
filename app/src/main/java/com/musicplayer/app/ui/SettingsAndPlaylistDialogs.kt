@@ -55,6 +55,8 @@ fun SettingsSheet(
     onToggleDynamicColors: (Boolean) -> Unit,
     onToggleSkipSilence: (Boolean) -> Unit,
     onClearHistory: () -> Unit,
+    onExportBackup: () -> Unit,
+    onImportBackup: () -> Unit,
     onOpenCrashReports: () -> Unit,
     onOpenAbout: () -> Unit,
     onDismiss: () -> Unit
@@ -151,6 +153,27 @@ fun SettingsSheet(
                 subtitle = stringResource(R.string.settings_dynamic_colors_subtitle),
                 checked = settings.dynamicColors,
                 onCheckedChange = onToggleDynamicColors
+            )
+
+            HorizontalDivider(color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 4.dp))
+
+            SettingsRow(
+                icon = Icons.Rounded.Upload,
+                title = stringResource(R.string.settings_backup_export_title),
+                subtitle = stringResource(R.string.settings_backup_export_subtitle),
+                onClick = {
+                    onDismiss()
+                    onExportBackup()
+                }
+            )
+            SettingsRow(
+                icon = Icons.Rounded.Download,
+                title = stringResource(R.string.settings_backup_import_title),
+                subtitle = stringResource(R.string.settings_backup_import_subtitle),
+                onClick = {
+                    onDismiss()
+                    onImportBackup()
+                }
             )
 
             HorizontalDivider(color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 4.dp))

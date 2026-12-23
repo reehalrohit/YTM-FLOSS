@@ -1,11 +1,14 @@
 package com.musicplayer.app
 
 import android.Manifest
+import android.app.SearchManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -54,6 +57,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.musicplayer.app.data.BackupCodec
 import com.musicplayer.app.data.CrashReportStore
 import com.musicplayer.app.data.DownloadManager
 import com.musicplayer.app.data.PlaylistSummary
@@ -61,14 +65,18 @@ import com.musicplayer.app.data.TrackItem
 import com.musicplayer.app.player.PlayerUiState
 import com.musicplayer.app.player.PlayerViewModel
 import com.musicplayer.app.ui.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private val pendingDeepLink = mutableStateOf<String?>(null)
+    private val pendingVoiceQuery = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) {
-            extractDeepLinkText(intent)?.let { pendingDeepLink.value = it }
+            handleIncomingIntent(intent)
         }
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
@@ -76,11 +84,14 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             val incomingLink by pendingDeepLink
+            val incomingVoice by pendingVoiceQuery
             MaterialTheme(colorScheme = YtmDarkScheme) {
                 Surface(modifier = Modifier.fillMaxSize(), color = YtmBg) {
                     YtmApp(
                         incomingDeepLink = incomingLink,
-                        onDeepLinkConsumed = { pendingDeepLink.value = null }
+                        onDeepLinkConsumed = { pendingDeepLink.value = null },
+                        incomingVoiceQuery = incomingVoice,
+                        onVoiceQueryConsumed = { pendingVoiceQuery.value = null }
                     )
                 }
             }
@@ -90,13 +101,19 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        extractDeepLinkText(intent)?.let { pendingDeepLink.value = it }
+        handleIncomingIntent(intent)
     }
 
-    private fun extractDeepLinkText(intent: Intent?): String? = when (intent?.action) {
-        Intent.ACTION_VIEW -> intent.dataString
-        Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
-        else -> null
+    private fun handleIncomingIntent(intent: Intent?) {
+        when (intent?.action) {
+            Intent.ACTION_VIEW -> intent.dataString?.let { pendingDeepLink.value = it }
+            Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)?.let { pendingDeepLink.value = it }
+            MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH -> {
+                intent.getStringExtra(SearchManager.QUERY)?.takeIf { it.isNotBlank() }?.let {
+                    pendingVoiceQuery.value = it
+                }
+            }
+        }
     }
 }
 
@@ -104,16 +121,26 @@ class MainActivity : ComponentActivity() {
 fun YtmApp(
     incomingDeepLink: String? = null,
     onDeepLinkConsumed: () -> Unit = {},
+    incomingVoiceQuery: String? = null,
+    onVoiceQueryConsumed: () -> Unit = {},
     vm: PlayerViewModel = viewModel()
 ) {
     val state by vm.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(incomingDeepLink) {
         val raw = incomingDeepLink ?: return@LaunchedEffect
         vm.handleDeepLink(raw)
         onDeepLinkConsumed()
+    }
+
+    LaunchedEffect(incomingVoiceQuery) {
+        val query = incomingVoiceQuery?.trim()?.takeIf { it.isNotEmpty() } ?: return@LaunchedEffect
+        vm.selectTab(1)
+        vm.applySearchHistoryItem(query)
+        onVoiceQueryConsumed()
     }
 
     var showSettingsSheet by remember { mutableStateOf(false) }
@@ -123,6 +150,67 @@ fun YtmApp(
     var crashReportCount by remember { mutableIntStateOf(CrashReportStore.getReportCount(context)) }
     var actionTrack by remember { mutableStateOf<TrackItem?>(null) }
     var playlistPickerTrack by remember { mutableStateOf<TrackItem?>(null) }
+    var pendingExportPlaylist by remember { mutableStateOf<PlaylistSummary?>(null) }
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                val json = vm.exportFullBackupJson()
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(json.toByteArray(Charsets.UTF_8))
+                    } ?: error("Could not open output stream")
+                }
+            }.onSuccess {
+                Toast.makeText(context, context.getString(R.string.backup_export_success), Toast.LENGTH_SHORT).show()
+            }.onFailure {
+                Toast.makeText(context, context.getString(R.string.backup_export_error), Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val exportPlaylistLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val pl = pendingExportPlaylist
+        pendingExportPlaylist = null
+        if (uri == null || pl == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                val json = vm.exportPlaylistJson(pl.id, pl.name)
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(json.toByteArray(Charsets.UTF_8))
+                    } ?: error("Could not open output stream")
+                }
+            }.onSuccess {
+                Toast.makeText(context, context.getString(R.string.backup_export_success), Toast.LENGTH_SHORT).show()
+            }.onFailure {
+                Toast.makeText(context, context.getString(R.string.backup_export_error), Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                        ?: error("Could not open input stream")
+                }
+            }.onSuccess { rawJson ->
+                vm.importBackupJson(rawJson)
+            }.onFailure {
+                Toast.makeText(context, context.getString(R.string.backup_import_error), Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     val hasArtistOverlay = state.activeArtist != null || state.isArtistLoading || state.artistError != null
 
@@ -257,6 +345,13 @@ fun YtmApp(
                     else -> LibraryScreen(
                         state = state,
                         vm = vm,
+                        onExportPlaylist = { pl ->
+                            pendingExportPlaylist = pl
+                            exportPlaylistLauncher.launch("${BackupCodec.sanitizeFileName(pl.name)}.json")
+                        },
+                        onImportBackup = {
+                            importBackupLauncher.launch(arrayOf("application/json", "text/*"))
+                        },
                         onTrackMore = { actionTrack = it }
                     )
                 }
@@ -335,6 +430,12 @@ fun YtmApp(
             onToggleDynamicColors = vm::setDynamicColors,
             onToggleSkipSilence = vm::setSkipSilence,
             onClearHistory = vm::clearHistory,
+            onExportBackup = {
+                exportBackupLauncher.launch("ytm-floss-backup.json")
+            },
+            onImportBackup = {
+                importBackupLauncher.launch(arrayOf("application/json", "text/*"))
+            },
             onOpenCrashReports = { showCrashReportsSheet = true },
             onOpenAbout = { showAboutSheet = true },
             onDismiss = { showSettingsSheet = false }
@@ -886,6 +987,8 @@ private fun SearchScreen(
 private fun LibraryScreen(
     state: PlayerUiState,
     vm: PlayerViewModel,
+    onExportPlaylist: (PlaylistSummary) -> Unit,
+    onImportBackup: () -> Unit,
     onTrackMore: (TrackItem) -> Unit
 ) {
     var selectedFilter by rememberSaveable { mutableIntStateOf(0) } // 0 = Liked, 1 = History, 2 = Playlists
@@ -911,6 +1014,7 @@ private fun LibraryScreen(
             onMoveUp = { idx -> vm.movePlaylistTrack(activePlaylist.id, idx, idx - 1) },
             onMoveDown = { idx -> vm.movePlaylistTrack(activePlaylist.id, idx, idx + 1) },
             onRemoveTrack = { url -> vm.removeTrackFromPlaylist(activePlaylist.id, url) },
+            onExport = { onExportPlaylist(activePlaylist) },
             onRename = { renameTarget = activePlaylist },
             onDelete = {
                 vm.deletePlaylist(activePlaylist.id)
@@ -937,6 +1041,11 @@ private fun LibraryScreen(
                     }
                 }
                 if (selectedFilter == 2) {
+                    TextButton(onClick = onImportBackup) {
+                        Icon(Icons.Rounded.Download, null, tint = YtmSubtext, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(stringResource(R.string.action_import), color = YtmSubtext)
+                    }
                     TextButton(onClick = { showCreatePlaylist = true }) {
                         Icon(Icons.Rounded.Add, null, tint = YtmAccent, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(4.dp))
@@ -1241,6 +1350,7 @@ private fun PlaylistDetailView(
     onMoveUp: (Int) -> Unit,
     onMoveDown: (Int) -> Unit,
     onRemoveTrack: (String) -> Unit,
+    onExport: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -1257,6 +1367,9 @@ private fun PlaylistDetailView(
             Column(modifier = Modifier.weight(1f)) {
                 Text(playlist.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(pluralStringResource(R.plurals.playlist_track_count, tracks.size, tracks.size), style = MaterialTheme.typography.bodySmall, color = YtmSubtext)
+            }
+            IconButton(onClick = onExport) {
+                Icon(Icons.Rounded.Upload, contentDescription = stringResource(R.string.action_export), tint = YtmSubtext)
             }
             IconButton(onClick = onRename) {
                 Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.action_rename), tint = YtmSubtext)

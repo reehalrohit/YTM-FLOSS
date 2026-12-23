@@ -16,6 +16,8 @@ import com.musicplayer.app.data.AppSettings
 import com.musicplayer.app.data.ArtistDetails
 import com.musicplayer.app.data.ArtistItem
 import com.musicplayer.app.data.AudioQuality
+import com.musicplayer.app.data.BackupCodec
+import com.musicplayer.app.data.BackupPlaylist
 import com.musicplayer.app.data.DeepLinkParser
 import com.musicplayer.app.data.DeepLinkTarget
 import com.musicplayer.app.data.DownloadManager
@@ -24,6 +26,7 @@ import com.musicplayer.app.data.LibraryStore
 import com.musicplayer.app.data.LyricsRepository
 import com.musicplayer.app.data.LyricsResult
 import com.musicplayer.app.data.PlaylistSummary
+import com.musicplayer.app.data.RestoreSummary
 import com.musicplayer.app.data.SearchHistoryStore
 import com.musicplayer.app.data.SettingsStore
 import com.musicplayer.app.data.TrackDetails
@@ -775,6 +778,77 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun movePlaylistTrack(playlistId: Long, fromIndex: Int, toIndex: Int) {
         viewModelScope.launch {
             libraryStore.movePlaylistTrack(playlistId, fromIndex, toIndex)
+        }
+    }
+
+    // --- Backup, Export & Import ---
+
+    suspend fun exportFullBackupJson(): String {
+        val liked = libraryStore.getLikedTracksOnce()
+        val recent = libraryStore.getRecentTracksOnce()
+        val playlists = libraryStore.getPlaylistsOnce().map { pl ->
+            BackupPlaylist(
+                name = pl.name,
+                tracks = libraryStore.getPlaylistTracksOnce(pl.id)
+            )
+        }
+        return BackupCodec.encodeFullBackup(
+            likedTracks = liked,
+            recentTracks = recent,
+            playlists = playlists,
+            settings = settingsStore.settings.value
+        )
+    }
+
+    suspend fun exportPlaylistJson(playlistId: Long, name: String): String {
+        val tracks = libraryStore.getPlaylistTracksOnce(playlistId)
+        return BackupCodec.encodeSinglePlaylist(name = name, tracks = tracks)
+    }
+
+    fun importBackupJson(rawJson: String) {
+        viewModelScope.launch {
+            runCatching {
+                val backup = BackupCodec.decode(rawJson)
+                if (backup.likedTracks.isNotEmpty()) {
+                    libraryStore.mergeSyncedLiked(backup.likedTracks)
+                }
+                if (backup.recentTracks.isNotEmpty()) {
+                    libraryStore.mergeSyncedRecent(backup.recentTracks)
+                }
+                var playlistsImported = 0
+                backup.playlists.forEach { pl ->
+                    if (pl.tracks.isNotEmpty()) {
+                        libraryStore.mergeSyncedPlaylist(pl.name, pl.tracks)
+                        playlistsImported++
+                    }
+                }
+                backup.settings?.let { s ->
+                    setRegion(s.regionCode)
+                    settingsStore.setAudioQuality(s.audioQuality)
+                    settingsStore.setAutoplayRelated(s.autoplayRelated)
+                    settingsStore.setDynamicColors(s.dynamicColors)
+                    setSkipSilence(s.skipSilence)
+                }
+                RestoreSummary(
+                    likedImported = backup.likedTracks.size,
+                    recentImported = backup.recentTracks.size,
+                    playlistsImported = playlistsImported,
+                    settingsRestored = backup.settings != null
+                )
+            }.onSuccess { summary ->
+                val parts = buildList {
+                    if (summary.likedImported > 0) add("${summary.likedImported} liked")
+                    if (summary.recentImported > 0) add("${summary.recentImported} history")
+                    if (summary.playlistsImported > 0) add("${summary.playlistsImported} playlists")
+                    if (summary.settingsRestored) add("settings")
+                }
+                showMessage(
+                    if (parts.isEmpty()) "No playable items found in file"
+                    else "Imported ${parts.joinToString(", ")}"
+                )
+            }.onFailure { err ->
+                showMessage(err.message ?: "Invalid backup file")
+            }
         }
     }
 

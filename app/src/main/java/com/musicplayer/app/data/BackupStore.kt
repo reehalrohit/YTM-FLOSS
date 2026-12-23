@@ -1,0 +1,186 @@
+package com.musicplayer.app.data
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class BackupPlaylist(
+    val name: String,
+    val tracks: List<TrackItem>
+)
+
+data class LibraryBackup(
+    val likedTracks: List<TrackItem> = emptyList(),
+    val recentTracks: List<TrackItem> = emptyList(),
+    val playlists: List<BackupPlaylist> = emptyList(),
+    val settings: AppSettings? = null
+)
+
+data class RestoreSummary(
+    val likedImported: Int,
+    val recentImported: Int,
+    val playlistsImported: Int,
+    val settingsRestored: Boolean
+)
+
+/**
+ * Pure-Kotlin JSON serializer/deserializer for portable YTM Floss backups and single-playlist
+ * exports. Never includes account cookies, session tokens, or local file paths.
+ */
+object BackupCodec {
+
+    private const val SCHEMA_VERSION = 1
+    private const val APP_ID = "YTM-FLOSS"
+    private const val TYPE_BACKUP = "backup"
+    private const val TYPE_PLAYLIST = "playlist"
+
+    fun encodeFullBackup(
+        likedTracks: List<TrackItem>,
+        recentTracks: List<TrackItem>,
+        playlists: List<BackupPlaylist>,
+        settings: AppSettings,
+        exportedAtMs: Long = System.currentTimeMillis()
+    ): String {
+        val root = JSONObject().apply {
+            put("app", APP_ID)
+            put("type", TYPE_BACKUP)
+            put("schemaVersion", SCHEMA_VERSION)
+            put("exportedAtMs", exportedAtMs)
+            put("likedTracks", encodeTrackArray(likedTracks))
+            put("recentTracks", encodeTrackArray(recentTracks))
+            put(
+                "playlists",
+                JSONArray().apply {
+                    playlists.forEach { pl ->
+                        put(
+                            JSONObject().apply {
+                                put("name", pl.name)
+                                put("tracks", encodeTrackArray(pl.tracks))
+                            }
+                        )
+                    }
+                }
+            )
+            put(
+                "settings",
+                JSONObject().apply {
+                    put("regionCode", settings.regionCode)
+                    put("audioQuality", settings.audioQuality.name)
+                    put("autoplayRelated", settings.autoplayRelated)
+                    put("dynamicColors", settings.dynamicColors)
+                    put("skipSilence", settings.skipSilence)
+                }
+            )
+        }
+        return root.toString(2)
+    }
+
+    fun encodeSinglePlaylist(
+        name: String,
+        tracks: List<TrackItem>,
+        exportedAtMs: Long = System.currentTimeMillis()
+    ): String {
+        val root = JSONObject().apply {
+            put("app", APP_ID)
+            put("type", TYPE_PLAYLIST)
+            put("schemaVersion", SCHEMA_VERSION)
+            put("exportedAtMs", exportedAtMs)
+            put("name", name)
+            put("tracks", encodeTrackArray(tracks))
+        }
+        return root.toString(2)
+    }
+
+    /**
+     * Parses either a full backup JSON or a single exported playlist JSON into a [LibraryBackup].
+     */
+    fun decode(rawJson: String): LibraryBackup {
+        val root = JSONObject(rawJson)
+        val type = root.optString("type", "")
+        return if (type == TYPE_PLAYLIST || (root.has("name") && root.has("tracks") && !root.has("likedTracks"))) {
+            val name = root.optString("name", "").trim().ifBlank { "Imported Playlist" }
+            val tracks = decodeTrackArray(root.optJSONArray("tracks"))
+            LibraryBackup(playlists = listOf(BackupPlaylist(name = name, tracks = tracks)))
+        } else {
+            val liked = decodeTrackArray(root.optJSONArray("likedTracks"))
+            val recent = decodeTrackArray(root.optJSONArray("recentTracks"))
+            val plArray = root.optJSONArray("playlists")
+            val playlists = buildList {
+                if (plArray != null) {
+                    for (i in 0 until plArray.length()) {
+                        val obj = plArray.optJSONObject(i) ?: continue
+                        val name = obj.optString("name", "").trim()
+                        if (name.isEmpty()) continue
+                        add(BackupPlaylist(name = name, tracks = decodeTrackArray(obj.optJSONArray("tracks"))))
+                    }
+                }
+            }
+            val settingsObj = root.optJSONObject("settings")
+            val settings = settingsObj?.let { s ->
+                val region = s.optString("regionCode", AppSettings.DEFAULT_REGION_CODE)
+                    .takeIf { code -> AppSettings.SUPPORTED_REGIONS.any { it.code == code } }
+                    ?: AppSettings.DEFAULT_REGION_CODE
+                val qualityName = s.optString("audioQuality", AudioQuality.HIGH.name)
+                val quality = AudioQuality.entries.firstOrNull { it.name == qualityName } ?: AudioQuality.HIGH
+                AppSettings(
+                    regionCode = region,
+                    audioQuality = quality,
+                    autoplayRelated = s.optBoolean("autoplayRelated", true),
+                    dynamicColors = s.optBoolean("dynamicColors", true),
+                    skipSilence = s.optBoolean("skipSilence", false)
+                )
+            }
+            LibraryBackup(
+                likedTracks = liked,
+                recentTracks = recent,
+                playlists = playlists,
+                settings = settings
+            )
+        }
+    }
+
+    fun sanitizeFileName(rawName: String): String {
+        val cleaned = rawName.trim()
+            .replace(Regex("[^A-Za-z0-9._-]+"), "-")
+            .trim('-')
+            .take(40)
+        return cleaned.ifBlank { "playlist" }
+    }
+
+    private fun encodeTrackArray(tracks: List<TrackItem>): JSONArray = JSONArray().apply {
+        tracks.forEach { t ->
+            put(
+                JSONObject().apply {
+                    put("title", t.title)
+                    put("artist", t.artist)
+                    put("url", t.url)
+                    t.thumbnailUrl?.let { put("thumbnailUrl", it) }
+                    put("durationSeconds", t.durationSeconds)
+                    put("viewCount", t.viewCount)
+                    t.uploaderUrl?.let { put("uploaderUrl", it) }
+                }
+            )
+        }
+    }
+
+    private fun decodeTrackArray(array: JSONArray?): List<TrackItem> {
+        if (array == null) return emptyList()
+        return buildList {
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val url = obj.optString("url", "").trim()
+                if (url.isEmpty()) continue
+                add(
+                    TrackItem(
+                        title = obj.optString("title", "Unknown Title").ifBlank { "Unknown Title" },
+                        artist = obj.optString("artist", "Unknown Artist").ifBlank { "Unknown Artist" },
+                        url = url,
+                        thumbnailUrl = obj.optString("thumbnailUrl", "").ifBlank { null },
+                        durationSeconds = obj.optLong("durationSeconds", 0L),
+                        viewCount = obj.optLong("viewCount", -1L),
+                        uploaderUrl = obj.optString("uploaderUrl", "").ifBlank { null }
+                    )
+                )
+            }
+        }
+    }
+}
