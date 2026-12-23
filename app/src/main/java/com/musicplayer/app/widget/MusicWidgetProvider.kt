@@ -6,15 +6,26 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
 import android.widget.RemoteViews
 import androidx.core.content.ContextCompat
+import coil.imageLoader
+import coil.request.ImageRequest
+import coil.request.SuccessResult
+import coil.transform.RoundedCornersTransformation
 import com.musicplayer.app.MainActivity
 import com.musicplayer.app.R
 import com.musicplayer.app.player.MusicPlaybackService
 import com.musicplayer.app.player.PlaybackStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
- * Lightweight home screen playback widget backed by [PlaybackStore] and [MusicPlaybackService].
+ * Lightweight home screen playback widget backed by [PlaybackStore] and [MusicPlaybackService],
+ * with cached rounded album artwork loaded asynchronously via the shared Coil [coil.ImageLoader].
  */
 class MusicWidgetProvider : AppWidgetProvider() {
 
@@ -23,9 +34,7 @@ class MusicWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
-        for (appWidgetId in appWidgetIds) {
-            appWidgetManager.updateAppWidget(appWidgetId, buildRemoteViews(context))
-        }
+        updateAll(context)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -53,18 +62,84 @@ class MusicWidgetProvider : AppWidgetProvider() {
         const val ACTION_NEXT = "com.musicplayer.app.WIDGET_NEXT"
         const val ACTION_PREV = "com.musicplayer.app.WIDGET_PREV"
 
+        private const val ARTWORK_SIZE_PX = 144
+        private val widgetScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        @Volatile
+        private var cachedArtworkUrl: String? = null
+
+        @Volatile
+        private var cachedArtworkBitmap: Bitmap? = null
+
+        @Volatile
+        private var inflightArtworkUrl: String? = null
+
         fun updateAll(context: Context) {
             val appContext = context.applicationContext
             val manager = AppWidgetManager.getInstance(appContext)
             val ids = manager.getAppWidgetIds(ComponentName(appContext, MusicWidgetProvider::class.java))
             if (ids.isEmpty()) return
-            val views = buildRemoteViews(appContext)
+
+            val state = PlaybackStore.state.value
+            val artUrl = state.currentDetails?.thumbnailUrl ?: state.currentTrack?.thumbnailUrl
+            val readyBitmap = if (!artUrl.isNullOrBlank() && artUrl == cachedArtworkUrl) {
+                cachedArtworkBitmap
+            } else {
+                null
+            }
+
+            pushViews(appContext, manager, ids, readyBitmap)
+
+            if (!artUrl.isNullOrBlank() && artUrl != cachedArtworkUrl && artUrl != inflightArtworkUrl) {
+                inflightArtworkUrl = artUrl
+                widgetScope.launch {
+                    val bitmap = loadRoundedArtwork(appContext, artUrl)
+                    if (inflightArtworkUrl == artUrl) inflightArtworkUrl = null
+                    if (bitmap != null) {
+                        cachedArtworkUrl = artUrl
+                        cachedArtworkBitmap = bitmap
+                        val currentIds = manager.getAppWidgetIds(
+                            ComponentName(appContext, MusicWidgetProvider::class.java)
+                        )
+                        val currentArt = PlaybackStore.state.value.let {
+                            it.currentDetails?.thumbnailUrl ?: it.currentTrack?.thumbnailUrl
+                        }
+                        if (currentIds.isNotEmpty() && currentArt == artUrl) {
+                            pushViews(appContext, manager, currentIds, bitmap)
+                        }
+                    }
+                }
+            }
+        }
+
+        private suspend fun loadRoundedArtwork(context: Context, url: String): Bitmap? = runCatching {
+            val request = ImageRequest.Builder(context)
+                .data(url)
+                .size(ARTWORK_SIZE_PX, ARTWORK_SIZE_PX)
+                .allowHardware(false)
+                .transformations(RoundedCornersTransformation(18f))
+                .build()
+            val result = context.imageLoader.execute(request)
+            if (result is SuccessResult) {
+                (result.drawable as? BitmapDrawable)?.bitmap
+            } else {
+                null
+            }
+        }.getOrNull()
+
+        private fun pushViews(
+            context: Context,
+            manager: AppWidgetManager,
+            ids: IntArray,
+            artwork: Bitmap?
+        ) {
+            val views = buildRemoteViews(context, artwork)
             for (id in ids) {
                 manager.updateAppWidget(id, views)
             }
         }
 
-        private fun buildRemoteViews(context: Context): RemoteViews {
+        private fun buildRemoteViews(context: Context, artwork: Bitmap?): RemoteViews {
             val state = PlaybackStore.state.value
             val track = state.currentTrack
             val views = RemoteViews(context.packageName, R.layout.widget_music_player)
@@ -77,6 +152,14 @@ class MusicWidgetProvider : AppWidgetProvider() {
                 R.id.widget_artist,
                 track?.artist ?: context.getString(R.string.widget_idle_subtitle)
             )
+            if (artwork != null) {
+                views.setImageViewBitmap(R.id.widget_icon, artwork)
+                views.setInt(R.id.widget_icon, "setPadding", 0)
+            } else {
+                val padPx = (6 * context.resources.displayMetrics.density).toInt()
+                views.setImageViewResource(R.id.widget_icon, R.drawable.ic_widget_note)
+                views.setInt(R.id.widget_icon, "setPadding", padPx)
+            }
             views.setImageViewResource(
                 R.id.widget_play_pause,
                 if (state.isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play

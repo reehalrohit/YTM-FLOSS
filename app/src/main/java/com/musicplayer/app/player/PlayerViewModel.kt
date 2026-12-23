@@ -26,6 +26,7 @@ import com.musicplayer.app.data.LibraryStore
 import com.musicplayer.app.data.LyricsRepository
 import com.musicplayer.app.data.LyricsResult
 import com.musicplayer.app.data.PlaylistSummary
+import com.musicplayer.app.data.QueuePersistenceStore
 import com.musicplayer.app.data.RestoreSummary
 import com.musicplayer.app.data.SearchHistoryStore
 import com.musicplayer.app.data.SettingsStore
@@ -80,6 +81,8 @@ data class PlayerUiState(
     val query: String = "",
     val searchFilter: Int = 0, // 0 = Songs, 1 = Artists
     val searchHistory: List<String> = emptyList(),
+    val searchSuggestions: List<String> = emptyList(),
+    val showSuggestions: Boolean = false,
     val hasSearched: Boolean = false,
     val searchResults: List<TrackItem> = emptyList(),
     val artistResults: List<ArtistItem> = emptyList(),
@@ -133,6 +136,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val downloadManager = DownloadManager.getInstance(application)
     private val accountStore = YtAccountStore.getInstance(application)
     private val syncClient = YtMusicSyncClient(accountStore, libraryStore)
+    private val queuePersistenceStore = QueuePersistenceStore.getInstance(application)
 
     private val _uiState = MutableStateFlow(
         PlayerUiState(
@@ -156,11 +160,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var homeJob: Job? = null
     private var moodJob: Job? = null
     private var searchJob: Job? = null
+    private var suggestionJob: Job? = null
     private var lyricsJob: Job? = null
     private var activePlaylistJob: Job? = null
     private var artistJob: Job? = null
 
     init {
+        restorePersistedQueueIfIdle()
         observeSettings()
         observeSearchHistory()
         observeAccount()
@@ -170,6 +176,16 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         observeProgressWhilePlaying()
         connectMediaController(application)
         loadHome()
+    }
+
+    private fun restorePersistedQueueIfIdle() {
+        if (PlaybackStore.state.value.currentTrack != null) return
+        val persisted = queuePersistenceStore.load() ?: return
+        PlaybackStore.restorePersistedQueue(
+            queue = persisted.queue,
+            currentIndex = persisted.currentIndex,
+            positionMs = persisted.positionMs
+        )
     }
 
     private fun observeSearchHistory() {
@@ -428,6 +444,20 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun onQueryChange(newQuery: String) {
         _uiState.update { it.copy(query = newQuery) }
+        suggestionJob?.cancel()
+        val trimmed = newQuery.trim()
+        if (trimmed.length < 2) {
+            _uiState.update { it.copy(searchSuggestions = emptyList(), showSuggestions = false) }
+            return
+        }
+        _uiState.update { it.copy(showSuggestions = true) }
+        suggestionJob = viewModelScope.launch {
+            delay(250L)
+            val list = repository.getSearchSuggestions(trimmed)
+            if (_uiState.value.query.trim() == trimmed && _uiState.value.showSuggestions) {
+                _uiState.update { it.copy(searchSuggestions = list) }
+            }
+        }
     }
 
     fun selectSearchFilter(filterIndex: Int) {
@@ -440,9 +470,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun clearQuery() {
         searchJob?.cancel()
+        suggestionJob?.cancel()
         _uiState.update {
             it.copy(
                 query = "",
+                searchSuggestions = emptyList(),
+                showSuggestions = false,
                 hasSearched = false,
                 searchResults = emptyList(),
                 artistResults = emptyList(),
@@ -452,8 +485,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun fillSearchSuggestion(suggestion: String) {
+        onQueryChange(suggestion)
+    }
+
     fun applySearchHistoryItem(query: String) {
-        _uiState.update { it.copy(query = query) }
+        suggestionJob?.cancel()
+        _uiState.update { it.copy(query = query, searchSuggestions = emptyList(), showSuggestions = false) }
         search()
     }
 
@@ -500,10 +538,19 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         if (q.isEmpty()) return
         val filter = _uiState.value.searchFilter
         searchHistoryStore.add(q)
+        suggestionJob?.cancel()
 
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
-            _uiState.update { it.copy(isSearching = true, hasSearched = true, searchError = null) }
+            _uiState.update {
+                it.copy(
+                    isSearching = true,
+                    hasSearched = true,
+                    showSuggestions = false,
+                    searchSuggestions = emptyList(),
+                    searchError = null
+                )
+            }
             try {
                 if (filter == 1) {
                     val artists = repository.searchArtists(q)
@@ -805,6 +852,23 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         return BackupCodec.encodeSinglePlaylist(name = name, tracks = tracks)
     }
 
+    suspend fun exportPlaylistM3u(playlistId: Long, name: String): String {
+        val tracks = libraryStore.getPlaylistTracksOnce(playlistId)
+        return BackupCodec.encodePlaylistM3u(name = name, tracks = tracks)
+    }
+
+    suspend fun exportPlaylistText(playlistId: Long, name: String): String {
+        val tracks = libraryStore.getPlaylistTracksOnce(playlistId)
+        return BackupCodec.encodePlaylistText(name = name, tracks = tracks)
+    }
+
+    private fun persistQueueSnapshot() {
+        val s = PlaybackStore.state.value
+        if (s.queue.isNotEmpty()) {
+            queuePersistenceStore.save(s.queue, s.currentIndex, PlaybackStore.position.value.positionMs)
+        }
+    }
+
     fun importBackupJson(rawJson: String) {
         viewModelScope.launch {
             runCatching {
@@ -828,6 +892,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     settingsStore.setAutoplayRelated(s.autoplayRelated)
                     settingsStore.setDynamicColors(s.dynamicColors)
                     setSkipSilence(s.skipSilence)
+                    settingsStore.setAmoledTheme(s.amoledTheme)
                 }
                 RestoreSummary(
                     likedImported = backup.likedTracks.size,
@@ -866,6 +931,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             )
         }
         PlaybackStore.prepareTrack(track, sourceList)
+        persistQueueSnapshot()
 
         val controller = mediaController
         if (controller != null) {
@@ -881,6 +947,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         PlaybackStore.playNextInQueue(track)
+        persistQueueSnapshot()
         showMessage("Playing next: ${track.title}")
     }
 
@@ -890,15 +957,18 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         val added = PlaybackStore.addToQueue(track)
+        if (added) persistQueueSnapshot()
         showMessage(if (added) "Added to queue" else "Already in queue")
     }
 
     fun moveQueueItem(fromIndex: Int, toIndex: Int) {
         PlaybackStore.moveQueueItem(fromIndex, toIndex)
+        persistQueueSnapshot()
     }
 
     fun removeFromQueue(trackUrl: String) {
         if (PlaybackStore.removeFromQueue(trackUrl)) {
+            persistQueueSnapshot()
             showMessage("Removed from queue")
         }
     }
@@ -923,6 +993,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setDynamicColors(enabled: Boolean) {
         settingsStore.setDynamicColors(enabled)
+    }
+
+    fun setAmoledTheme(enabled: Boolean) {
+        settingsStore.setAmoledTheme(enabled)
     }
 
     fun setSkipSilence(enabled: Boolean) {
@@ -1059,6 +1133,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         homeJob?.cancel()
         moodJob?.cancel()
         searchJob?.cancel()
+        suggestionJob?.cancel()
         lyricsJob?.cancel()
         activePlaylistJob?.cancel()
         artistJob?.cancel()

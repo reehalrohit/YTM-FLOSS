@@ -206,4 +206,24 @@
     <string name="widget_prev">Previous track</string>
     <string name="widget_play_pause">Play or pause</string>
     <string name="widget_next">Next track</string>
+
+    <!-- AMOLED Theme, Export Formats & Suggestions -->
+    <string name="settings_amoled_title">AMOLED Pure Black</string>
+    <string name="settings_amoled_subtitle">Use true #000000 backgrounds for OLED screens</string>
+    <string name="export_format_title">Export Playlist</string>
+    <string name="export_format_json">JSON Backup</string>
+    <string name="export_format_json_desc">Re-importable inside YTM Floss</string>
+    <string name="export_format_m3u">M3U Playlist (.m3u)</string>
+    <string name="export_format_m3u_desc">Compatible with VLC &amp; other media players</string>
+    <string name="export_format_text">Share as Plain Text</string>
+    <string name="export_format_text_desc">Readable track list with links</string>
+    <string name="search_suggestion_fill">Use suggestion</string>
+
+    <!-- Changelog -->
+    <string name="settings_changelog_title">What\'s New</string>
+    <string name="settings_changelog_subtitle">Changelog &amp; recent updates</string>
+    <string name="changelog_title">What\'s New</string>
+    <string name="changelog_got_it">Got it</string>
+    <string name="changelog_releases_button">All Releases</string>
+    <string name="changelog_releases_url" translatable="false">https://github.com/reehalrohit/YTM-FLOSS/releases</string>
 </resources>

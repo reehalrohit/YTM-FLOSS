@@ -113,6 +113,7 @@ fun AboutSheet(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val versionInfo = rememberAppVersionInfo()
     var showLicensesDialog by remember { mutableStateOf(false) }
+    var showChangelogDialog by remember { mutableStateOf(false) }
 
     val githubProfileUrl = stringResource(R.string.about_github_profile_url)
     val githubRepoUrl = stringResource(R.string.about_github_repo_url)
@@ -170,7 +171,10 @@ fun AboutSheet(onDismiss: () -> Unit) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Surface(
                     color = YtmAccent.copy(alpha = 0.2f),
-                    shape = RoundedCornerShape(20.dp)
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable(role = Role.Button) { showChangelogDialog = true }
                 ) {
                     Text(
                         text = stringResource(
@@ -245,6 +249,10 @@ fun AboutSheet(onDismiss: () -> Unit) {
                     .padding(horizontal = 8.dp)
             )
         }
+    }
+
+    if (showChangelogDialog) {
+        ChangelogDialog(onDismiss = { showChangelogDialog = false })
     }
 
     if (showLicensesDialog) {

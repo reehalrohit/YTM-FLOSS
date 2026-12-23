@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🎵 YTM Floss
+# YTM Floss
 
 **A lightweight, ad-free, open-source Android music player powered by YouTube Music.**
 
@@ -13,40 +13,47 @@
 
 ---
 
-## ✨ Features
+## Features
 
-- **Home Feed & Pull-to-Refresh:** Browse Regional & Global YouTube Charts, Quick Picks, mood filters, Speed Dial history, and personalized track recommendations.
-- **Fast Search:** Search YouTube Music songs via [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor) with quick track overflow actions.
-- **Seamless Background Playback:** Powered by `MediaSessionService` with lock-screen, notification, and Bluetooth controls, plus automatic one-shot stream refresh on expired HTTP `403`/`410` links.
-- **Full Queue Management:** Reorder tracks (`Move Up` / `Move Down`), remove items, `Play Next`, and `Add to Queue`.
-- **Local Library & Custom Playlists:** Stored locally in a Room database (with automatic migration from legacy `SharedPreferences`), supporting Liked Songs, Listening History, and full playlist CRUD with track reordering.
-- **Synced & Plain Lyrics:** Powered by [LRCLIB](https://lrclib.net/) with tap-to-seek timing and manual scroll protection.
-- **Dynamic Colors & Gestures:** Palette-based Material 3 accent tinting from album artwork, swipe-down to minimize the full player, and swipe left/right on the mini player to skip tracks.
-- **Customizable Settings:** Charts region selector, audio quality tiers (`High`, `Balanced ~128 kbps`, `Data Saver`), autoplay related toggle, dynamic artwork colors toggle, and clear history.
+- **Home Feed & Mood Filters:** Browse regional and global YouTube Music charts, Quick Picks, mood filters, Speed Dial history, and personalized recommendations with pull-to-refresh.
+- **Smart Search & Artist Pages:** Search songs and artists/channels with live autocomplete suggestions, recent search history, and full artist/channel pages (top songs, albums, videos, playlists).
+- **Resilient Background Playback:** Powered by Media3 (`ExoPlayer` + `MediaLibraryService`) with lock-screen/Bluetooth controls, 128 MB audio caching, next-track prefetch, multi-stage HTTP `403` / `UNPLAYABLE` stream recovery, Skip Silence, playback speed, sleep timer, and system equalizer shortcut.
+- **Queue Persistence & Editing:** Reorder (`Move Up` / `Move Down`), remove, `Play Next`, and `Add to Queue`, with the active queue and resume position restored across app restarts.
+- **Local Library & Custom Playlists:** Room-backed Liked Songs, Listening History, Offline Downloads, and custom playlists with track reordering.
+- **Account Login & Sync (Optional):** Sign in via YouTube Music WebView or cookie header (encrypted on-device with Android Keystore AES-256-GCM) to sync likes, playlists, and listening history.
+- **Offline Downloads:** Download tracks for offline-first playback directly from local storage with progress tracking and storage usage display.
+- **Backup, Export & Import:** Zero-permission Storage Access Framework (SAF) export/restore for full library backups (JSON — never exports cookies or local paths), plus playlist export as **JSON**, **M3U (`.m3u`)**, or **Plain Text**.
+- **Home Screen Widget:** Dark playback widget with cached rounded album artwork, track/artist info, and play/pause/previous/next controls.
+- **Android Auto Support:** `MediaLibraryService` / `MediaBrowserService` browsing for Liked Songs, Recently Played, Downloads, and Playlists, plus `MEDIA_PLAY_FROM_SEARCH` voice search.
+- **Deep Links & Share Sheet:** Open `music.youtube.com`, `youtube.com`, and `youtu.be` track, playlist, and channel links directly in the app.
+- **Synced Lyrics & Dynamic UI:** [LRCLIB](https://lrclib.net/) synced lyrics with tap-to-seek, album-art dynamic accent colors, optional **AMOLED Pure Black** mode, and swipe gestures.
+- **On-Device Crash Reports & About:** Local, secret-redacted crash logs with device diagnostics and one-tap sharing or GitHub issue reporting. Zero telemetry.
 
 ---
 
-## 📥 Installation
+## Installation
 
 1. Visit the [**Releases**](https://github.com/reehalrohit/YTM-FLOSS/releases) page.
 2. Download the latest `.apk` file to your Android device.
-3. Enable **Install from unknown sources** if prompted, then install and enjoy.
+3. Enable **Install from unknown sources** if prompted, then install.
+
+> Community updates: [t.me/modzone01](https://t.me/modzone01)
 
 ---
 
-## 🛠️ Tech Stack
+## Tech Stack
 
 | Layer | Technology |
 | :--- | :--- |
-| **UI & Design** | Jetpack Compose, Material 3, AndroidX Palette |
-| **Audio Engine** | AndroidX Media3 (ExoPlayer & `MediaSessionService`) |
-| **Extraction** | [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor) |
-| **Local Storage** | Room Database |
+| **UI & Design** | Jetpack Compose, Material 3, Coil, AndroidX Palette |
+| **Audio & Auto** | AndroidX Media3 (ExoPlayer, `MediaLibraryService`, OkHttp DataSource, Cache) |
+| **Extraction** | [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor) (`v0.27.1`) |
+| **Local Storage** | Room Database, Encrypted Keystore preferences, SAF JSON/M3U |
 | **Lyrics** | [LRCLIB](https://lrclib.net/) |
 
 ---
 
-## ⚙️ Build from Source
+## Build from Source
 
 ### Requirements
 
@@ -57,14 +64,14 @@
 ### Clone & Build
 
 ```bash
-git clone [https://github.com/reehalrohit/YTM-FLOSS.git](https://github.com/reehalrohit/YTM-FLOSS.git)
+git clone https://github.com/reehalrohit/YTM-FLOSS.git
 cd YTM-FLOSS
 ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease
 ```
 
 ### Signed Release Builds
 
-Set the following environment variables locally, or configure matching GitHub Actions repository secrets for tag-triggered releases via `.github/workflows/release.yml`:
+Tagging a commit `v*` triggers `.github/workflows/release.yml`, which runs tests, lint, builds the R8-shrunk release APK, and publishes a GitHub Release. Configure these secrets to produce signed APKs automatically:
 
 | Variable / Secret | Description |
 | :--- | :--- |
@@ -73,7 +80,7 @@ Set the following environment variables locally, or configure matching GitHub Ac
 | `RELEASE_KEY_ALIAS` | Signing key alias |
 | `RELEASE_KEY_PASSWORD` | Signing key password |
 
-You can optionally override the `applicationId` at build time:
+You can optionally override `applicationId` at build time:
 
 ```bash
 ./gradlew assembleRelease -PappId=io.github.you.ytmfloss
@@ -81,12 +88,14 @@ You can optionally override the `applicationId` at build time:
 
 ---
 
-## ⚠️ Disclaimer
+## Privacy & Disclaimer
 
-This project is an independent, open-source client and is not affiliated with, endorsed by, or connected to Google LLC or YouTube. All content is streamed directly from publicly accessible sources.
+All audio, metadata, lyrics, and optional account sync requests go directly from your device to YouTube / LRCLIB. Session cookies are encrypted with Android Keystore and never included in backups or crash reports.
+
+This project is an independent, open-source client and is not affiliated with, endorsed by, or connected to Google LLC or YouTube.
 
 ---
 
-## 📄 License
+## License
 
-This project is licensed under the **GNU General Public License v3.0** — see the [LICENSE](LICENSE) file for full details.
+Licensed under the **GNU General Public License v3.0** — see [LICENSE](LICENSE) for details.

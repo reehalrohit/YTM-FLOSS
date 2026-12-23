@@ -51,20 +51,51 @@ import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
 import kotlin.math.roundToInt
 
-val YtmBg = Color(0xFF0A0A0E)
-val YtmSurface = Color(0xFF15151E)
-val YtmSurfaceElevated = Color(0xFF21212E)
+private val YtmStandardBg = Color(0xFF0A0A0E)
+private val YtmStandardSurface = Color(0xFF15151E)
+private val YtmStandardSurfaceElevated = Color(0xFF21212E)
+
+private val YtmAmoledBg = Color(0xFF000000)
+private val YtmAmoledSurface = Color(0xFF0A0A0C)
+private val YtmAmoledSurfaceElevated = Color(0xFF16161A)
+
 val YtmAccent = Color(0xFFFF2E55)
 val YtmSubtext = Color(0xFFA2A2B5)
+
+private var isAmoledActive by mutableStateOf(false)
+
+fun applyAmoledTheme(enabled: Boolean) {
+    isAmoledActive = enabled
+}
+
+val YtmBg: Color
+    get() = if (isAmoledActive) YtmAmoledBg else YtmStandardBg
+
+val YtmSurface: Color
+    get() = if (isAmoledActive) YtmAmoledSurface else YtmStandardSurface
+
+val YtmSurfaceElevated: Color
+    get() = if (isAmoledActive) YtmAmoledSurfaceElevated else YtmStandardSurfaceElevated
 
 val YtmDarkScheme = darkColorScheme(
     primary = YtmAccent,
     onPrimary = Color.White,
-    background = YtmBg,
+    background = YtmStandardBg,
     onBackground = Color.White,
-    surface = YtmSurface,
+    surface = YtmStandardSurface,
     onSurface = Color.White,
-    surfaceVariant = YtmSurfaceElevated,
+    surfaceVariant = YtmStandardSurfaceElevated,
+    onSurfaceVariant = YtmSubtext
+)
+
+val YtmAmoledScheme = darkColorScheme(
+    primary = YtmAccent,
+    onPrimary = Color.White,
+    background = YtmAmoledBg,
+    onBackground = Color.White,
+    surface = YtmAmoledSurface,
+    onSurface = Color.White,
+    surfaceVariant = YtmAmoledSurfaceElevated,
     onSurfaceVariant = YtmSubtext
 )
 

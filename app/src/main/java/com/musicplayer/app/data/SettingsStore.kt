@@ -27,7 +27,8 @@ data class AppSettings(
     val audioQuality: AudioQuality = AudioQuality.HIGH,
     val autoplayRelated: Boolean = true,
     val dynamicColors: Boolean = true,
-    val skipSilence: Boolean = false
+    val skipSilence: Boolean = false,
+    val amoledTheme: Boolean = false
 ) {
     val region: ChartRegion
         get() = SUPPORTED_REGIONS.firstOrNull { it.code == regionCode } ?: SUPPORTED_REGIONS.first()
@@ -137,12 +138,14 @@ class SettingsStore private constructor(context: Context) {
         val autoplay = prefs.getBoolean(KEY_AUTOPLAY, true)
         val dynamicColors = prefs.getBoolean(KEY_DYNAMIC_COLORS, true)
         val skipSilence = prefs.getBoolean(KEY_SKIP_SILENCE, false)
+        val amoledTheme = prefs.getBoolean(KEY_AMOLED_THEME, false)
         return AppSettings(
             regionCode = regionCode,
             audioQuality = audioQuality,
             autoplayRelated = autoplay,
             dynamicColors = dynamicColors,
-            skipSilence = skipSilence
+            skipSilence = skipSilence,
+            amoledTheme = amoledTheme
         )
     }
 
@@ -153,6 +156,7 @@ class SettingsStore private constructor(context: Context) {
             putBoolean(KEY_AUTOPLAY, updated.autoplayRelated)
             putBoolean(KEY_DYNAMIC_COLORS, updated.dynamicColors)
             putBoolean(KEY_SKIP_SILENCE, updated.skipSilence)
+            putBoolean(KEY_AMOLED_THEME, updated.amoledTheme)
         }
         _settings.value = updated
     }
@@ -178,6 +182,10 @@ class SettingsStore private constructor(context: Context) {
         persistAndEmit(_settings.value.copy(skipSilence = enabled))
     }
 
+    fun setAmoledTheme(enabled: Boolean) {
+        persistAndEmit(_settings.value.copy(amoledTheme = enabled))
+    }
+
     companion object {
         private const val PREFS_NAME = "ytm_floss_settings"
         private const val KEY_REGION = "region_code"
@@ -185,6 +193,7 @@ class SettingsStore private constructor(context: Context) {
         private const val KEY_AUTOPLAY = "autoplay_related"
         private const val KEY_DYNAMIC_COLORS = "dynamic_colors"
         private const val KEY_SKIP_SILENCE = "skip_silence"
+        private const val KEY_AMOLED_THEME = "amoled_theme"
 
         @Volatile
         private var instance: SettingsStore? = null
