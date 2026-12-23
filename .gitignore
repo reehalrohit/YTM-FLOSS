@@ -17,6 +17,9 @@ captures/
 *.jks
 *.keystore
 *.p12
+keystore.properties
+*.b64
+*.base64
 
 # Misc
 .DS_Store
