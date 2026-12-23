@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -195,6 +196,28 @@ class LibraryStore(context: Context) {
                 dao.addTrackToPlaylist(playlistId, track)
             }
         }
+
+    // --- One-shot reads for Backup / Export & Android Auto ---
+
+    suspend fun getLikedTracksOnce(): List<TrackItem> = withContext(Dispatchers.IO) {
+        dao.observeLikedTracks().first().map { it.toTrackItem() }
+    }
+
+    suspend fun getRecentTracksOnce(): List<TrackItem> = withContext(Dispatchers.IO) {
+        dao.observeRecentTracks().first().map { it.toTrackItem() }
+    }
+
+    suspend fun getPlaylistsOnce(): List<PlaylistSummary> = withContext(Dispatchers.IO) {
+        dao.observePlaylists().first()
+    }
+
+    suspend fun getPlaylistTracksOnce(playlistId: Long): List<TrackItem> = withContext(Dispatchers.IO) {
+        dao.getPlaylistTracks(playlistId).map { it.toTrackItem() }
+    }
+
+    suspend fun getDownloadsOnce(): List<TrackItem> = withContext(Dispatchers.IO) {
+        dao.observeDownloads().first().map { it.toTrackItem() }
+    }
 
     private fun readLegacyList(raw: String?): List<TrackItem> {
         if (raw.isNullOrBlank()) return emptyList()

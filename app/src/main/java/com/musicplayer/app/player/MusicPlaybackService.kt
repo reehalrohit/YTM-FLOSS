@@ -21,23 +21,29 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
+import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
 import com.musicplayer.app.MainActivity
 import com.musicplayer.app.data.AudioCacheProvider
 import com.musicplayer.app.data.AudioStreamCandidate
 import com.musicplayer.app.data.DownloadManager
 import com.musicplayer.app.data.InnerTubeStreamFallback
+import com.musicplayer.app.data.LibraryStore
 import com.musicplayer.app.data.OkHttpDownloader
 import com.musicplayer.app.data.SettingsStore
 import com.musicplayer.app.data.TrackDetails
 import com.musicplayer.app.data.TrackItem
 import com.musicplayer.app.data.YtAccountStore
 import com.musicplayer.app.data.YtMusicRepository
+import com.musicplayer.app.widget.MusicWidgetProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,18 +55,22 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 @OptIn(UnstableApi::class)
-class MusicPlaybackService : MediaSessionService() {
+class MusicPlaybackService : MediaLibraryService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val repository by lazy { YtMusicRepository() }
+    private val libraryStore by lazy { LibraryStore(this) }
     private val settingsStore by lazy { SettingsStore.getInstance(this) }
     private val downloadManager by lazy { DownloadManager.getInstance(this) }
 
-    private var mediaSession: MediaSession? = null
+    private var mediaSession: MediaLibrarySession? = null
     private var exoPlayer: ExoPlayer? = null
     private var resolveJob: Job? = null
     private var prefetchJob: Job? = null
     private var sleepTimerJob: Job? = null
+
+    private var lastAutoSearchQuery: String = ""
+    private var lastAutoSearchResults: List<TrackItem> = emptyList()
 
     private var activeAttemptTrackUrl: String? = null
     private var activeStreamUrl: String? = null
@@ -162,15 +172,38 @@ class MusicPlaybackService : MediaSessionService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        mediaSession = MediaSession.Builder(this, forwardingPlayer)
+        mediaSession = MediaLibrarySession.Builder(this, forwardingPlayer, sessionCallback)
             .setSessionActivity(sessionActivityIntent)
-            .setCallback(sessionCallback)
             .build()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            MusicWidgetProvider.ACTION_PLAY_PAUSE -> {
+                val player = exoPlayer
+                val current = PlaybackStore.state.value
+                if (player != null) {
+                    if (current.playerError != null ||
+                        (current.currentTrack != null && player.mediaItemCount == 0 && !current.isBuffering)
+                    ) {
+                        current.currentTrack?.let { resolveAndPlay(it) }
+                    } else if (player.isPlaying) {
+                        player.pause()
+                    } else {
+                        player.play()
+                    }
+                }
+            }
+            MusicWidgetProvider.ACTION_NEXT -> playNext(autoAdvance = false)
+            MusicWidgetProvider.ACTION_PREV -> playPrevious()
+        }
+        return super.onStartCommand(intent, flags, startId)
     }
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             PlaybackStore.update { it.copy(isPlaying = isPlaying) }
+            MusicWidgetProvider.updateAll(this@MusicPlaybackService)
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -273,12 +306,12 @@ class MusicPlaybackService : MediaSessionService() {
         }
     }
 
-    private val sessionCallback = object : MediaSession.Callback {
+    private val sessionCallback = object : MediaLibrarySession.Callback {
         override fun onConnect(
             session: MediaSession,
             controller: MediaSession.ControllerInfo
         ): MediaSession.ConnectionResult {
-            val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+            val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
                 .add(SessionCommand(PlaybackStore.CMD_PLAY_CURRENT, Bundle.EMPTY))
                 .add(SessionCommand(PlaybackStore.CMD_PLAY_NEXT, Bundle.EMPTY))
                 .add(SessionCommand(PlaybackStore.CMD_PLAY_PREVIOUS, Bundle.EMPTY))
@@ -319,6 +352,200 @@ class MusicPlaybackService : MediaSessionService() {
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
         }
+
+        override fun onGetLibraryRoot(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            params: LibraryParams?
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            val root = buildFolderItem(AutoMediaIds.ROOT, "YTM Floss", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+            return Futures.immediateFuture(LibraryResult.ofItem(root, params))
+        }
+
+        override fun onGetChildren(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            parentId: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            val future = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
+            serviceScope.launch {
+                val items: List<MediaItem> = runCatching {
+                    when (parentId) {
+                        AutoMediaIds.ROOT -> listOf(
+                            buildFolderItem(AutoMediaIds.LIKED, "Liked Songs", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS),
+                            buildFolderItem(AutoMediaIds.RECENT, "Recently Played", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS),
+                            buildFolderItem(AutoMediaIds.DOWNLOADS, "Downloads", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS),
+                            buildFolderItem(AutoMediaIds.PLAYLISTS, "Playlists", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS)
+                        )
+                        AutoMediaIds.LIKED ->
+                            libraryStore.getLikedTracksOnce().map { buildPlayableItem(AutoMediaIds.LIKED, it) }
+                        AutoMediaIds.RECENT ->
+                            libraryStore.getRecentTracksOnce().map { buildPlayableItem(AutoMediaIds.RECENT, it) }
+                        AutoMediaIds.DOWNLOADS ->
+                            libraryStore.getDownloadsOnce().map { buildPlayableItem(AutoMediaIds.DOWNLOADS, it) }
+                        AutoMediaIds.PLAYLISTS ->
+                            libraryStore.getPlaylistsOnce().map { pl ->
+                                buildFolderItem(
+                                    AutoMediaIds.playlistFolderId(pl.id),
+                                    pl.name,
+                                    MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS
+                                )
+                            }
+                        else -> {
+                            val plId = AutoMediaIds.parsePlaylistId(parentId)
+                            if (plId != null) {
+                                libraryStore.getPlaylistTracksOnce(plId)
+                                    .map { buildPlayableItem(parentId, it) }
+                            } else {
+                                emptyList()
+                            }
+                        }
+                    }
+                }.getOrDefault(emptyList())
+
+                val range = AutoMediaIds.paginate(items, page, pageSize)
+                val sliced = if (range.isEmpty()) emptyList() else items.slice(range)
+                future.set(LibraryResult.ofItemList(ImmutableList.copyOf(sliced), params))
+            }
+            return future
+        }
+
+        override fun onGetItem(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            mediaId: String
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            val future = SettableFuture.create<LibraryResult<MediaItem>>()
+            serviceScope.launch {
+                val parsed = AutoMediaIds.parseTrackMediaId(mediaId)
+                if (parsed == null) {
+                    val folder = buildFolderItem(mediaId, "YTM Floss", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+                    future.set(LibraryResult.ofItem(folder, null))
+                    return@launch
+                }
+                val track = loadTracksForAutoSource(parsed.source).firstOrNull { it.url == parsed.url }
+                if (track != null) {
+                    future.set(LibraryResult.ofItem(buildPlayableItem(parsed.source, track), null))
+                } else {
+                    future.set(LibraryResult.ofError(SessionError.ERROR_BAD_VALUE))
+                }
+            }
+            return future
+        }
+
+        override fun onSearch(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            params: LibraryParams?
+        ): ListenableFuture<LibraryResult<Void>> {
+            serviceScope.launch {
+                val trimmed = query.trim()
+                val results = if (trimmed.isNotEmpty()) {
+                    runCatching { repository.searchSongs(trimmed) }.getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                }
+                lastAutoSearchQuery = trimmed
+                lastAutoSearchResults = results
+                session.notifySearchResultChanged(browser, query, results.size, params)
+            }
+            return Futures.immediateFuture(LibraryResult.ofVoid())
+        }
+
+        override fun onGetSearchResult(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            val source = if (query.trim().equals(lastAutoSearchQuery, ignoreCase = true)) {
+                lastAutoSearchResults
+            } else {
+                emptyList()
+            }
+            val items = source.map { buildPlayableItem(AutoMediaIds.SEARCH, it) }
+            val range = AutoMediaIds.paginate(items, page, pageSize)
+            val sliced = if (range.isEmpty()) emptyList() else items.slice(range)
+            return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(sliced), params))
+        }
+
+        override fun onSetMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: MutableList<MediaItem>,
+            startIndex: Int,
+            startPositionMs: Long
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val target = mediaItems.getOrNull(startIndex.coerceAtLeast(0)) ?: mediaItems.firstOrNull()
+            val parsed = target?.let { AutoMediaIds.parseTrackMediaId(it.mediaId) }
+            if (parsed != null) {
+                serviceScope.launch {
+                    val queue = loadTracksForAutoSource(parsed.source)
+                    val track = queue.firstOrNull { it.url == parsed.url }
+                        ?: TrackItem(
+                            title = target.mediaMetadata.title?.toString().orEmpty().ifBlank { "Unknown Title" },
+                            artist = target.mediaMetadata.artist?.toString().orEmpty().ifBlank { "Unknown Artist" },
+                            url = parsed.url,
+                            thumbnailUrl = target.mediaMetadata.artworkUri?.toString(),
+                            durationSeconds = 0L
+                        )
+                    PlaybackStore.prepareTrack(track, queue.ifEmpty { listOf(track) })
+                    resolveAndPlay(track, startPositionMs = startPositionMs.coerceAtLeast(0L))
+                }
+                return Futures.immediateFuture(
+                    MediaSession.MediaItemsWithStartPosition(emptyList(), 0, 0L)
+                )
+            }
+            return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+        }
+    }
+
+    private suspend fun loadTracksForAutoSource(source: String): List<TrackItem> =
+        runCatching {
+            when (source) {
+                AutoMediaIds.LIKED -> libraryStore.getLikedTracksOnce()
+                AutoMediaIds.RECENT -> libraryStore.getRecentTracksOnce()
+                AutoMediaIds.DOWNLOADS -> libraryStore.getDownloadsOnce()
+                AutoMediaIds.SEARCH -> lastAutoSearchResults
+                else -> {
+                    val plId = AutoMediaIds.parsePlaylistId(source)
+                    if (plId != null) libraryStore.getPlaylistTracksOnce(plId) else emptyList()
+                }
+            }
+        }.getOrDefault(emptyList())
+
+    private fun buildFolderItem(id: String, title: String, mediaType: Int): MediaItem {
+        val metadata = MediaMetadata.Builder()
+            .setTitle(title)
+            .setIsBrowsable(true)
+            .setIsPlayable(false)
+            .setMediaType(mediaType)
+            .build()
+        return MediaItem.Builder()
+            .setMediaId(id)
+            .setMediaMetadata(metadata)
+            .build()
+    }
+
+    private fun buildPlayableItem(source: String, track: TrackItem): MediaItem {
+        val metadata = MediaMetadata.Builder()
+            .setTitle(track.title)
+            .setArtist(track.artist)
+            .setArtworkUri(track.thumbnailUrl?.let(Uri::parse))
+            .setIsBrowsable(false)
+            .setIsPlayable(true)
+            .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+            .build()
+        return MediaItem.Builder()
+            .setMediaId(AutoMediaIds.trackMediaId(source, track.url))
+            .setMediaMetadata(metadata)
+            .build()
     }
 
     private fun resetRetryState(trackUrl: String) {
@@ -369,6 +596,7 @@ class MusicPlaybackService : MediaSessionService() {
                 playerError = null
             )
         }
+        MusicWidgetProvider.updateAll(this@MusicPlaybackService)
         exoPlayer?.apply {
             if (startPositionMs > 0L) setMediaItem(mediaItem, startPositionMs) else setMediaItem(mediaItem)
             setPlaybackParameters(PlaybackParameters(PlaybackStore.state.value.playbackSpeed))
@@ -437,6 +665,7 @@ class MusicPlaybackService : MediaSessionService() {
                                 playerError = null
                             )
                         }
+                        MusicWidgetProvider.updateAll(this@MusicPlaybackService)
 
                         exoPlayer?.apply {
                             if (startPositionMs > 0L) setMediaItem(mediaItem, startPositionMs) else setMediaItem(mediaItem)
@@ -508,6 +737,7 @@ class MusicPlaybackService : MediaSessionService() {
                         playerError = null
                     )
                 }
+                MusicWidgetProvider.updateAll(this@MusicPlaybackService)
 
                 exoPlayer?.apply {
                     if (startPositionMs > 0L) {
@@ -605,7 +835,7 @@ class MusicPlaybackService : MediaSessionService() {
         }
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
         return mediaSession
     }
 

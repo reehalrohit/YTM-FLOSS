@@ -188,4 +188,22 @@
     <string name="crash_reports_share_subject">YTM Floss Crash Report</string>
     <string name="crash_reports_diagnostics_subject">YTM Floss Diagnostic Report</string>
     <string name="crash_reports_share_error">No app available to share this report</string>
+
+    <!-- Backup & Export/Import -->
+    <string name="settings_backup_export_title">Export Backup</string>
+    <string name="settings_backup_export_subtitle">Save liked songs, playlists &amp; settings as JSON</string>
+    <string name="settings_backup_import_title">Restore Backup / Import Playlist</string>
+    <string name="settings_backup_import_subtitle">Merge a saved JSON backup or playlist file</string>
+    <string name="action_export">Export playlist</string>
+    <string name="action_import">Import</string>
+    <string name="backup_export_success">Backup saved</string>
+    <string name="backup_export_error">Could not save backup file</string>
+    <string name="backup_import_error">Could not read backup file</string>
+
+    <!-- Home Screen Widget -->
+    <string name="widget_description">Control YTM Floss playback from your home screen</string>
+    <string name="widget_idle_subtitle">Tap to open music</string>
+    <string name="widget_prev">Previous track</string>
+    <string name="widget_play_pause">Play or pause</string>
+    <string name="widget_next">Next track</string>
 </resources>
