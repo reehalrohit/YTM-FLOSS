@@ -71,13 +71,13 @@ cd YTM-FLOSS
 
 ### Signed Release Builds
 
-Tagging a commit `v*` triggers `.github/workflows/release.yml`, and every push to `main` refreshes the rolling `nightly` pre-release via `.github/workflows/build-apk.yml`. Run the interactive helper locally (never commit `.jks` files or passwords) to generate a release keystore and upload all 4 GitHub Actions secrets at once:
+Tagging a commit `v*` triggers `.github/workflows/release.yml`, and every push to `main` refreshes the rolling `nightly` pre-release via `.github/workflows/build-apk.yml`. **Signed release APKs are required for both `v*` tags and `main` nightly releases** (pull request checks remain unsigned). Run the interactive helper locally (never commit `.jks` files or passwords) to generate a release keystore and upload all 4 GitHub Actions secrets at once:
 
 ```bash
 ./scripts/setup-signing.sh
 ```
 
-Or configure the secrets manually (both CI workflows fail fast if only some are set, and verify the APK signature with `apksigner` when signed):
+Or configure the secrets manually (both CI workflows fail fast if any secret is missing, and verify the APK signature with `apksigner`):
 
 | Variable / Secret | Description |
 | :--- | :--- |
