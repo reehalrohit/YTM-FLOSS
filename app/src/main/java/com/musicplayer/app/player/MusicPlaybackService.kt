@@ -37,9 +37,12 @@ import com.musicplayer.app.data.AudioStreamCandidate
 import com.musicplayer.app.data.DownloadManager
 import com.musicplayer.app.data.InnerTubeStreamFallback
 import com.musicplayer.app.data.LibraryStore
+import com.musicplayer.app.data.LocalAudioScanner
 import com.musicplayer.app.data.OkHttpDownloader
 import com.musicplayer.app.data.QueuePersistenceStore
 import com.musicplayer.app.data.SettingsStore
+import com.musicplayer.app.data.SkipSegment
+import com.musicplayer.app.data.SponsorBlockClient
 import com.musicplayer.app.data.TrackDetails
 import com.musicplayer.app.data.TrackItem
 import com.musicplayer.app.data.YtAccountStore
@@ -77,6 +80,54 @@ class MusicPlaybackService : MediaLibraryService() {
     private var resolveJob: Job? = null
     private var prefetchJob: Job? = null
     private var sleepTimerJob: Job? = null
+    private var sponsorBlockFetchJob: Job? = null
+    private var sponsorBlockMonitorJob: Job? = null
+
+    private var activeSkipSegments: List<SkipSegment> = emptyList()
+    private val skippedSegmentStarts = mutableSetOf<Long>()
+
+    private fun resetSponsorBlock() {
+        sponsorBlockFetchJob?.cancel()
+        sponsorBlockMonitorJob?.cancel()
+        activeSkipSegments = emptyList()
+        skippedSegmentStarts.clear()
+    }
+
+    private fun scheduleSponsorBlockFetch(trackUrl: String) {
+        resetSponsorBlock()
+        if (!settingsStore.settings.value.sponsorBlockEnabled) return
+        if (LocalAudioScanner.isLocalContentUri(trackUrl)) return
+        val videoId = YtAccountStore.extractVideoIdFromUrl(trackUrl) ?: return
+        sponsorBlockFetchJob = serviceScope.launch {
+            val segments = SponsorBlockClient.fetchMusicOfftopicSegments(videoId)
+            if (activeAttemptTrackUrl == trackUrl && segments.isNotEmpty()) {
+                activeSkipSegments = segments
+                if (exoPlayer?.isPlaying == true) startSponsorBlockMonitor()
+            }
+        }
+    }
+
+    private fun startSponsorBlockMonitor() {
+        sponsorBlockMonitorJob?.cancel()
+        if (!settingsStore.settings.value.sponsorBlockEnabled || activeSkipSegments.isEmpty()) return
+        sponsorBlockMonitorJob = serviceScope.launch {
+            while (true) {
+                val player = exoPlayer
+                if (player != null && player.isPlaying && settingsStore.settings.value.sponsorBlockEnabled) {
+                    val seg = SponsorBlockClient.findSegmentToSkip(
+                        segments = activeSkipSegments,
+                        positionMs = player.currentPosition,
+                        skippedStarts = skippedSegmentStarts
+                    )
+                    if (seg != null) {
+                        skippedSegmentStarts.add(seg.startMs)
+                        player.seekTo(seg.endMs)
+                    }
+                }
+                delay(500L)
+            }
+        }
+    }
 
     private var lastAutoSearchQuery: String = ""
     private var lastAutoSearchResults: List<TrackItem> = emptyList()
@@ -212,7 +263,12 @@ class MusicPlaybackService : MediaLibraryService() {
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             PlaybackStore.update { it.copy(isPlaying = isPlaying) }
-            if (!isPlaying) persistCurrentQueue()
+            if (isPlaying) {
+                startSponsorBlockMonitor()
+            } else {
+                sponsorBlockMonitorJob?.cancel()
+                persistCurrentQueue()
+            }
             MusicWidgetProvider.updateAll(this@MusicPlaybackService)
         }
 
@@ -631,8 +687,57 @@ class MusicPlaybackService : MediaLibraryService() {
         }
         resolveJob?.cancel()
         prefetchJob?.cancel()
+        resetSponsorBlock()
         resolveJob = serviceScope.launch {
             try {
+                // Local device audio (MediaStore content:// URI)
+                if (LocalAudioScanner.isLocalContentUri(track.url)) {
+                    val localDetails = TrackDetails(
+                        title = track.title,
+                        artist = track.artist,
+                        url = track.url,
+                        thumbnailUrl = track.thumbnailUrl,
+                        durationSeconds = track.durationSeconds,
+                        viewCount = -1L,
+                        likeCount = -1L,
+                        uploadDate = "Local Device",
+                        description = "Playing directly from device storage.",
+                        audioBitrateKbps = 0,
+                        audioFormat = "Local Audio",
+                        uploaderUrl = null
+                    )
+                    val metadata = MediaMetadata.Builder()
+                        .setTitle(track.title)
+                        .setArtist(track.artist)
+                        .setArtworkUri(track.thumbnailUrl?.let(Uri::parse))
+                        .build()
+                    val mediaItem = MediaItem.Builder()
+                        .setUri(Uri.parse(track.url))
+                        .setMediaMetadata(metadata)
+                        .build()
+
+                    PlaybackStore.update { state ->
+                        val updatedIndex = state.queue.indexOfFirst { it.url == track.url }.coerceAtLeast(0)
+                        state.copy(
+                            currentTrack = track,
+                            currentDetails = localDetails,
+                            currentIndex = updatedIndex,
+                            isBuffering = false,
+                            playerError = null
+                        )
+                    }
+                    persistCurrentQueue(effectiveStartMs)
+                    MusicWidgetProvider.updateAll(this@MusicPlaybackService)
+
+                    exoPlayer?.apply {
+                        if (effectiveStartMs > 0L) setMediaItem(mediaItem, effectiveStartMs) else setMediaItem(mediaItem)
+                        setPlaybackParameters(PlaybackParameters(PlaybackStore.state.value.playbackSpeed))
+                        prepare()
+                        play()
+                    }
+                    return@launch
+                }
+
                 // Offline-first: play directly from downloaded file if available
                 if (!isRetry) {
                     val local = downloadManager.getPlayableLocalEntity(track.url)
@@ -684,6 +789,7 @@ class MusicPlaybackService : MediaLibraryService() {
                         }
                         persistCurrentQueue(effectiveStartMs)
                         MusicWidgetProvider.updateAll(this@MusicPlaybackService)
+                        scheduleSponsorBlockFetch(offlineTrack.url)
 
                         exoPlayer?.apply {
                             if (effectiveStartMs > 0L) setMediaItem(mediaItem, effectiveStartMs) else setMediaItem(mediaItem)
@@ -757,6 +863,7 @@ class MusicPlaybackService : MediaLibraryService() {
                 }
                 persistCurrentQueue(effectiveStartMs)
                 MusicWidgetProvider.updateAll(this@MusicPlaybackService)
+                scheduleSponsorBlockFetch(updatedTrack.url)
 
                 exoPlayer?.apply {
                     if (effectiveStartMs > 0L) {
@@ -791,6 +898,7 @@ class MusicPlaybackService : MediaLibraryService() {
             else -> null
         } ?: return
 
+        if (LocalAudioScanner.isLocalContentUri(nextTrack.url)) return
         val quality = settingsStore.settings.value.audioQuality
         if (YtMusicRepository.hasCachedPlayback(nextTrack.url, quality)) return
 
@@ -868,6 +976,7 @@ class MusicPlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         persistCurrentQueue()
+        resetSponsorBlock()
         resolveJob?.cancel()
         prefetchJob?.cancel()
         sleepTimerJob?.cancel()

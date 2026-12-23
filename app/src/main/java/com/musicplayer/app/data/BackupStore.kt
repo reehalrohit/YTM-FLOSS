@@ -69,6 +69,8 @@ object BackupCodec {
                     put("dynamicColors", settings.dynamicColors)
                     put("skipSilence", settings.skipSilence)
                     put("amoledTheme", settings.amoledTheme)
+                    put("sponsorBlockEnabled", settings.sponsorBlockEnabled)
+                    put("wifiOnlyDownloads", settings.wifiOnlyDownloads)
                 }
             )
         }
@@ -162,7 +164,9 @@ object BackupCodec {
                     autoplayRelated = s.optBoolean("autoplayRelated", true),
                     dynamicColors = s.optBoolean("dynamicColors", true),
                     skipSilence = s.optBoolean("skipSilence", false),
-                    amoledTheme = s.optBoolean("amoledTheme", false)
+                    amoledTheme = s.optBoolean("amoledTheme", false),
+                    sponsorBlockEnabled = s.optBoolean("sponsorBlockEnabled", false),
+                    wifiOnlyDownloads = s.optBoolean("wifiOnlyDownloads", false)
                 )
             }
             LibraryBackup(

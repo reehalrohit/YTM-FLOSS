@@ -23,6 +23,9 @@ import com.musicplayer.app.data.DeepLinkTarget
 import com.musicplayer.app.data.DownloadManager
 import com.musicplayer.app.data.DownloadedTrackEntity
 import com.musicplayer.app.data.LibraryStore
+import com.musicplayer.app.data.ListeningStatsStore
+import com.musicplayer.app.data.ListeningStatsSummary
+import com.musicplayer.app.data.LocalAudioScanner
 import com.musicplayer.app.data.LyricsRepository
 import com.musicplayer.app.data.LyricsResult
 import com.musicplayer.app.data.PlaylistSummary
@@ -77,6 +80,9 @@ data class PlayerUiState(
     val downloads: List<DownloadedTrackEntity> = emptyList(),
     val downloadedUrls: Set<String> = emptySet(),
     val downloadingProgress: Map<String, Int> = emptyMap(),
+    val localTracks: List<TrackItem> = emptyList(),
+    val isLoadingLocal: Boolean = false,
+    val listeningStats: ListeningStatsSummary = ListeningStatsSummary(),
 
     val query: String = "",
     val searchFilter: Int = 0, // 0 = Songs, 1 = Artists
@@ -137,12 +143,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val accountStore = YtAccountStore.getInstance(application)
     private val syncClient = YtMusicSyncClient(accountStore, libraryStore)
     private val queuePersistenceStore = QueuePersistenceStore.getInstance(application)
+    private val listeningStatsStore = ListeningStatsStore.getInstance(application)
 
     private val _uiState = MutableStateFlow(
         PlayerUiState(
             settings = settingsStore.settings.value,
             accountState = accountStore.accountState.value,
-            searchHistory = searchHistoryStore.history.value
+            searchHistory = searchHistoryStore.history.value,
+            listeningStats = listeningStatsStore.summary.value
         )
     )
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
@@ -156,6 +164,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var pendingSleepMinutes: Int? = null
     private var pendingSkipSilence: Boolean? = null
     private var lastLyricsTrackUrl: String? = null
+    private var lastRecordedStatKey: String? = null
 
     private var homeJob: Job? = null
     private var moodJob: Job? = null
@@ -169,6 +178,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         restorePersistedQueueIfIdle()
         observeSettings()
         observeSearchHistory()
+        observeListeningStats()
         observeAccount()
         observeLibraryDatabase()
         observeDownloads()
@@ -176,6 +186,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         observeProgressWhilePlaying()
         connectMediaController(application)
         loadHome()
+    }
+
+    private fun observeListeningStats() {
+        viewModelScope.launch {
+            listeningStatsStore.summary.collect { summary ->
+                _uiState.update { it.copy(listeningStats = summary) }
+            }
+        }
     }
 
     private fun restorePersistedQueueIfIdle() {
@@ -267,11 +285,18 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private fun observePlaybackStore() {
         viewModelScope.launch {
             PlaybackStore.state.collect { playback ->
-                val trackChanged = playback.currentTrack?.url != lastLyricsTrackUrl
-                if (trackChanged && playback.currentTrack != null) {
-                    lastLyricsTrackUrl = playback.currentTrack.url
-                    loadLyrics(playback.currentTrack.title, playback.currentTrack.artist)
-                    viewModelScope.launch { libraryStore.recordRecent(playback.currentTrack) }
+                val curTrack = playback.currentTrack
+                val trackChanged = curTrack?.url != lastLyricsTrackUrl
+                if (trackChanged && curTrack != null) {
+                    lastLyricsTrackUrl = curTrack.url
+                    loadLyrics(curTrack.title, curTrack.artist)
+                    if (!LocalAudioScanner.isLocalContentUri(curTrack.url)) {
+                        viewModelScope.launch { libraryStore.recordRecent(curTrack) }
+                    }
+                }
+                if (curTrack != null && playback.isPlaying && curTrack.url != lastRecordedStatKey) {
+                    lastRecordedStatKey = curTrack.url
+                    listeningStatsStore.recordPlay(curTrack)
                 }
 
                 _uiState.update { state ->
@@ -672,15 +697,23 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    // --- Offline Downloads ---
+    // --- Offline Downloads & Local Audio ---
 
     fun downloadTrack(track: TrackItem) {
+        if (LocalAudioScanner.isLocalContentUri(track.url)) {
+            showMessage("Already stored on this device")
+            return
+        }
         if (_uiState.value.downloadedUrls.contains(track.url)) {
             showMessage("Already downloaded")
             return
         }
         if (_uiState.value.downloadingProgress.containsKey(track.url)) {
             showMessage("Download in progress")
+            return
+        }
+        if (settingsStore.settings.value.wifiOnlyDownloads && !downloadManager.isOnUnmeteredNetwork()) {
+            showMessage("Connect to Wi-Fi to download (Wi-Fi Only is enabled)")
             return
         }
         showMessage("Downloading: ${track.title}")
@@ -694,6 +727,51 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 showMessage(err.message ?: "Download failed")
             }
         }
+    }
+
+    fun downloadAllTracks(tracks: List<TrackItem>) {
+        if (tracks.isEmpty()) return
+        if (settingsStore.settings.value.wifiOnlyDownloads && !downloadManager.isOnUnmeteredNetwork()) {
+            showMessage("Connect to Wi-Fi to download (Wi-Fi Only is enabled)")
+            return
+        }
+        val downloadable = tracks.count { t ->
+            !LocalAudioScanner.isLocalContentUri(t.url) &&
+                t.url !in _uiState.value.downloadedUrls &&
+                !_uiState.value.downloadingProgress.containsKey(t.url)
+        }
+        if (downloadable == 0) {
+            showMessage("All tracks are already downloaded")
+            return
+        }
+        showMessage("Downloading $downloadable track${if (downloadable == 1) "" else "s"}…")
+        downloadManager.downloadBatch(
+            tracks = tracks,
+            quality = settingsStore.settings.value.audioQuality,
+            alreadyDownloadedUrls = _uiState.value.downloadedUrls
+        ) { ok, failed, total ->
+            if (total == 0) {
+                showMessage("All tracks are already downloaded")
+            } else if (failed == 0) {
+                showMessage("Downloaded $ok/$total tracks for offline playback")
+            } else {
+                showMessage("Downloaded $ok/$total tracks ($failed failed)")
+            }
+        }
+    }
+
+    fun scanLocalAudio() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingLocal = true) }
+            val tracks = LocalAudioScanner.scan(getApplication())
+            _uiState.update { it.copy(localTracks = tracks, isLoadingLocal = false) }
+        }
+    }
+
+    fun clearListeningStats() {
+        listeningStatsStore.clear()
+        lastRecordedStatKey = null
+        showMessage("Listening stats reset")
     }
 
     fun cancelDownload(trackUrl: String) {
@@ -751,7 +829,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             val liked = libraryStore.toggleLike(track)
             showMessage(if (liked) "Saved to Liked Songs" else "Removed from Liked Songs")
-            if (accountStore.accountState.value.isSignedIn) {
+            if (accountStore.accountState.value.isSignedIn && !LocalAudioScanner.isLocalContentUri(track.url)) {
                 launch { syncClient.syncLikeStatus(track.url, liked) }
             }
         }
@@ -893,6 +971,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     settingsStore.setDynamicColors(s.dynamicColors)
                     setSkipSilence(s.skipSilence)
                     settingsStore.setAmoledTheme(s.amoledTheme)
+                    settingsStore.setSponsorBlockEnabled(s.sponsorBlockEnabled)
+                    settingsStore.setWifiOnlyDownloads(s.wifiOnlyDownloads)
                 }
                 RestoreSummary(
                     likedImported = backup.likedTracks.size,
@@ -997,6 +1077,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setAmoledTheme(enabled: Boolean) {
         settingsStore.setAmoledTheme(enabled)
+    }
+
+    fun setSponsorBlockEnabled(enabled: Boolean) {
+        settingsStore.setSponsorBlockEnabled(enabled)
+    }
+
+    fun setWifiOnlyDownloads(enabled: Boolean) {
+        settingsStore.setWifiOnlyDownloads(enabled)
     }
 
     fun setSkipSilence(enabled: Boolean) {

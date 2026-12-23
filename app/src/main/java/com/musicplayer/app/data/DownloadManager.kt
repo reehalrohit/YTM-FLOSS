@@ -1,6 +1,8 @@
 package com.musicplayer.app.data
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -10,13 +12,19 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.resume
 
 class DownloadManager private constructor(context: Context) {
 
@@ -180,6 +188,58 @@ class DownloadManager private constructor(context: Context) {
         synchronized(activeJobs) { activeJobs[track.url] = job }
     }
 
+    fun isOnUnmeteredNetwork(): Boolean {
+        val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return true
+        val active = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(active) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+    }
+
+    fun downloadBatch(
+        tracks: List<TrackItem>,
+        quality: AudioQuality,
+        alreadyDownloadedUrls: Set<String>,
+        onBatchComplete: (succeeded: Int, failed: Int, total: Int) -> Unit
+    ) {
+        val pending = tracks
+            .distinctBy { it.url }
+            .filter { t ->
+                !LocalAudioScanner.isLocalContentUri(t.url) &&
+                    t.url !in alreadyDownloadedUrls &&
+                    synchronized(activeJobs) { !activeJobs.containsKey(t.url) }
+            }
+        if (pending.isEmpty()) {
+            onBatchComplete(0, 0, 0)
+            return
+        }
+
+        val semaphore = Semaphore(MAX_CONCURRENT_BATCH)
+        val okCount = AtomicInteger(0)
+        val failCount = AtomicInteger(0)
+
+        scope.launch {
+            val jobs = pending.map { track ->
+                launch {
+                    semaphore.withPermit {
+                        val succeeded = suspendCancellableCoroutine<Boolean> { cont ->
+                            downloadTrack(track, quality) { res ->
+                                if (cont.isActive) cont.resume(res.isSuccess)
+                            }
+                        }
+                        if (succeeded) okCount.incrementAndGet() else failCount.incrementAndGet()
+                    }
+                }
+            }
+            jobs.joinAll()
+            withContext(Dispatchers.Main) {
+                onBatchComplete(okCount.get(), failCount.get(), pending.size)
+            }
+        }
+    }
+
     fun cancelDownload(url: String) {
         val job = synchronized(activeJobs) { activeJobs.remove(url) }
         job?.cancel()
@@ -209,6 +269,8 @@ class DownloadManager private constructor(context: Context) {
         }
 
     companion object {
+        private const val MAX_CONCURRENT_BATCH = 2
+
         @Volatile
         private var instance: DownloadManager? = null
 

@@ -226,4 +226,21 @@
     <string name="changelog_got_it">Got it</string>
     <string name="changelog_releases_button">All Releases</string>
     <string name="changelog_releases_url" translatable="false">https://github.com/reehalrohit/YTM-FLOSS/releases</string>
+
+    <!-- SponsorBlock, Batch Downloads, Local Audio & Stats -->
+    <string name="settings_sponsorblock_title">Skip Non-Music (SponsorBlock)</string>
+    <string name="settings_sponsorblock_subtitle">Skip non-music intros, outros &amp; talking sections</string>
+    <string name="settings_wifi_only_title">Wi-Fi Only Downloads</string>
+    <string name="settings_wifi_only_subtitle">Prevent offline downloads over metered mobile data</string>
+    <string name="action_download_all">Download All</string>
+    <string name="library_local_chip">Local (%1$d)</string>
+    <string name="library_local_empty">No local audio files found on this device</string>
+    <string name="library_local_permission_title">Access Local Music</string>
+    <string name="library_local_permission_desc">Allow audio access to browse and play MP3, FLAC, and M4A files saved on your phone.</string>
+    <string name="library_local_permission_button">Grant Access</string>
+    <string name="stats_card_title">Listening Stats</string>
+    <string name="stats_card_summary_fmt">%1$d plays • %2$s listened</string>
+    <string name="stats_top_tracks">Top Tracks</string>
+    <string name="stats_top_artists">Top Artists</string>
+    <string name="stats_clear">Reset</string>
 </resources>
