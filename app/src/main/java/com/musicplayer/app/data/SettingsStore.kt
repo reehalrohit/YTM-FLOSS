@@ -25,6 +25,8 @@ data class ChartRegion(
 data class AppSettings(
     val regionCode: String = DEFAULT_REGION_CODE,
     val audioQuality: AudioQuality = AudioQuality.HIGH,
+    val mobileAudioQuality: AudioQuality = AudioQuality.MEDIUM,
+    val crossfadeSeconds: Int = 0,
     val autoplayRelated: Boolean = true,
     val dynamicColors: Boolean = true,
     val skipSilence: Boolean = false,
@@ -34,6 +36,9 @@ data class AppSettings(
 ) {
     val region: ChartRegion
         get() = SUPPORTED_REGIONS.firstOrNull { it.code == regionCode } ?: SUPPORTED_REGIONS.first()
+
+    fun effectiveAudioQuality(isUnmetered: Boolean): AudioQuality =
+        if (isUnmetered) audioQuality else mobileAudioQuality
 
     companion object {
         val SUPPORTED_REGIONS = listOf(
@@ -137,6 +142,10 @@ class SettingsStore private constructor(context: Context) {
         val qualityName = prefs.getString(KEY_AUDIO_QUALITY, AudioQuality.HIGH.name)
         val audioQuality = AudioQuality.entries.firstOrNull { it.name == qualityName }
             ?: AudioQuality.HIGH
+        val mobileQualityName = prefs.getString(KEY_MOBILE_AUDIO_QUALITY, AudioQuality.MEDIUM.name)
+        val mobileAudioQuality = AudioQuality.entries.firstOrNull { it.name == mobileQualityName }
+            ?: AudioQuality.MEDIUM
+        val crossfadeSeconds = prefs.getInt(KEY_CROSSFADE_SECONDS, 0).coerceIn(0, 12)
         val autoplay = prefs.getBoolean(KEY_AUTOPLAY, true)
         val dynamicColors = prefs.getBoolean(KEY_DYNAMIC_COLORS, true)
         val skipSilence = prefs.getBoolean(KEY_SKIP_SILENCE, false)
@@ -146,6 +155,8 @@ class SettingsStore private constructor(context: Context) {
         return AppSettings(
             regionCode = regionCode,
             audioQuality = audioQuality,
+            mobileAudioQuality = mobileAudioQuality,
+            crossfadeSeconds = crossfadeSeconds,
             autoplayRelated = autoplay,
             dynamicColors = dynamicColors,
             skipSilence = skipSilence,
@@ -159,6 +170,8 @@ class SettingsStore private constructor(context: Context) {
         prefs.edit {
             putString(KEY_REGION, updated.regionCode)
             putString(KEY_AUDIO_QUALITY, updated.audioQuality.name)
+            putString(KEY_MOBILE_AUDIO_QUALITY, updated.mobileAudioQuality.name)
+            putInt(KEY_CROSSFADE_SECONDS, updated.crossfadeSeconds.coerceIn(0, 12))
             putBoolean(KEY_AUTOPLAY, updated.autoplayRelated)
             putBoolean(KEY_DYNAMIC_COLORS, updated.dynamicColors)
             putBoolean(KEY_SKIP_SILENCE, updated.skipSilence)
@@ -176,6 +189,14 @@ class SettingsStore private constructor(context: Context) {
 
     fun setAudioQuality(quality: AudioQuality) {
         persistAndEmit(_settings.value.copy(audioQuality = quality))
+    }
+
+    fun setMobileAudioQuality(quality: AudioQuality) {
+        persistAndEmit(_settings.value.copy(mobileAudioQuality = quality))
+    }
+
+    fun setCrossfadeSeconds(seconds: Int) {
+        persistAndEmit(_settings.value.copy(crossfadeSeconds = seconds.coerceIn(0, 12)))
     }
 
     fun setAutoplayRelated(enabled: Boolean) {
@@ -206,6 +227,8 @@ class SettingsStore private constructor(context: Context) {
         private const val PREFS_NAME = "ytm_floss_settings"
         private const val KEY_REGION = "region_code"
         private const val KEY_AUDIO_QUALITY = "audio_quality"
+        private const val KEY_MOBILE_AUDIO_QUALITY = "mobile_audio_quality"
+        private const val KEY_CROSSFADE_SECONDS = "crossfade_seconds"
         private const val KEY_AUTOPLAY = "autoplay_related"
         private const val KEY_DYNAMIC_COLORS = "dynamic_colors"
         private const val KEY_SKIP_SILENCE = "skip_silence"

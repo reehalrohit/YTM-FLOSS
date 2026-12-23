@@ -51,12 +51,16 @@ fun SettingsSheet(
     crashReportCount: Int = 0,
     onSelectRegion: (String) -> Unit,
     onSelectAudioQuality: (AudioQuality) -> Unit,
+    onSelectMobileAudioQuality: (AudioQuality) -> Unit,
+    onChangeCrossfadeSeconds: (Int) -> Unit,
     onToggleAutoplay: (Boolean) -> Unit,
     onToggleDynamicColors: (Boolean) -> Unit,
     onToggleSkipSilence: (Boolean) -> Unit,
     onToggleAmoledTheme: (Boolean) -> Unit,
     onToggleSponsorBlock: (Boolean) -> Unit,
     onToggleWifiOnlyDownloads: (Boolean) -> Unit,
+    onOpenScrobbling: () -> Unit,
+    onCheckForUpdates: () -> Unit,
     onClearHistory: () -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
@@ -69,6 +73,7 @@ fun SettingsSheet(
     val scope = rememberCoroutineScope()
     var showRegionPicker by remember { mutableStateOf(false) }
     var showQualityPicker by remember { mutableStateOf(false) }
+    var showMobileQualityPicker by remember { mutableStateOf(false) }
     var cacheBytes by remember { mutableLongStateOf(0L) }
     val versionInfo = rememberAppVersionInfo()
 
@@ -107,11 +112,42 @@ fun SettingsSheet(
                 onClick = { showRegionPicker = true }
             )
             SettingsRow(
-                icon = Icons.Rounded.GraphicEq,
-                title = stringResource(R.string.settings_audio_quality_title),
+                icon = Icons.Rounded.Wifi,
+                title = "Wi-Fi Audio Quality",
                 subtitle = settings.audioQuality.label,
                 onClick = { showQualityPicker = true }
             )
+            SettingsRow(
+                icon = Icons.Rounded.SignalCellularAlt,
+                title = "Mobile Data Audio Quality",
+                subtitle = settings.mobileAudioQuality.label,
+                onClick = { showMobileQualityPicker = true }
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Crossfade", style = MaterialTheme.typography.bodyLarge, color = Color.White)
+                    Text(
+                        text = if (settings.crossfadeSeconds > 0) "${settings.crossfadeSeconds}s" else "Off",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (settings.crossfadeSeconds > 0) YtmAccent else YtmSubtext
+                    )
+                }
+                Slider(
+                    value = settings.crossfadeSeconds.toFloat(),
+                    onValueChange = { onChangeCrossfadeSeconds(it.toInt().coerceIn(0, 12)) },
+                    valueRange = 0f..12f,
+                    steps = 11,
+                    colors = SliderDefaults.colors(thumbColor = YtmAccent, activeTrackColor = YtmAccent)
+                )
+            }
             SettingsSwitchRow(
                 icon = Icons.Rounded.FastForward,
                 title = stringResource(R.string.settings_skip_silence_title),
@@ -179,6 +215,15 @@ fun SettingsSheet(
                 checked = settings.wifiOnlyDownloads,
                 onCheckedChange = onToggleWifiOnlyDownloads
             )
+            SettingsRow(
+                icon = Icons.Rounded.Sync,
+                title = "Scrobbling",
+                subtitle = "ListenBrainz & Last.fm (encrypted on-device)",
+                onClick = {
+                    onDismiss()
+                    onOpenScrobbling()
+                }
+            )
 
             HorizontalDivider(color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 4.dp))
 
@@ -245,6 +290,15 @@ fun SettingsSheet(
                 onClick = {
                     onDismiss()
                     onOpenCrashReports()
+                }
+            )
+            SettingsRow(
+                icon = Icons.Rounded.SystemUpdate,
+                title = "Check for Updates",
+                subtitle = "Current version: v${versionInfo.versionName}",
+                onClick = {
+                    onDismiss()
+                    onCheckForUpdates()
                 }
             )
             SettingsRow(
@@ -363,6 +417,48 @@ fun SettingsSheet(
             },
             confirmButton = {
                 TextButton(onClick = { showQualityPicker = false }) {
+                    Text(stringResource(R.string.action_close), color = YtmSubtext)
+                }
+            }
+        )
+    }
+
+    if (showMobileQualityPicker) {
+        AlertDialog(
+            onDismissRequest = { showMobileQualityPicker = false },
+            containerColor = YtmSurfaceElevated,
+            title = { Text("Mobile Data Audio Quality", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AudioQuality.entries.forEach { quality ->
+                        val selected = quality == settings.mobileAudioQuality
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) YtmAccent.copy(alpha = 0.25f) else YtmSurface)
+                                .clickable(role = Role.Button) {
+                                    onSelectMobileAudioQuality(quality)
+                                    showMobileQualityPicker = false
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = quality.label,
+                                color = if (selected) YtmAccent else Color.White,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (selected) {
+                                Icon(Icons.Rounded.Check, null, tint = YtmAccent, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showMobileQualityPicker = false }) {
                     Text(stringResource(R.string.action_close), color = YtmSubtext)
                 }
             }

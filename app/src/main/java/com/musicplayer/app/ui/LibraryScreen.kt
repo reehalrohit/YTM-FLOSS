@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.musicplayer.app.R
 import com.musicplayer.app.data.DownloadManager
+import com.musicplayer.app.data.LibraryFilter
 import com.musicplayer.app.data.ListeningStatsCodec
 import com.musicplayer.app.data.ListeningStatsSummary
 import com.musicplayer.app.data.PlaylistSummary
@@ -83,6 +84,7 @@ fun LibraryScreen(
 ) {
     val context = LocalContext.current
     var selectedFilter by rememberSaveable { mutableIntStateOf(0) } // 0=Liked, 1=History, 2=Playlists, 3=Downloads, 4=Local
+    var filterQuery by rememberSaveable(selectedFilter) { mutableStateOf("") }
     var showCreatePlaylist by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<PlaylistSummary?>(null) }
 
@@ -268,10 +270,23 @@ fun LibraryScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
+
+            if (selectedFilter != 2) {
+                LibraryFilterBar(
+                    query = filterQuery,
+                    onQueryChange = { filterQuery = it },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
 
             when (selectedFilter) {
                 4 -> {
+                    val filteredLocal = remember(state.localTracks, filterQuery) {
+                        LibraryFilter.filterTracks(state.localTracks, filterQuery)
+                    }
                     if (!hasAudioPermission) {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Column(
@@ -302,10 +317,10 @@ fun LibraryScreen(
                         }
                     } else if (state.isLoadingLocal) {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), color = YtmAccent)
-                    } else if (state.localTracks.isEmpty()) {
+                    } else if (filteredLocal.isEmpty()) {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text(
-                                text = stringResource(R.string.library_local_empty),
+                                text = if (filterQuery.isNotBlank()) "No matching local tracks" else stringResource(R.string.library_local_empty),
                                 color = YtmSubtext,
                                 style = MaterialTheme.typography.bodyMedium,
                                 textAlign = TextAlign.Center,
@@ -317,7 +332,7 @@ fun LibraryScreen(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(bottom = 24.dp)
                         ) {
-                            items(state.localTracks, key = { "loc_${it.url}" }) { track ->
+                            items(filteredLocal, key = { "loc_${it.url}" }) { track ->
                                 TrackListRow(
                                     track = track,
                                     isCurrent = state.currentTrack?.url == track.url,
@@ -326,17 +341,24 @@ fun LibraryScreen(
                                     downloadProgress = null,
                                     onToggleLike = { vm.toggleLike(track) },
                                     onMoreClick = { onTrackMore(track) },
-                                    onClick = { vm.playTrack(track, state.localTracks) }
+                                    onClick = { vm.playTrack(track, filteredLocal) }
                                 )
                             }
                         }
                     }
                 }
                 3 -> {
-                    if (state.downloads.isEmpty()) {
+                    val filteredDownloads = remember(state.downloads, filterQuery) {
+                        val q = filterQuery.trim()
+                        if (q.isEmpty()) state.downloads
+                        else state.downloads.filter {
+                            it.title.contains(q, ignoreCase = true) || it.artist.contains(q, ignoreCase = true)
+                        }
+                    }
+                    if (filteredDownloads.isEmpty()) {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text(
-                                text = stringResource(R.string.library_downloads_empty),
+                                text = if (filterQuery.isNotBlank()) "No matching downloads" else stringResource(R.string.library_downloads_empty),
                                 color = YtmSubtext,
                                 style = MaterialTheme.typography.bodyMedium,
                                 textAlign = TextAlign.Center,
@@ -347,8 +369,8 @@ fun LibraryScreen(
                         val totalBytes = remember(state.downloads) {
                             state.downloads.sumOf { it.fileSizeBytes }
                         }
-                        val offlineTracks = remember(state.downloads) {
-                            state.downloads.map { it.toTrackItem() }
+                        val offlineTracks = remember(filteredDownloads) {
+                            filteredDownloads.map { it.toTrackItem() }
                         }
                         Row(
                             modifier = Modifier
@@ -379,7 +401,7 @@ fun LibraryScreen(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(bottom = 24.dp)
                         ) {
-                            items(state.downloads, key = { "dl_${it.url}" }) { entity ->
+                            items(filteredDownloads, key = { "dl_${it.url}" }) { entity ->
                                 val track = entity.toTrackItem()
                                 val isCurrent = state.currentTrack?.url == track.url
                                 Row(
@@ -492,14 +514,19 @@ fun LibraryScreen(
                     }
                 }
                 else -> {
-                    val tracks = if (selectedFilter == 0) state.likedTracks else state.recentTracks
-                    val showStats = selectedFilter == 1 && !state.listeningStats.isEmpty
+                    val rawTracks = if (selectedFilter == 0) state.likedTracks else state.recentTracks
+                    val tracks = remember(rawTracks, filterQuery) {
+                        LibraryFilter.filterTracks(rawTracks, filterQuery)
+                    }
+                    val showStats = selectedFilter == 1 && !state.listeningStats.isEmpty && filterQuery.isBlank()
                     if (tracks.isEmpty() && !showStats) {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text(
-                                text = stringResource(
-                                    if (selectedFilter == 0) R.string.library_liked_empty else R.string.library_history_empty
-                                ),
+                                text = when {
+                                    filterQuery.isNotBlank() -> "No matching tracks"
+                                    selectedFilter == 0 -> stringResource(R.string.library_liked_empty)
+                                    else -> stringResource(R.string.library_history_empty)
+                                },
                                 color = YtmSubtext,
                                 style = MaterialTheme.typography.bodyMedium,
                                 textAlign = TextAlign.Center,
@@ -648,6 +675,10 @@ private fun PlaylistDetailView(
     onRename: () -> Unit,
     onDelete: () -> Unit
 ) {
+    var playlistQuery by rememberSaveable(playlist.id) { mutableStateOf("") }
+    val filteredTracks = remember(tracks, playlistQuery) {
+        LibraryFilter.filterTracks(tracks, playlistQuery)
+    }
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
@@ -684,6 +715,11 @@ private fun PlaylistDetailView(
                 )
             }
         } else {
+            LibraryFilterBar(
+                query = playlistQuery,
+                onQueryChange = { playlistQuery = it },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            )
             Row(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -703,11 +739,12 @@ private fun PlaylistDetailView(
                     Text(stringResource(R.string.action_download_all), color = Color.White)
                 }
             }
+            val isFiltered = playlistQuery.isNotBlank()
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 24.dp)
             ) {
-                itemsIndexed(tracks, key = { _, t -> "plt_${playlist.id}_${t.url}" }) { index, track ->
+                itemsIndexed(filteredTracks, key = { _, t -> "plt_${playlist.id}_${t.url}" }) { index, track ->
                     val isCurrent = currentTrackUrl == track.url
                     Row(
                         modifier = Modifier
@@ -736,11 +773,13 @@ private fun PlaylistDetailView(
                             )
                             Text(track.artist, style = MaterialTheme.typography.bodySmall, color = YtmSubtext, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        IconButton(onClick = { onMoveUp(index) }, enabled = index > 0, modifier = Modifier.size(36.dp)) {
-                            Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = stringResource(R.string.action_move_up), tint = if (index > 0) YtmSubtext else YtmSubtext.copy(alpha = 0.25f))
-                        }
-                        IconButton(onClick = { onMoveDown(index) }, enabled = index < tracks.lastIndex, modifier = Modifier.size(36.dp)) {
-                            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = stringResource(R.string.action_move_down), tint = if (index < tracks.lastIndex) YtmSubtext else YtmSubtext.copy(alpha = 0.25f))
+                        if (!isFiltered) {
+                            IconButton(onClick = { onMoveUp(index) }, enabled = index > 0, modifier = Modifier.size(36.dp)) {
+                                Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = stringResource(R.string.action_move_up), tint = if (index > 0) YtmSubtext else YtmSubtext.copy(alpha = 0.25f))
+                            }
+                            IconButton(onClick = { onMoveDown(index) }, enabled = index < filteredTracks.lastIndex, modifier = Modifier.size(36.dp)) {
+                                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = stringResource(R.string.action_move_down), tint = if (index < filteredTracks.lastIndex) YtmSubtext else YtmSubtext.copy(alpha = 0.25f))
+                            }
                         }
                         IconButton(onClick = { onRemoveTrack(track.url) }, modifier = Modifier.size(36.dp)) {
                             Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.action_remove), tint = YtmSubtext, modifier = Modifier.size(18.dp))

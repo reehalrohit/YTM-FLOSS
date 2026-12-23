@@ -65,6 +65,8 @@ object BackupCodec {
                 JSONObject().apply {
                     put("regionCode", settings.regionCode)
                     put("audioQuality", settings.audioQuality.name)
+                    put("mobileAudioQuality", settings.mobileAudioQuality.name)
+                    put("crossfadeSeconds", settings.crossfadeSeconds.coerceIn(0, 12))
                     put("autoplayRelated", settings.autoplayRelated)
                     put("dynamicColors", settings.dynamicColors)
                     put("skipSilence", settings.skipSilence)
@@ -158,9 +160,14 @@ object BackupCodec {
                     ?: AppSettings.DEFAULT_REGION_CODE
                 val qualityName = s.optString("audioQuality", AudioQuality.HIGH.name)
                 val quality = AudioQuality.entries.firstOrNull { it.name == qualityName } ?: AudioQuality.HIGH
+                val mobileQualityName = s.optString("mobileAudioQuality", AudioQuality.MEDIUM.name)
+                val mobileQuality = AudioQuality.entries.firstOrNull { it.name == mobileQualityName }
+                    ?: AudioQuality.MEDIUM
                 AppSettings(
                     regionCode = region,
                     audioQuality = quality,
+                    mobileAudioQuality = mobileQuality,
+                    crossfadeSeconds = s.optInt("crossfadeSeconds", 0).coerceIn(0, 12),
                     autoplayRelated = s.optBoolean("autoplayRelated", true),
                     dynamicColors = s.optBoolean("dynamicColors", true),
                     skipSilence = s.optBoolean("skipSilence", false),

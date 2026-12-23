@@ -16,8 +16,21 @@ object ChangelogData {
 
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
-            versionLabel = "v1.3.0",
+            versionLabel = "v1.4.0",
             tagLabel = "Latest",
+            changes = listOf(
+                "Added in-app GitHub Releases update checker with SHA-256 verification and installer.",
+                "Added YouTube thumbnail 404 fallback (maxresdefault/sddefault -> hqdefault).",
+                "Added separate Wi-Fi & Mobile Data audio quality settings.",
+                "Added Stats for Nerds dialog in Now Playing Details.",
+                "Added instant search/filter bar across Liked Songs, Playlists, History, Downloads, and Local Audio.",
+                "Added encrypted ListenBrainz & Last.fm scrobbling with offline retry outbox.",
+                "Added SimpMusic & Lyrics.ovh lyrics fallbacks plus shareable lyric quote cards.",
+                "Added true dual-player equal-power crossfade (0-12s)."
+            )
+        ),
+        ChangelogRelease(
+            versionLabel = "v1.3.0",
             changes = listOf(
                 "Added opt-in SponsorBlock (music_offtopic) skipping for non-music intros and outros.",
                 "Added Local Audio tab in Library to play MP3/FLAC/M4A files stored on your device.",
