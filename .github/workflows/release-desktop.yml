@@ -2,7 +2,7 @@ name: Release Desktop (PC)
 
 on:
   push:
-    tags: [ "v*" ]
+    tags: [ "v*", "desktop-v*" ]
   pull_request:
     branches: [ "main" ]
     paths:
@@ -91,20 +91,33 @@ jobs:
           path: dist-assets/*
           if-no-files-found: error
 
-      - name: Attach desktop assets to GitHub Release (on v* tag)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Attach desktop assets to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/desktop-v')
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          # Wait briefly for release.yml to create the tag release if running concurrently
-          for i in $(seq 1 40); do
-            if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-              break
+          if [[ "$GITHUB_REF_NAME" == desktop-v* ]]; then
+            # Standalone desktop release (does not touch Android releases)
+            for i in $(seq 1 6); do
+              if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+                break
+              fi
+              if gh release create "$GITHUB_REF_NAME" --generate-notes --title "YTM Floss Desktop $GITHUB_REF_NAME" >/dev/null 2>&1; then
+                break
+              fi
+              sleep 5
+            done
+          else
+            # Wait briefly for Android release.yml to create the tag release if running concurrently
+            for i in $(seq 1 40); do
+              if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+                break
+              fi
+              sleep 15
+            done
+            if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+              gh release create "$GITHUB_REF_NAME" --generate-notes --title "YTM Floss $GITHUB_REF_NAME"
             fi
-            sleep 15
-          done
-          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release create "$GITHUB_REF_NAME" --generate-notes --title "YTM Floss $GITHUB_REF_NAME"
           fi
           gh release upload "$GITHUB_REF_NAME" dist-assets/* --clobber

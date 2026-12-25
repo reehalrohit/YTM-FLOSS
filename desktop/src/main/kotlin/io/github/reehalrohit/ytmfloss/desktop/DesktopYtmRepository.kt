@@ -8,6 +8,7 @@ import org.schabi.newpipe.extractor.channel.ChannelInfo
 import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo
 import org.schabi.newpipe.extractor.channel.tabs.ChannelTabs
 import org.schabi.newpipe.extractor.localization.Localization
+import org.schabi.newpipe.extractor.playlist.PlaylistInfo
 import org.schabi.newpipe.extractor.playlist.PlaylistInfoItem
 import org.schabi.newpipe.extractor.search.SearchInfo
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory
@@ -17,10 +18,6 @@ import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import java.util.Locale
 import kotlin.math.abs
 
-/**
- * Pure-JVM YouTube Music extractor powered by NewPipeExtractor (shared v0.27.1 with Android).
- * Prioritizes M4A/AAC streams for native cross-platform playback in JavaFX MediaPlayer.
- */
 object DesktopYtmRepository {
     @Volatile
     private var initialized = false
@@ -35,25 +32,30 @@ object DesktopYtmRepository {
         }
     }
 
+    suspend fun getSearchSuggestions(query: String): List<String> = withContext(Dispatchers.IO) {
+        val trimmed = query.trim()
+        if (trimmed.length < 2) return@withContext emptyList()
+        ensureInitialized()
+        runCatching {
+            ServiceList.YouTube.suggestionExtractor.suggestionList(trimmed)
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+                .take(8)
+        }.getOrDefault(emptyList())
+    }
+
     suspend fun searchSongs(query: String): List<DesktopTrack> = withContext(Dispatchers.IO) {
         ensureInitialized()
         val yt = ServiceList.YouTube
-        val handler = yt.searchQHFactory.fromQuery(
-            query,
-            listOf(YoutubeSearchQueryHandlerFactory.MUSIC_SONGS),
-            ""
-        )
+        val handler = yt.searchQHFactory.fromQuery(query, listOf(YoutubeSearchQueryHandlerFactory.MUSIC_SONGS), "")
         val results = SearchInfo.getInfo(yt, handler).relatedItems
             .filterIsInstance<StreamInfoItem>()
             .map { it.toDesktopTrack() }
             .distinctBy { it.url }
         if (results.isNotEmpty()) return@withContext results
 
-        val fallback = yt.searchQHFactory.fromQuery(
-            query,
-            listOf(YoutubeSearchQueryHandlerFactory.VIDEOS),
-            ""
-        )
+        val fallback = yt.searchQHFactory.fromQuery(query, listOf(YoutubeSearchQueryHandlerFactory.VIDEOS), "")
         SearchInfo.getInfo(yt, fallback).relatedItems
             .filterIsInstance<StreamInfoItem>()
             .map { it.toDesktopTrack() }
@@ -63,11 +65,7 @@ object DesktopYtmRepository {
     suspend fun searchArtists(query: String): List<DesktopArtist> = withContext(Dispatchers.IO) {
         ensureInitialized()
         val yt = ServiceList.YouTube
-        val handler = yt.searchQHFactory.fromQuery(
-            query,
-            listOf(YoutubeSearchQueryHandlerFactory.MUSIC_ARTISTS),
-            ""
-        )
+        val handler = yt.searchQHFactory.fromQuery(query, listOf(YoutubeSearchQueryHandlerFactory.MUSIC_ARTISTS), "")
         SearchInfo.getInfo(yt, handler).relatedItems
             .filterIsInstance<org.schabi.newpipe.extractor.channel.ChannelInfoItem>()
             .map {
@@ -86,33 +84,32 @@ object DesktopYtmRepository {
         val yt = ServiceList.YouTube
         val info = ChannelInfo.getInfo(yt, artistUrl)
         val tracksTab = info.tabs.firstOrNull { it.contentFilters.contains(ChannelTabs.TRACKS) }
-            ?: info.tabs.firstOrNull { it.contentFilters.contains(ChannelTabs.VIDEOS) }
+        val videosTab = info.tabs.firstOrNull { it.contentFilters.contains(ChannelTabs.VIDEOS) }
         val albumsTab = info.tabs.firstOrNull { it.contentFilters.contains(ChannelTabs.ALBUMS) }
+        val playlistsTab = info.tabs.firstOrNull { it.contentFilters.contains(ChannelTabs.PLAYLISTS) }
 
         val topTracks = tracksTab?.let { tab ->
             runCatching {
-                ChannelTabInfo.getInfo(yt, tab).relatedItems
-                    .filterIsInstance<StreamInfoItem>()
-                    .map { it.toDesktopTrack() }
-                    .distinctBy { it.url }
-                    .take(25)
+                ChannelTabInfo.getInfo(yt, tab).relatedItems.filterIsInstance<StreamInfoItem>().map { it.toDesktopTrack() }.distinctBy { it.url }.take(25)
             }.getOrDefault(emptyList())
         }.orEmpty()
-
+        val videos = videosTab?.let { tab ->
+            runCatching {
+                ChannelTabInfo.getInfo(yt, tab).relatedItems.filterIsInstance<StreamInfoItem>().map { it.toDesktopTrack() }.distinctBy { it.url }.take(20)
+            }.getOrDefault(emptyList())
+        }.orEmpty()
         val albums = albumsTab?.let { tab ->
             runCatching {
-                ChannelTabInfo.getInfo(yt, tab).relatedItems
-                    .filterIsInstance<PlaylistInfoItem>()
-                    .map {
-                        DesktopAlbum(
-                            title = it.name.orEmpty(),
-                            url = it.url.orEmpty(),
-                            thumbnailUrl = it.thumbnails.maxByOrNull { t -> t.width }?.url,
-                            uploaderName = it.uploaderName.orEmpty()
-                        )
-                    }
-                    .distinctBy { it.url }
-                    .take(15)
+                ChannelTabInfo.getInfo(yt, tab).relatedItems.filterIsInstance<PlaylistInfoItem>().map {
+                    DesktopAlbum(it.name.orEmpty(), it.url.orEmpty(), it.thumbnails.maxByOrNull { t -> t.width }?.url, it.uploaderName.orEmpty())
+                }.distinctBy { it.url }.take(15)
+            }.getOrDefault(emptyList())
+        }.orEmpty()
+        val playlists = playlistsTab?.let { tab ->
+            runCatching {
+                ChannelTabInfo.getInfo(yt, tab).relatedItems.filterIsInstance<PlaylistInfoItem>().map {
+                    DesktopAlbum(it.name.orEmpty(), it.url.orEmpty(), it.thumbnails.maxByOrNull { t -> t.width }?.url, it.uploaderName.orEmpty())
+                }.distinctBy { it.url }.take(15)
             }.getOrDefault(emptyList())
         }.orEmpty()
 
@@ -122,8 +119,37 @@ object DesktopYtmRepository {
             avatarUrl = info.avatars.maxByOrNull { it.width }?.url,
             subscriberCount = info.subscriberCount,
             description = info.description.orEmpty().trim(),
-            topTracks = topTracks,
-            albums = albums
+            topTracks = topTracks.ifEmpty { videos },
+            videos = if (topTracks.isEmpty()) emptyList() else videos,
+            albums = albums,
+            playlists = playlists
+        )
+    }
+
+    suspend fun getAlbumDetails(album: DesktopAlbum): DesktopAlbumDetails = withContext(Dispatchers.IO) {
+        ensureInitialized()
+        val info = PlaylistInfo.getInfo(ServiceList.YouTube, album.url)
+        val tracks = info.relatedItems.filterIsInstance<StreamInfoItem>().map { it.toDesktopTrack() }.distinctBy { it.url }
+        DesktopAlbumDetails(
+            name = info.name.orEmpty().ifBlank { album.title },
+            artist = info.uploaderName.orEmpty().ifBlank { album.uploaderName },
+            url = info.url.orEmpty().ifBlank { album.url },
+            thumbnailUrl = info.thumbnails.maxByOrNull { it.width }?.url ?: album.thumbnailUrl,
+            tracks = tracks
+        )
+    }
+
+    suspend fun getTrackByUrl(trackUrl: String): DesktopTrack = withContext(Dispatchers.IO) {
+        ensureInitialized()
+        val info = StreamInfo.getInfo(ServiceList.YouTube, trackUrl)
+        DesktopTrack(
+            title = info.name.orEmpty().ifBlank { "Unknown Title" },
+            artist = info.uploaderName.orEmpty().ifBlank { "Unknown Artist" },
+            url = info.url.orEmpty().ifBlank { trackUrl },
+            thumbnailUrl = info.thumbnails.maxByOrNull { it.width }?.url,
+            durationSeconds = info.duration.coerceAtLeast(0L),
+            viewCount = info.viewCount,
+            uploaderUrl = info.uploaderUrl?.takeIf { it.isNotBlank() }
         )
     }
 
@@ -131,46 +157,49 @@ object DesktopYtmRepository {
         ensureInitialized()
         runCatching {
             val info = StreamInfo.getInfo(ServiceList.YouTube, trackUrl)
-            info.relatedItems
-                .filterIsInstance<StreamInfoItem>()
-                .map { it.toDesktopTrack() }
-                .distinctBy { it.url }
-                .take(15)
+            info.relatedItems.filterIsInstance<StreamInfoItem>().map { it.toDesktopTrack() }.distinctBy { it.url }.take(15)
         }.getOrDefault(emptyList())
     }
 
-    suspend fun resolveStream(
-        track: DesktopTrack,
-        quality: DesktopAudioQuality
-    ): DesktopResolvedStream = withContext(Dispatchers.IO) {
-        ensureInitialized()
-        val info = StreamInfo.getInfo(ServiceList.YouTube, track.url)
-        val audioStreams = info.audioStreams.filter { !it.content.isNullOrBlank() }
-        if (audioStreams.isEmpty()) {
-            throw IllegalStateException("No playable audio streams found for \"${track.title}\"")
+    suspend fun resolveStream(track: DesktopTrack, quality: DesktopAudioQuality): DesktopResolvedStream =
+        withContext(Dispatchers.IO) {
+            ensureInitialized()
+            val info = StreamInfo.getInfo(ServiceList.YouTube, track.url)
+            val audioStreams = info.audioStreams.filter { !it.content.isNullOrBlank() }
+            if (audioStreams.isEmpty()) throw IllegalStateException("No playable audio streams found for \"${track.title}\"")
+            val m4aStreams = audioStreams.filter { isM4aCompatible(it) }
+            val pool = if (m4aStreams.isNotEmpty()) m4aStreams else audioStreams
+            val ranked = rankByQuality(pool, quality)
+            val primary = ranked.first()
+            val isMp4 = isM4aCompatible(primary)
+            val formatSuffix = primary.format?.suffix?.lowercase(Locale.US)?.ifBlank { if (isMp4) "m4a" else "webm" } ?: if (isMp4) "m4a" else "webm"
+            val mime = primary.format?.mimeType?.takeIf { it.isNotBlank() } ?: if (isMp4) "audio/mp4" else "audio/webm"
+            val bitrate = primary.averageBitrate.coerceAtLeast(0)
+            val label = if (isMp4) "M4A" else primary.format?.name?.uppercase(Locale.US).orEmpty().ifBlank { "AUDIO" }
+            DesktopResolvedStream(
+                streamUrl = primary.content,
+                fallbackUrls = ranked.drop(1).map { it.content }.distinct(),
+                contentType = mime,
+                extension = formatSuffix,
+                bitrateKbps = bitrate,
+                formatLabel = label,
+                durationSeconds = info.duration.coerceAtLeast(track.durationSeconds),
+                details = DesktopTrackDetails(
+                    title = info.name.orEmpty().ifBlank { track.title },
+                    artist = info.uploaderName.orEmpty().ifBlank { track.artist },
+                    url = info.url.orEmpty().ifBlank { track.url },
+                    durationSeconds = info.duration.coerceAtLeast(track.durationSeconds),
+                    viewCount = info.viewCount,
+                    likeCount = info.likeCount,
+                    uploadDate = info.textualUploadDate.orEmpty(),
+                    description = info.description?.content.orEmpty(),
+                    bitrateKbps = bitrate,
+                    formatLabel = label,
+                    uploaderUrl = info.uploaderUrl?.takeIf { it.isNotBlank() }
+                ),
+                sourceLabel = "Stream"
+            )
         }
-
-        // JavaFX MediaPlayer natively plays M4A (AAC/MP4) across Windows, macOS, and Linux
-        val m4aStreams = audioStreams.filter { isM4aCompatible(it) }
-        val pool = if (m4aStreams.isNotEmpty()) m4aStreams else audioStreams
-        val ranked = rankByQuality(pool, quality)
-        val primary = ranked.first()
-        val isMp4 = isM4aCompatible(primary)
-        val formatSuffix = primary.format?.suffix?.lowercase(Locale.US)?.ifBlank { if (isMp4) "m4a" else "webm" }
-            ?: if (isMp4) "m4a" else "webm"
-        val mime = primary.format?.mimeType?.takeIf { it.isNotBlank() }
-            ?: if (isMp4) "audio/mp4" else "audio/webm"
-
-        DesktopResolvedStream(
-            streamUrl = primary.content,
-            fallbackUrls = ranked.drop(1).map { it.content }.distinct(),
-            contentType = mime,
-            extension = formatSuffix,
-            bitrateKbps = primary.averageBitrate.coerceAtLeast(0),
-            formatLabel = if (isMp4) "M4A" else primary.format?.name?.uppercase(Locale.US).orEmpty().ifBlank { "AUDIO" },
-            durationSeconds = info.duration.coerceAtLeast(track.durationSeconds)
-        )
-    }
 
     private fun isM4aCompatible(stream: AudioStream): Boolean {
         val mime = stream.format?.mimeType.orEmpty().lowercase(Locale.US)

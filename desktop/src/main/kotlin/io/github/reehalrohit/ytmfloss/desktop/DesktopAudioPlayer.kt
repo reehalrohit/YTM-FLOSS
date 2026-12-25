@@ -7,6 +7,7 @@ import javafx.util.Duration
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -17,15 +18,14 @@ data class DesktopPlaybackState(
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val volume: Float = 0.85f,
+    val speed: Float = 1.0f,
     val formatLabel: String = "",
     val bitrateKbps: Int = 0,
+    val sourceLabel: String = "Idle",
+    val proxyPort: Int = 0,
     val errorMessage: String? = null
 )
 
-/**
- * Embedded JavaFX MediaPlayer engine backed by [DesktopStreamProxy] so YouTube Music M4A streams
- * play natively on Windows, macOS, and Linux with zero external media players required.
- */
 class DesktopAudioPlayer(
     var onTrackEnded: () -> Unit = {}
 ) {
@@ -36,6 +36,8 @@ class DesktopAudioPlayer(
     private var currentExt: String = "m4a"
     private var currentMime: String = "audio/mp4"
     private var candidateIndex: Int = 0
+    private var eqSettings: DesktopEqSettings = DesktopEqSettings()
+    private var volumeMultiplier: Float = 1.0f
 
     private val _state = MutableStateFlow(DesktopPlaybackState())
     val state: StateFlow<DesktopPlaybackState> = _state.asStateFlow()
@@ -43,63 +45,69 @@ class DesktopAudioPlayer(
     private fun ensureFxToolkit(): Boolean {
         if (fxStarted.get()) return true
         val latch = CountDownLatch(1)
-        var ok = false
         try {
-            Platform.startup {
-                ok = true
-                latch.countDown()
-            }
+            Platform.startup { latch.countDown() }
             latch.await(5, TimeUnit.SECONDS)
             fxStarted.set(true)
-            return ok || fxStarted.get()
+            return true
         } catch (_: IllegalStateException) {
-            // Toolkit already initialized
             fxStarted.set(true)
             return true
         } catch (t: Throwable) {
-            _state.value = _state.value.copy(
-                isBuffering = false,
-                errorMessage = "Audio toolkit unavailable: ${t.message}"
-            )
+            _state.value = _state.value.copy(isBuffering = false, errorMessage = "Audio toolkit unavailable: ${t.message}")
             return false
         }
     }
 
+    fun playLocalFile(filePath: String, formatLabel: String, bitrateKbps: Int, sourceLabel: String, initialVolume: Float) {
+        val file = File(filePath)
+        if (!file.exists()) {
+            _state.value = _state.value.copy(isBuffering = false, errorMessage = "File not found: $filePath")
+            return
+        }
+        volumeMultiplier = 1f
+        currentCandidates = listOf(file.toURI().toString())
+        candidateIndex = 0
+        _state.value = _state.value.copy(
+            isBuffering = true, isPlaying = false, positionMs = 0L, durationMs = 0L,
+            volume = initialVolume.coerceIn(0f, 1f), formatLabel = formatLabel, bitrateKbps = bitrateKbps,
+            sourceLabel = sourceLabel, errorMessage = null
+        )
+        startUri(file.toURI().toString(), isDirect = true)
+    }
+
     fun playStream(resolved: DesktopResolvedStream, initialVolume: Float) {
+        volumeMultiplier = 1f
         currentCandidates = listOf(resolved.streamUrl) + resolved.fallbackUrls
         currentExt = resolved.extension
         currentMime = resolved.contentType
         candidateIndex = 0
         _state.value = _state.value.copy(
-            isBuffering = true,
-            isPlaying = false,
-            positionMs = 0L,
+            isBuffering = true, isPlaying = false, positionMs = 0L,
             durationMs = (resolved.durationSeconds * 1000L).coerceAtLeast(0L),
             volume = initialVolume.coerceIn(0f, 1f),
-            formatLabel = resolved.formatLabel,
-            bitrateKbps = resolved.bitrateKbps,
-            errorMessage = null
+            formatLabel = resolved.formatLabel, bitrateKbps = resolved.bitrateKbps,
+            sourceLabel = resolved.sourceLabel, errorMessage = null
         )
-        startCandidate(candidateIndex)
+        if (resolved.isLocal || DesktopLocalAudio.isLocalUri(resolved.streamUrl)) {
+            startUri(resolved.streamUrl, isDirect = true)
+        } else {
+            val port = proxy.ensureStarted()
+            _state.value = _state.value.copy(proxyPort = port)
+            startUri(proxy.register(currentCandidates[0], currentExt, currentMime), isDirect = false)
+        }
     }
 
-    private fun startCandidate(index: Int) {
-        if (index !in currentCandidates.indices) {
-            _state.value = _state.value.copy(
-                isBuffering = false,
-                isPlaying = false,
-                errorMessage = "Could not play audio stream on this system"
-            )
-            return
-        }
+    private fun startUri(uri: String, isDirect: Boolean) {
         if (!ensureFxToolkit()) return
-        val localUrl = proxy.register(currentCandidates[index], currentExt, currentMime)
         Platform.runLater {
             try {
                 disposeCurrentPlayer()
-                val media = Media(localUrl)
+                val media = Media(uri)
                 val player = MediaPlayer(media)
-                player.volume = _state.value.volume.toDouble().coerceIn(0.0, 1.0)
+                player.volume = (_state.value.volume * volumeMultiplier).toDouble().coerceIn(0.0, 1.0)
+                player.rate = _state.value.speed.toDouble().coerceIn(0.5, 2.0)
+                DesktopEqMath.applyTo(player.audioEqualizer, eqSettings)
                 player.setOnReady {
                     val dur = media.duration.toMillis().toLong().coerceAtLeast(0L)
                     _state.value = _state.value.copy(
@@ -109,18 +117,11 @@ class DesktopAudioPlayer(
                     )
                     player.play()
                 }
-                player.setOnPlaying {
-                    _state.value = _state.value.copy(isPlaying = true, isBuffering = false)
-                }
-                player.setOnPaused {
-                    _state.value = _state.value.copy(isPlaying = false)
-                }
-                player.setOnStopped {
-                    _state.value = _state.value.copy(isPlaying = false)
-                }
+                player.setOnPlaying { _state.value = _state.value.copy(isPlaying = true, isBuffering = false) }
+                player.setOnPaused { _state.value = _state.value.copy(isPlaying = false) }
+                player.setOnStopped { _state.value = _state.value.copy(isPlaying = false) }
                 player.currentTimeProperty().addListener { _, _, newVal ->
-                    val pos = newVal?.toMillis()?.toLong()?.coerceAtLeast(0L) ?: 0L
-                    _state.value = _state.value.copy(positionMs = pos)
+                    _state.value = _state.value.copy(positionMs = newVal?.toMillis()?.toLong()?.coerceAtLeast(0L) ?: 0L)
                 }
                 player.setOnEndOfMedia {
                     _state.value = _state.value.copy(isPlaying = false)
@@ -128,74 +129,80 @@ class DesktopAudioPlayer(
                 }
                 player.setOnError {
                     val nextIdx = candidateIndex + 1
-                    if (nextIdx < currentCandidates.size) {
+                    if (!isDirect && nextIdx < currentCandidates.size) {
                         candidateIndex = nextIdx
-                        startCandidate(nextIdx)
+                        startUri(proxy.register(currentCandidates[nextIdx], currentExt, currentMime), isDirect = false)
                     } else {
-                        val msg = player.error?.message ?: "Playback error"
-                        _state.value = _state.value.copy(
-                            isPlaying = false,
-                            isBuffering = false,
-                            errorMessage = msg
-                        )
+                        _state.value = _state.value.copy(isPlaying = false, isBuffering = false, errorMessage = player.error?.message ?: "Playback error")
                     }
                 }
                 mediaPlayer = player
             } catch (t: Throwable) {
-                _state.value = _state.value.copy(
-                    isPlaying = false,
-                    isBuffering = false,
-                    errorMessage = t.message ?: "Failed to initialize player"
-                )
+                _state.value = _state.value.copy(isPlaying = false, isBuffering = false, errorMessage = t.message ?: "Failed to initialize player")
             }
         }
     }
 
+    fun applyEq(settings: DesktopEqSettings) {
+        eqSettings = settings
+        val p = mediaPlayer ?: return
+        if (!fxStarted.get()) return
+        Platform.runLater { DesktopEqMath.applyTo(p.audioEqualizer, settings) }
+    }
+
+    fun setSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.5f, 2.0f)
+        _state.value = _state.value.copy(speed = clamped)
+        val p = mediaPlayer ?: return
+        if (!fxStarted.get()) return
+        Platform.runLater { runCatching { p.rate = clamped.toDouble() } }
+    }
+
+    fun setVolumeMultiplier(factor: Float) {
+        volumeMultiplier = factor.coerceIn(0f, 1f)
+        val p = mediaPlayer ?: return
+        if (!fxStarted.get()) return
+        Platform.runLater { runCatching { p.volume = (_state.value.volume * volumeMultiplier).toDouble().coerceIn(0.0, 1.0) } }
+    }
+
+    fun pause() {
+        val p = mediaPlayer ?: return
+        if (!fxStarted.get()) return
+        Platform.runLater { runCatching { p.pause() } }
+    }
+
     fun togglePlayPause() {
-        val player = mediaPlayer ?: return
+        val p = mediaPlayer ?: return
         if (!ensureFxToolkit()) return
         Platform.runLater {
-            if (player.status == MediaPlayer.Status.PLAYING) {
-                player.pause()
-            } else {
-                player.play()
-            }
+            if (p.status == MediaPlayer.Status.PLAYING) p.pause() else p.play()
         }
     }
 
     fun seekTo(positionMs: Long) {
-        val player = mediaPlayer ?: return
+        val p = mediaPlayer ?: return
         if (!ensureFxToolkit()) return
         val clamped = positionMs.coerceAtLeast(0L)
         _state.value = _state.value.copy(positionMs = clamped)
-        Platform.runLater {
-            runCatching { player.seek(Duration.millis(clamped.toDouble())) }
-        }
+        Platform.runLater { runCatching { p.seek(Duration.millis(clamped.toDouble())) } }
     }
 
     fun setVolume(volume: Float) {
         val clamped = volume.coerceIn(0f, 1f)
         _state.value = _state.value.copy(volume = clamped)
-        val player = mediaPlayer ?: return
+        val p = mediaPlayer ?: return
         if (!fxStarted.get()) return
-        Platform.runLater {
-            runCatching { player.volume = clamped.toDouble() }
-        }
+        Platform.runLater { runCatching { p.volume = (clamped * volumeMultiplier).toDouble().coerceIn(0.0, 1.0) } }
     }
 
     private fun disposeCurrentPlayer() {
         val old = mediaPlayer ?: return
         mediaPlayer = null
-        runCatching {
-            old.stop()
-            old.dispose()
-        }
+        runCatching { old.stop(); old.dispose() }
     }
 
     fun release() {
-        if (fxStarted.get()) {
-            Platform.runLater { disposeCurrentPlayer() }
-        }
+        if (fxStarted.get()) Platform.runLater { disposeCurrentPlayer() }
         proxy.stop()
     }
 }
