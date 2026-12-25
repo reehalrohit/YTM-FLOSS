@@ -18,6 +18,8 @@ data class DesktopLibraryData(
     val customLyrics: Map<String, String> = emptyMap(),
     val lastQueue: DesktopQueueSnapshot = DesktopQueueSnapshot(),
     val lastSeenVersion: String = "",
+    val supportPromptDismissed: Boolean = false,
+    val supportPromptLastShownMs: Long = 0L,
     val settings: DesktopSettings = DesktopSettings()
 )
 
@@ -71,6 +73,8 @@ object DesktopLibraryCodec {
             put("positionMs", data.lastQueue.positionMs)
         })
         put("lastSeenVersion", data.lastSeenVersion)
+        put("supportPromptDismissed", data.supportPromptDismissed)
+        put("supportPromptLastShownMs", data.supportPromptLastShownMs)
         put("settings", JSONObject().apply {
             val s = data.settings
             put("regionCode", s.regionCode)
@@ -193,7 +197,21 @@ object DesktopLibraryCodec {
                 )
             } else DesktopSettings()
 
-            DesktopLibraryData(liked, recent, playlists, downloads, searchHistory, stats, offsets, customLyrics, queueSnap, root.optString("lastSeenVersion", ""), settings)
+            DesktopLibraryData(
+                likedTracks = liked,
+                recentTracks = recent,
+                playlists = playlists,
+                downloads = downloads,
+                searchHistory = searchHistory,
+                stats = stats,
+                lyricsOffsetsMs = offsets,
+                customLyrics = customLyrics,
+                lastQueue = queueSnap,
+                lastSeenVersion = root.optString("lastSeenVersion", ""),
+                supportPromptDismissed = root.optBoolean("supportPromptDismissed", false),
+                supportPromptLastShownMs = root.optLong("supportPromptLastShownMs", 0L),
+                settings = settings
+            )
         }.getOrDefault(DesktopLibraryData())
     }
 

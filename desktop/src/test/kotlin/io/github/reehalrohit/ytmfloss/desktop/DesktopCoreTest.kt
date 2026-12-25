@@ -299,4 +299,23 @@ class DesktopCoreTest {
         assertFalse(decoded.settings.ecoLowerAudioQuality)
         assertFalse(decoded.settings.ecoPauseDecorations)
     }
+
+    @Test
+    fun supportPromptPolicyAndPersistence() {
+        assertEquals("reehalrohit-1@oksbi", DesktopSupportPolicy.UPI_ID)
+        val hourMs = 60L * 60L * 1000L
+        assertEquals(24L * hourMs, DesktopSupportPolicy.SNOOZE_MS)
+        assertTrue(DesktopSupportPolicy.shouldShow(false, 0L, 100 * hourMs))
+        assertFalse(DesktopSupportPolicy.shouldShow(false, 50 * hourMs, 62 * hourMs))
+        assertTrue(DesktopSupportPolicy.shouldShow(false, 50 * hourMs, 74 * hourMs))
+        assertFalse(DesktopSupportPolicy.shouldShow(true, 0L, 200 * hourMs))
+
+        val data = DesktopLibraryData(
+            supportPromptDismissed = true,
+            supportPromptLastShownMs = 123_456_789L
+        )
+        val decoded = DesktopLibraryCodec.decode(DesktopLibraryCodec.encode(data))
+        assertTrue(decoded.supportPromptDismissed)
+        assertEquals(123_456_789L, decoded.supportPromptLastShownMs)
+    }
 }

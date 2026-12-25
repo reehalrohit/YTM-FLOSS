@@ -73,6 +73,7 @@ import io.github.reehalrohit.ytmfloss.data.CrashReportStore
 import io.github.reehalrohit.ytmfloss.data.PlaylistSummary
 import io.github.reehalrohit.ytmfloss.data.ScrobbleManager
 import io.github.reehalrohit.ytmfloss.data.SettingsStore
+import io.github.reehalrohit.ytmfloss.data.SupportPromptStore
 import io.github.reehalrohit.ytmfloss.data.TrackItem
 import io.github.reehalrohit.ytmfloss.data.UpdateCheckJobService
 import io.github.reehalrohit.ytmfloss.data.UpdateDownloadState
@@ -217,6 +218,7 @@ fun YtmApp(
     var showChangelogDialog by remember { mutableStateOf(false) }
     var showAboutSheet by remember { mutableStateOf(false) }
     var showAccountSheet by remember { mutableStateOf(false) }
+    var showSupportDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(versionInfo.versionCode) {
         if (ChangelogStore.shouldShow(context, versionInfo.versionCode)) {
@@ -712,6 +714,29 @@ fun YtmApp(
             onDismiss = {
                 ChangelogStore.markSeen(context, versionInfo.versionCode)
                 showChangelogDialog = false
+            }
+        )
+    }
+
+    var supportAutoChecked by remember { mutableStateOf(false) }
+    LaunchedEffect(showChangelogDialog, availableUpdate) {
+        if (!supportAutoChecked && !showChangelogDialog && availableUpdate == null) {
+            supportAutoChecked = true
+            if (SupportPromptStore.shouldShow(context)) {
+                showSupportDialog = true
+            }
+        }
+    }
+
+    if (showSupportDialog && !showChangelogDialog && availableUpdate == null) {
+        SupportDevelopmentDialog(
+            onLater = {
+                SupportPromptStore.markSnoozed(context)
+                showSupportDialog = false
+            },
+            onDontShowAgain = {
+                SupportPromptStore.markDismissedForever(context)
+                showSupportDialog = false
             }
         )
     }

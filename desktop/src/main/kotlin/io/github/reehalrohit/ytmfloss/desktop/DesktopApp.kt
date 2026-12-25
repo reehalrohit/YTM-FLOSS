@@ -118,6 +118,8 @@ fun YtmFlossDesktopApp(
     var showScrobblingDialog by remember { mutableStateOf(false) }
     var showCrashDialog by remember { mutableStateOf(false) }
     var showChangelogDialog by remember { mutableStateOf(false) }
+    var showSupportDialog by remember { mutableStateOf(false) }
+    var supportAutoChecked by remember { mutableStateOf(false) }
     var showStorageLimitDialog by remember { mutableStateOf(false) }
     var availableUpdate by remember { mutableStateOf<DesktopUpdateInfo?>(null) }
     var isCheckingUpdate by remember { mutableStateOf(false) }
@@ -1054,7 +1056,8 @@ fun YtmFlossDesktopApp(
                             page == DesktopPage.ABOUT -> AboutView(
                                 surfaceColor = surfaceColor,
                                 accentColor = accentColor,
-                                onOpenChangelog = { showChangelogDialog = true }
+                                onOpenChangelog = { showChangelogDialog = true },
+                                onOpenSupport = { showSupportDialog = true }
                             )
                         }
                     }
@@ -1356,6 +1359,34 @@ fun YtmFlossDesktopApp(
         }
         if (showChangelogDialog) {
             DesktopChangelogDialog(accent = accentColor, surface = surfaceColor, onDismiss = { showChangelogDialog = false })
+        }
+        LaunchedEffect(showChangelogDialog, availableUpdate) {
+            if (!supportAutoChecked && !showChangelogDialog && availableUpdate == null) {
+                supportAutoChecked = true
+                if (DesktopSupportPolicy.shouldShow(library.supportPromptDismissed, library.supportPromptLastShownMs)) {
+                    showSupportDialog = true
+                }
+            }
+        }
+        if (showSupportDialog && !showChangelogDialog && availableUpdate == null) {
+            DesktopSupportDialog(
+                accent = accentColor,
+                surface = surfaceColor,
+                onCopy = { showMessage("Copied UPI ID: ${DesktopSupportPolicy.UPI_ID}") },
+                onLater = {
+                    updateLibrary { it.copy(supportPromptLastShownMs = System.currentTimeMillis()) }
+                    showSupportDialog = false
+                },
+                onDontShowAgain = {
+                    updateLibrary {
+                        it.copy(
+                            supportPromptDismissed = true,
+                            supportPromptLastShownMs = System.currentTimeMillis()
+                        )
+                    }
+                    showSupportDialog = false
+                }
+            )
         }
         if (showStorageLimitDialog) {
             DesktopStorageLimitDialog(
@@ -2478,7 +2509,7 @@ private fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
 }
 
 @Composable
-private fun AboutView(surfaceColor: Color, accentColor: Color, onOpenChangelog: () -> Unit) {
+private fun AboutView(surfaceColor: Color, accentColor: Color, onOpenChangelog: () -> Unit, onOpenSupport: () -> Unit) {
     LazyColumn(
         Modifier.fillMaxSize().padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -2492,8 +2523,16 @@ private fun AboutView(surfaceColor: Color, accentColor: Color, onOpenChangelog: 
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(
-                    onClick = { openExternal("https://github.com/reehalrohit/YTM-FLOSS") },
+                    onClick = onOpenSupport,
                     colors = ButtonDefaults.buttonColors(containerColor = accentColor),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.Rounded.Favorite, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Support (UPI)", fontWeight = FontWeight.SemiBold)
+                }
+                OutlinedButton(
+                    onClick = { openExternal("https://github.com/reehalrohit/YTM-FLOSS") },
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(16.dp))
