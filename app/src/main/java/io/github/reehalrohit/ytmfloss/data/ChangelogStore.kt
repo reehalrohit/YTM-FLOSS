@@ -1,0 +1,107 @@
+package io.github.reehalrohit.ytmfloss.data
+
+import android.content.Context
+import androidx.core.content.edit
+
+data class ChangelogRelease(
+    val versionLabel: String,
+    val tagLabel: String? = null,
+    val changes: List<String>
+)
+
+/**
+ * Pure-Kotlin changelog data and version-check logic for the "What's New" popup.
+ */
+object ChangelogData {
+
+    val releases: List<ChangelogRelease> = listOf(
+        ChangelogRelease(
+            versionLabel = "v1.5.1",
+            tagLabel = "Latest",
+            changes = listOf(
+                "Completed full internal package and namespace migration to io.github.reehalrohit.ytmfloss (sources, tests, manifest actions, icon aliases, and Media3 commands).",
+                "Upgrades cleanly in place from v1.5.0 with all local data, playlists, and settings preserved."
+            )
+        ),
+        ChangelogRelease(
+            versionLabel = "v1.5.0",
+            changes = listOf(
+                "Changed default package ID (applicationId) to io.github.reehalrohit.ytmfloss (installs side-by-side with older com.musicplayer.app builds; export a JSON backup first).",
+                "Added periodic 12h background update checks, update notifications, throttled launch/resume pop-up, Skip version option, and Settings toggle.",
+                "Added independent Tempo (0.5x-2.0x) and Pitch (0.5x-1.5x) sliders with semitone readout and Reset.",
+                "Added opt-in Audio Offload (battery saver) and Hide Explicit Tracks filter for search and autoplay.",
+                "Added per-track lyrics timing offset (-0.5s/+0.5s), custom lyrics editor & .lrc import, KuGou fallback, and on-device romanization (Devanagari, Gurmukhi, Hangul).",
+                "Added Spotify & Apple Music link resolution into YouTube Music search and M3U/M3U8/CSV playlist import.",
+                "Added Quick Settings tile and alternate Classic, AMOLED, and Minimal app icons."
+            )
+        ),
+        ChangelogRelease(
+            versionLabel = "v1.4.0",
+            changes = listOf(
+                "Added in-app GitHub Releases update checker with SHA-256 verification and installer.",
+                "Added YouTube thumbnail 404 fallback (maxresdefault/sddefault -> hqdefault).",
+                "Added separate Wi-Fi & Mobile Data audio quality settings.",
+                "Added Stats for Nerds dialog in Now Playing Details.",
+                "Added instant search/filter bar across Liked Songs, Playlists, History, Downloads, and Local Audio.",
+                "Added encrypted ListenBrainz & Last.fm scrobbling with offline retry outbox.",
+                "Added SimpMusic & Lyrics.ovh lyrics fallbacks plus shareable lyric quote cards.",
+                "Added true dual-player equal-power crossfade (0-12s)."
+            )
+        ),
+        ChangelogRelease(
+            versionLabel = "v1.3.0",
+            changes = listOf(
+                "Added opt-in SponsorBlock (music_offtopic) skipping for non-music intros and outros.",
+                "Added Local Audio tab in Library to play MP3/FLAC/M4A files stored on your device.",
+                "Added on-device Listening Stats card in Library History (top tracks, artists, minutes).",
+                "Added Download All for playlists & Liked Songs (2 concurrent) plus Wi-Fi-only guard.",
+                "Modularized home, search, and library screens and hardened signed release builds."
+            )
+        ),
+        ChangelogRelease(
+            versionLabel = "v1.2.0",
+            changes = listOf(
+                "Added SAF JSON backup/restore, M3U/plain-text playlist export, and rolling nightly pre-releases.",
+                "Added home screen playback widget with cached rounded album artwork.",
+                "Added queue & resume position persistence across app restarts.",
+                "Added Android Auto browsing (MediaLibraryService) and MEDIA_PLAY_FROM_SEARCH voice search.",
+                "Added AMOLED Pure Black theme toggle, live search autocomplete, and What's New popup."
+            )
+        ),
+        ChangelogRelease(
+            versionLabel = "v1.1.x",
+            changes = listOf(
+                "YouTube & YTM deep links, share-sheet handling, recent search history, Skip Silence, equalizer shortcut, and cache clear.",
+                "On-device Crash Reports section in Settings with secret redaction and one-tap sharing.",
+                "Multi-stage HTTP 403 / UNPLAYABLE playback recovery with client-matched headers.",
+                "Account login & sync (Keystore-encrypted), offline downloads, and Artist/Channel info pages.",
+                "About section with GitHub, Telegram, GPL-3.0 license, and open-source notices."
+            )
+        ),
+        ChangelogRelease(
+            versionLabel = "v1.0.0",
+            changes = listOf(
+                "Initial release with charts, search, background Media3 playback, Room playlists, queue editing, LRCLIB synced lyrics, and dynamic artwork colors."
+            )
+        )
+    )
+
+    fun shouldShowChangelog(lastSeenVersionCode: Long, currentVersionCode: Long): Boolean =
+        currentVersionCode > 0L && lastSeenVersionCode < currentVersionCode
+}
+
+object ChangelogStore {
+    private const val PREFS_NAME = "ytm_floss_changelog"
+    private const val KEY_LAST_SEEN_VERSION_CODE = "last_seen_version_code"
+
+    fun shouldShow(context: Context, currentVersionCode: Long): Boolean {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val lastSeen = prefs.getLong(KEY_LAST_SEEN_VERSION_CODE, -1L)
+        return ChangelogData.shouldShowChangelog(lastSeen, currentVersionCode)
+    }
+
+    fun markSeen(context: Context, currentVersionCode: Long) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit { putLong(KEY_LAST_SEEN_VERSION_CODE, currentVersionCode) }
+    }
+}

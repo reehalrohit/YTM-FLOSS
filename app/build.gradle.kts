@@ -31,7 +31,7 @@ if (signingValues.any { it != null } && !hasReleaseSigning) {
 }
 
 android {
-    namespace = "com.musicplayer.app"
+    namespace = "io.github.reehalrohit.ytmfloss"
     compileSdk = 36
 
     defaultConfig {
@@ -39,8 +39,8 @@ android {
             ?: "io.github.reehalrohit.ytmfloss"
         minSdk = 24
         targetSdk = 36
-        versionCode = 6
-        versionName = "1.5.0"
+        versionCode = 7
+        versionName = "1.5.1"
     }
 
     signingConfigs {
