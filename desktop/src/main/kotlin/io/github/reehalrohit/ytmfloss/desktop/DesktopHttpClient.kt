@@ -33,10 +33,23 @@ object DesktopHttpClient {
     const val VISIONOS_UA =
         "com.google.visionos.youtube/1.0.0"
 
+    private val httpCacheDir by lazy {
+        java.io.File(System.getProperty("user.home"), ".ytm-floss/http-cache").apply { mkdirs() }
+    }
+
     val sharedClient: OkHttpClient by lazy {
+        val dispatcher = okhttp3.Dispatcher().apply {
+            maxRequests = 24
+            maxRequestsPerHost = 6
+        }
+        val pool = okhttp3.ConnectionPool(8, 2, TimeUnit.MINUTES)
         OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
+            .dispatcher(dispatcher)
+            .connectionPool(pool)
+            .cache(okhttp3.Cache(httpCacheDir, 16L * 1024L * 1024L))
+            .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(25, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
             .followRedirects(true)
             .build()
     }

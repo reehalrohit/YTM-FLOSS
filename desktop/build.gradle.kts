@@ -7,7 +7,7 @@ plugins {
     id("org.jetbrains.compose")
 }
 
-val desktopVersion = "1.7.0"
+val desktopVersion = "1.8.0"
 val javafxVersion = "21.0.7"
 val osName = System.getProperty("os.name").lowercase()
 val osArch = System.getProperty("os.arch").lowercase()
@@ -61,7 +61,17 @@ dependencies {
 compose.desktop {
     application {
         mainClass = "io.github.reehalrohit.ytmfloss.desktop.MainKt"
-        jvmArgs += listOf("-Xmx512m", "-Dfile.encoding=UTF-8")
+        jvmArgs += listOf(
+            "-Xms64m",
+            "-Xmx384m",
+            "-XX:+UseG1GC",
+            "-XX:+UseStringDeduplication",
+            "-XX:MaxGCPauseMillis=40",
+            "-XX:G1HeapRegionSize=4m",
+            "-XX:MinHeapFreeRatio=15",
+            "-XX:MaxHeapFreeRatio=40",
+            "-Dfile.encoding=UTF-8"
+        )
 
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb)
