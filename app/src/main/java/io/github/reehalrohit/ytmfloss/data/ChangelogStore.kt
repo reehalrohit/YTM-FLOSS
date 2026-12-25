@@ -16,8 +16,20 @@ object ChangelogData {
 
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
-            versionLabel = "v1.7.0",
+            versionLabel = "v1.8.1",
             tagLabel = "Latest",
+            changes = listOf(
+                "Obsidian Glass UI redesign across Home, Search, Navigation, Track rows, and Mini/Full players.",
+                "Added ambient accent glow backdrop, gradient brand badge, and translucent glass circle header buttons on Home.",
+                "Added animated 3-bar playing equalizer indicator on active track rows.",
+                "Upgraded MiniPlayer into a floating glass dock with accent hairline border and circular play button.",
+                "Upgraded FullScreenPlayer with glowing 24dp artwork frame and hairline-bordered action pills & section tabs.",
+                "Added #1–#3 podium rank badges and play indicator overlay on chart cards, plus vertical accent-bar section headers.",
+                "Aligned version with YTM Floss Desktop v1.8.1 (full feature parity, optimizations, and Battery Saver)."
+            )
+        ),
+        ChangelogRelease(
+            versionLabel = "v1.7.0",
             changes = listOf(
                 "Launched YTM Floss Desktop (PC) for Windows (.exe/.msi/portable .zip), Linux (.deb/portable .jar), and macOS (.dmg).",
                 "Desktop includes regional charts, mood filters, Song/Artist search, artist pages, playlists/likes/history, synced LRCLIB lyrics, queue, AMOLED theme, and embedded JavaFX M4A playback via loopback proxy."
