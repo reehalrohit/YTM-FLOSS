@@ -31,7 +31,7 @@ jobs:
           build-scan-terms-of-use-url: https://gradle.com/terms-of-service
           build-scan-terms-of-use-agree: yes
 
-      - name: Decode signing keystore (optional, main pushes only)
+      - name: Require & decode signing keystore (main pushes only)
         id: keystore
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
@@ -40,22 +40,19 @@ jobs:
           KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           KEY_PASS: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
-          SET_COUNT=0
-          [ -n "$KEYSTORE_BASE64" ] && SET_COUNT=$((SET_COUNT + 1))
-          [ -n "$STORE_PASS" ] && SET_COUNT=$((SET_COUNT + 1))
-          [ -n "$KEY_ALIAS" ] && SET_COUNT=$((SET_COUNT + 1))
-          [ -n "$KEY_PASS" ] && SET_COUNT=$((SET_COUNT + 1))
-          if [ "$SET_COUNT" -gt 0 ] && [ "$SET_COUNT" -lt 4 ]; then
-            echo "::error::Incomplete release signing secrets ($SET_COUNT/4 set). Configure all four: RELEASE_KEYSTORE_BASE64, RELEASE_STORE_PASSWORD, RELEASE_KEY_ALIAS, RELEASE_KEY_PASSWORD."
+          MISSING=()
+          [ -z "$KEYSTORE_BASE64" ] && MISSING+=("RELEASE_KEYSTORE_BASE64")
+          [ -z "$STORE_PASS" ] && MISSING+=("RELEASE_STORE_PASSWORD")
+          [ -z "$KEY_ALIAS" ] && MISSING+=("RELEASE_KEY_ALIAS")
+          [ -z "$KEY_PASS" ] && MISSING+=("RELEASE_KEY_PASSWORD")
+          if [ "${#MISSING[@]}" -gt 0 ]; then
+            echo "::error::Release signing is required for main nightly releases. Missing GitHub Actions secret(s): ${MISSING[*]}. Run ./scripts/setup-signing.sh locally or add them under Settings -> Secrets and variables -> Actions."
             exit 1
           fi
-          if [ "$SET_COUNT" -eq 4 ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
-            echo "signed=true" >> "$GITHUB_OUTPUT"
-            echo "keystore_path=$RUNNER_TEMP/release.jks" >> "$GITHUB_OUTPUT"
-          else
-            echo "signed=false" >> "$GITHUB_OUTPUT"
-          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          test -s "$RUNNER_TEMP/release.jks"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+          echo "keystore_path=$RUNNER_TEMP/release.jks" >> "$GITHUB_OUTPUT"
 
       - name: Run Unit Tests, Lint, Debug & Release (R8) Builds
         env:
@@ -68,6 +65,7 @@ jobs:
       - name: Verify signed release APK
         if: steps.keystore.outputs.signed == 'true'
         run: |
+          test -f app/build/outputs/apk/release/app-release.apk
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)"
           "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk
 
@@ -92,19 +90,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          test -f app/build/outputs/apk/release/app-release.apk
           cp app/build/outputs/apk/debug/app-debug.apk ytm-floss-nightly-debug.apk
-          ASSETS="ytm-floss-nightly-debug.apk"
-          if [ -f app/build/outputs/apk/release/app-release.apk ]; then
-            cp app/build/outputs/apk/release/app-release.apk ytm-floss-nightly-release.apk
-            ASSETS="$ASSETS ytm-floss-nightly-release.apk"
-            INSTALL_HINT="Install \`ytm-floss-nightly-release.apk\` (signed release build)."
-          elif [ -f app/build/outputs/apk/release/app-release-unsigned.apk ]; then
-            cp app/build/outputs/apk/release/app-release-unsigned.apk ytm-floss-nightly-release-unsigned.apk
-            ASSETS="$ASSETS ytm-floss-nightly-release-unsigned.apk"
-            INSTALL_HINT="Use \`ytm-floss-nightly-debug.apk\` for direct installation unless release signing secrets are configured."
-          else
-            INSTALL_HINT="Use \`ytm-floss-nightly-debug.apk\` for direct installation."
-          fi
+          cp app/build/outputs/apk/release/app-release.apk ytm-floss-nightly-release.apk
+          ASSETS="ytm-floss-nightly-debug.apk ytm-floss-nightly-release.apk"
+          INSTALL_HINT="Install \`ytm-floss-nightly-release.apk\` (signed release build)."
 
           git tag -f nightly "$GITHUB_SHA"
           git push origin nightly --force
@@ -115,6 +105,7 @@ jobs:
           if gh release view nightly >/dev/null 2>&1; then
             # shellcheck disable=SC2086
             gh release upload nightly $ASSETS --clobber
+            gh release delete-asset nightly ytm-floss-nightly-release-unsigned.apk --yes >/dev/null 2>&1 || true
             gh release edit nightly --title "YTM Floss Nightly ($SHORT_SHA)" --notes "$NOTES" --prerelease --latest=false
           else
             # shellcheck disable=SC2086
