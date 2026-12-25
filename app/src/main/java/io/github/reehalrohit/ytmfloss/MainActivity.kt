@@ -592,6 +592,22 @@ fun YtmApp(
             onToggleWifiOnlyDownloads = vm::setWifiOnlyDownloads,
             onToggleAudioOffload = vm::setAudioOffloadEnabled,
             onToggleHideExplicit = vm::setHideExplicit,
+            onToggleSkipAiSongs = vm::setSkipAiSongs,
+            onToggleFloatingLyrics = { enabled ->
+                if (enabled && !android.provider.Settings.canDrawOverlays(context)) {
+                    Toast.makeText(context, "Allow 'Display over other apps', then turn Floating Lyrics on", Toast.LENGTH_LONG).show()
+                    runCatching {
+                        context.startActivity(
+                            Intent(
+                                android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                android.net.Uri.parse("package:${context.packageName}")
+                            )
+                        )
+                    }
+                } else {
+                    vm.setFloatingLyricsEnabled(enabled)
+                }
+            },
             onToggleRomanizeLyrics = vm::setRomanizeLyrics,
             onOpenEqualizer = { showEqualizerDialog = true },
             onToggleStopOnTaskRemoved = vm::setStopOnTaskRemoved,

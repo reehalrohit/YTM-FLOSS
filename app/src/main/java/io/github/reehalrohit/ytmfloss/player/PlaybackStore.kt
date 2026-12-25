@@ -271,6 +271,21 @@ object PlaybackStore {
         }
     }
 
+    fun blendQueueDjMode() {
+        _state.update { s ->
+            if (s.queue.size <= 2) return@update s
+            val blended = io.github.reehalrohit.ytmfloss.data.SmartQueueBuilder.blendQueue(
+                tracks = s.queue,
+                keepFirst = s.currentTrack
+            )
+            val currentUrl = s.currentTrack?.url
+            val newCurrentIdx = if (currentUrl != null) {
+                blended.indexOfFirst { it.url == currentUrl }.coerceAtLeast(0)
+            } else 0
+            s.copy(queue = blended, currentIndex = newCurrentIdx)
+        }
+    }
+
     fun removeFromQueue(trackUrl: String): Boolean {
         var removed = false
         _state.update { s ->

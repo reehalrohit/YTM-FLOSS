@@ -620,7 +620,28 @@ fun LibraryScreen(
                         LibraryFilter.filterTracks(rawTracks, filterQuery)
                     }
                     val showStats = selectedFilter == 1 && !state.listeningStats.isEmpty && filterQuery.isBlank()
-                    if (tracks.isEmpty() && !showStats) {
+                    var statsRange by rememberSaveable { mutableStateOf(io.github.reehalrohit.ytmfloss.data.StatsTimeRange.ALL_TIME) }
+                    val rangeStats = remember(state.rawTrackStats, statsRange) {
+                        io.github.reehalrohit.ytmfloss.data.ListeningStatsCodec.summarize(state.rawTrackStats, statsRange)
+                    }
+                    val spotifyImportLauncher = rememberLauncherForActivityResult(
+                        contract = ActivityResultContracts.OpenDocument()
+                    ) { uri ->
+                        if (uri == null) return@rememberLauncherForActivityResult
+                        scope.launch {
+                            val json = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                runCatching {
+                                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                                }.getOrNull()
+                            }
+                            if (!json.isNullOrBlank()) {
+                                vm.importSpotifyHistory(json)
+                            } else {
+                                Toast.makeText(context, "Could not read Spotify history file", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                    if (tracks.isEmpty() && !showStats && selectedFilter != 1) {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text(
                                 text = when {
@@ -639,19 +660,24 @@ fun LibraryScreen(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(bottom = 24.dp)
                         ) {
-                            if (showStats) {
+                            if (showStats || (selectedFilter == 1 && filterQuery.isBlank())) {
                                 item(key = "listening_stats_card") {
                                     ListeningStatsCard(
-                                        stats = state.listeningStats,
+                                        stats = rangeStats,
+                                        selectedRange = statsRange,
+                                        onSelectRange = { statsRange = it },
+                                        onImportSpotify = {
+                                            spotifyImportLauncher.launch(arrayOf("application/json", "text/*"))
+                                        },
                                         onShare = {
                                             scope.launch {
                                                 val ok = StatsShareCard.shareStatsSummary(
                                                     context = context,
-                                                    stats = state.listeningStats,
+                                                    stats = rangeStats,
                                                     accentColorArgb = YtmAccent.toArgb()
                                                 )
                                                 if (!ok) {
-                                                    Toast.makeText(context, "Could not create stats card", Toast.LENGTH_SHORT).show()
+                                                    Toast.makeText(context, "No stats in this range yet", Toast.LENGTH_SHORT).show()
                                                 }
                                             }
                                         },
@@ -709,6 +735,9 @@ fun LibraryScreen(
 @Composable
 private fun ListeningStatsCard(
     stats: ListeningStatsSummary,
+    selectedRange: io.github.reehalrohit.ytmfloss.data.StatsTimeRange = io.github.reehalrohit.ytmfloss.data.StatsTimeRange.ALL_TIME,
+    onSelectRange: (io.github.reehalrohit.ytmfloss.data.StatsTimeRange) -> Unit = {},
+    onImportSpotify: () -> Unit = {},
     onShare: () -> Unit = {},
     onReset: () -> Unit
 ) {
@@ -732,20 +761,52 @@ private fun ListeningStatsCard(
                     color = Color.White
                 )
                 Text(
-                    text = stringResource(
-                        R.string.stats_card_summary_fmt,
-                        stats.totalPlays,
-                        ListeningStatsCodec.formatDurationSummary(stats.totalListenMs)
-                    ),
+                    text = if (stats.isEmpty) {
+                        "No plays in ${selectedRange.label} yet"
+                    } else {
+                        stringResource(
+                            R.string.stats_card_summary_fmt,
+                            stats.totalPlays,
+                            ListeningStatsCodec.formatDurationSummary(stats.totalListenMs)
+                        )
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = YtmSubtext
                 )
             }
-            IconButton(onClick = onShare, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Rounded.Share, contentDescription = "Share stats card", tint = YtmAccent, modifier = Modifier.size(18.dp))
+            if (!stats.isEmpty) {
+                IconButton(onClick = onShare, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Rounded.Share, contentDescription = "Share Replay card", tint = YtmAccent, modifier = Modifier.size(18.dp))
+                }
+                TextButton(onClick = onReset, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
+                    Text(stringResource(R.string.stats_clear), color = YtmSubtext, style = MaterialTheme.typography.labelMedium)
+                }
             }
-            TextButton(onClick = onReset, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
-                Text(stringResource(R.string.stats_clear), color = YtmSubtext, style = MaterialTheme.typography.labelMedium)
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            io.github.reehalrohit.ytmfloss.data.StatsTimeRange.entries.forEach { r ->
+                FilterChip(
+                    selected = selectedRange == r,
+                    onClick = { onSelectRange(r) },
+                    label = { Text(r.label, style = MaterialTheme.typography.labelSmall) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = YtmAccent.copy(alpha = 0.25f),
+                        selectedLabelColor = YtmAccent
+                    )
+                )
+            }
+            Spacer(modifier = Modifier.weight(1f))
+            TextButton(
+                onClick = onImportSpotify,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+            ) {
+                Icon(Icons.Rounded.Upload, contentDescription = null, tint = YtmAccent, modifier = Modifier.size(14.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Spotify", color = YtmAccent, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
             }
         }
         if (stats.topTracks.isNotEmpty()) {

@@ -64,6 +64,14 @@ fun HomeScreen(
     val logoBrush = remember(YtmAccent) {
         Brush.linearGradient(listOf(YtmAccent, Color(0xFFFF6B81)))
     }
+    val dailyMixes = remember(state.rawTrackStats, state.likedTracks, state.recentTracks, state.regionalCharts) {
+        io.github.reehalrohit.ytmfloss.data.DailyMixBuilder.buildMixes(
+            stats = state.rawTrackStats,
+            likedTracks = state.likedTracks,
+            recentTracks = state.recentTracks,
+            chartTracks = state.regionalCharts
+        )
+    }
     PullToRefreshBox(
         isRefreshing = state.isHomeRefreshing,
         onRefresh = {
@@ -284,6 +292,92 @@ fun HomeScreen(
                             ) { track ->
                                 ChartSquareCard(track = track, rank = null) {
                                     vm.playTrack(track, state.recentTracks)
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(20.dp))
+                    }
+                }
+
+                if (dailyMixes.isNotEmpty()) {
+                    item(contentType = "carousel") {
+                        SectionHeader("Daily Mixes", "Made on your device")
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            items(
+                                items = dailyMixes,
+                                key = { it.id },
+                                contentType = { "daily_mix_card" }
+                            ) { mix ->
+                                Column(
+                                    modifier = Modifier
+                                        .width(156.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(Color.White.copy(alpha = 0.04f))
+                                        .clickable(role = Role.Button) {
+                                            mix.tracks.firstOrNull()?.let { first ->
+                                                vm.playTrack(first, mix.tracks)
+                                            }
+                                        }
+                                        .padding(bottom = 8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(156.dp)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(YtmSurfaceElevated)
+                                    ) {
+                                        ArtworkBox(
+                                            model = mix.coverUrl,
+                                            contentDescription = mix.title,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopStart)
+                                                .padding(8.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(YtmAccent)
+                                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                        ) {
+                                            Text(
+                                                "MIX",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = Color.White
+                                            )
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .padding(8.dp)
+                                                .size(28.dp)
+                                                .clip(CircleShape)
+                                                .background(Color.Black.copy(alpha = 0.65f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(7.dp))
+                                    Text(
+                                        mix.title,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 6.dp)
+                                    )
+                                    Text(
+                                        mix.subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = YtmSubtext,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 6.dp)
+                                    )
                                 }
                             }
                         }

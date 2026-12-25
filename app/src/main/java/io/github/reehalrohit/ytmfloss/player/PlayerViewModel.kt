@@ -666,7 +666,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 } else {
                     val tracks = ContentFilter.filterTracks(
                         repository.searchSongs(q),
-                        settingsStore.settings.value.hideExplicit
+                        hideExplicit = settingsStore.settings.value.hideExplicit,
+                        skipAiSongs = settingsStore.settings.value.skipAiSongs
                     )
                     _uiState.update { it.copy(searchResults = tracks, isSearching = false) }
                 }
@@ -1289,6 +1290,43 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setHideExplicit(enabled: Boolean) {
         settingsStore.setHideExplicit(enabled)
+    }
+
+    fun setSkipAiSongs(enabled: Boolean) {
+        settingsStore.setSkipAiSongs(enabled)
+    }
+
+    fun setFloatingLyricsEnabled(enabled: Boolean) {
+        val app = getApplication<android.app.Application>()
+        if (enabled) {
+            if (!io.github.reehalrohit.ytmfloss.ui.FloatingLyricsService.start(app)) {
+                showMessage("Allow 'Display over other apps' permission first")
+                settingsStore.setFloatingLyricsEnabled(false)
+                return
+            }
+        } else {
+            io.github.reehalrohit.ytmfloss.ui.FloatingLyricsService.stop(app)
+        }
+        settingsStore.setFloatingLyricsEnabled(enabled)
+    }
+
+    fun applyDjMixQueue() {
+        PlaybackStore.blendQueueDjMode()
+        showMessage("Queue blended for smooth DJ transitions")
+    }
+
+    fun importSpotifyHistory(rawJson: String) {
+        viewModelScope.launch {
+            val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                listeningStatsStore.importSpotifyJson(rawJson)
+            }
+            if (res.importedPlays > 0) {
+                val dur = io.github.reehalrohit.ytmfloss.data.ListeningStatsCodec.formatDurationSummary(res.totalMsAdded)
+                showMessage("Imported ${res.importedPlays} plays across ${res.importedTracks} songs ($dur)")
+            } else {
+                showMessage("No valid Spotify history entries found")
+            }
+        }
     }
 
     fun setRomanizeLyrics(enabled: Boolean) {
