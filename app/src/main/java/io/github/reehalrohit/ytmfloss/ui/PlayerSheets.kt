@@ -17,8 +17,11 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,6 +77,9 @@ fun LyricsPane(
         val activeIndex = remember(effectivePos, lyrics.syncedLines) {
             findActiveLyricIndex(lyrics.syncedLines, effectivePos)
         }
+        var translatedLines by remember(lyrics.syncedLines) { mutableStateOf<List<String>?>(null) }
+        var showTranslation by remember(lyrics.syncedLines) { mutableStateOf(false) }
+        var isTranslating by remember(lyrics.syncedLines) { mutableStateOf(false) }
 
         LaunchedEffect(activeIndex) {
             if (activeIndex >= 0 && !listState.isScrollInProgress) {
@@ -95,6 +101,40 @@ fun LyricsPane(
                     color = YtmSubtext
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(
+                        enabled = !isTranslating,
+                        onClick = {
+                            if (showTranslation) {
+                                showTranslation = false
+                            } else if (translatedLines != null) {
+                                showTranslation = true
+                            } else {
+                                isTranslating = true
+                                scope.launch {
+                                    val result = io.github.reehalrohit.ytmfloss.data.LyricsTranslator
+                                        .translateLines(lyrics.syncedLines.map { it.text })
+                                    isTranslating = false
+                                    if (result != null) {
+                                        translatedLines = result
+                                        showTranslation = true
+                                    } else {
+                                        Toast.makeText(context, "Translation unavailable offline", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                        },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = when {
+                                isTranslating -> "…"
+                                showTranslation -> "Original"
+                                else -> "Translate"
+                            },
+                            color = if (showTranslation) accentColor else YtmSubtext,
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
                     if (onOpenEditLyrics != null) {
                         IconButton(onClick = onOpenEditLyrics, modifier = Modifier.size(34.dp)) {
                             Icon(Icons.Rounded.Edit, contentDescription = "Edit or import lyrics", tint = YtmSubtext, modifier = Modifier.size(16.dp))
@@ -190,7 +230,14 @@ fun LyricsPane(
                             fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
                             color = if (isActive) Color.White else Color.White.copy(alpha = 0.42f)
                         )
-                        if (!romanized.isNullOrBlank()) {
+                        val translatedText = if (showTranslation) translatedLines?.getOrNull(index)?.takeIf { it.isNotBlank() && it != line.text } else null
+                        if (translatedText != null) {
+                            Text(
+                                text = translatedText,
+                                fontSize = if (isActive) 15.sp else 13.sp,
+                                color = if (isActive) accentColor else Color.White.copy(alpha = 0.36f)
+                            )
+                        } else if (!romanized.isNullOrBlank()) {
                             Text(
                                 text = romanized,
                                 fontSize = if (isActive) 14.sp else 12.sp,

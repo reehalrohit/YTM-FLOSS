@@ -85,8 +85,17 @@ object StatsShareCard {
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             letterSpacing = 0.08f
         }
-        canvas.drawRoundRect(RectF(PAD.toFloat(), 84f, PAD + 310f, 136f), 26f, 26f, pillPaint)
-        canvas.drawText("MY LISTENING RECAP", PAD + 26f, 119f, badgePaint)
+        val cal = java.util.Calendar.getInstance()
+        val badgeText = when {
+            stats.range == io.github.reehalrohit.ytmfloss.data.StatsTimeRange.ALL_TIME &&
+                cal.get(java.util.Calendar.MONTH) == java.util.Calendar.DECEMBER ->
+                "${cal.get(java.util.Calendar.YEAR)} REWIND"
+            stats.range == io.github.reehalrohit.ytmfloss.data.StatsTimeRange.LAST_7_DAYS -> "7-DAY REPLAY"
+            stats.range == io.github.reehalrohit.ytmfloss.data.StatsTimeRange.LAST_30_DAYS -> "30-DAY REPLAY"
+            else -> "MY LISTENING REPLAY"
+        }
+        canvas.drawRoundRect(RectF(PAD.toFloat(), 84f, PAD + 340f, 136f), 26f, 26f, pillPaint)
+        canvas.drawText(badgeText, PAD + 26f, 119f, badgePaint)
 
         val headlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFFFFFFFF.toInt()

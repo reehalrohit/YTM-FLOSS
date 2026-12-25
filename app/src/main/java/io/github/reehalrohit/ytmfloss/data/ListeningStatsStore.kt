@@ -23,11 +23,18 @@ data class ArtistStat(
     val totalListenMs: Long
 )
 
+enum class StatsTimeRange(val label: String, val durationMs: Long?) {
+    LAST_7_DAYS("7D", 7L * 24L * 60L * 60L * 1000L),
+    LAST_30_DAYS("30D", 30L * 24L * 60L * 60L * 1000L),
+    ALL_TIME("All", null)
+}
+
 data class ListeningStatsSummary(
     val totalPlays: Int = 0,
     val totalListenMs: Long = 0L,
     val topTracks: List<TrackStat> = emptyList(),
-    val topArtists: List<ArtistStat> = emptyList()
+    val topArtists: List<ArtistStat> = emptyList(),
+    val range: StatsTimeRange = StatsTimeRange.ALL_TIME
 ) {
     val isEmpty: Boolean get() = totalPlays == 0
 }
@@ -75,14 +82,24 @@ object ListeningStatsCodec {
         return next
     }
 
-    fun summarize(stats: Map<String, TrackStat>): ListeningStatsSummary {
-        if (stats.isEmpty()) return ListeningStatsSummary()
-        val values = stats.values
+    fun summarize(
+        stats: Map<String, TrackStat>,
+        range: StatsTimeRange = StatsTimeRange.ALL_TIME,
+        nowMs: Long = System.currentTimeMillis()
+    ): ListeningStatsSummary {
+        if (stats.isEmpty()) return ListeningStatsSummary(range = range)
+        val cutoff = range.durationMs?.let { nowMs - it }
+        val values = if (cutoff != null) {
+            stats.values.filter { it.lastPlayedAtMs >= cutoff }
+        } else {
+            stats.values.toList()
+        }
+        if (values.isEmpty()) return ListeningStatsSummary(range = range)
         val totalPlays = values.sumOf { it.playCount }
         val totalListenMs = values.sumOf { it.totalListenMs }
         val topTracks = values
             .sortedWith(compareByDescending<TrackStat> { it.playCount }.thenByDescending { it.totalListenMs })
-            .take(3)
+            .take(5)
         val topArtists = values
             .groupBy { it.artist.trim().ifBlank { "Unknown Artist" } }
             .map { (artist, tracks) ->
@@ -93,12 +110,13 @@ object ListeningStatsCodec {
                 )
             }
             .sortedWith(compareByDescending<ArtistStat> { it.playCount }.thenByDescending { it.totalListenMs })
-            .take(3)
+            .take(5)
         return ListeningStatsSummary(
             totalPlays = totalPlays,
             totalListenMs = totalListenMs,
             topTracks = topTracks,
-            topArtists = topArtists
+            topArtists = topArtists,
+            range = range
         )
     }
 
@@ -169,6 +187,20 @@ class ListeningStatsStore private constructor(context: Context) {
     @Synchronized
     fun recordPlay(track: TrackItem) {
         val updated = ListeningStatsCodec.recordPlay(rawMap, track)
+        persist(updated)
+    }
+
+    @Synchronized
+    fun importSpotifyJson(rawJson: String): SpotifyHistoryImporter.ImportResult {
+        val res = SpotifyHistoryImporter.parseAndMerge(rawJson, rawMap)
+        if (res.importedPlays > 0) {
+            persist(res.stats)
+        }
+        return res
+    }
+
+    @Synchronized
+    private fun persist(updated: Map<String, TrackStat>) {
         rawMap = updated
         prefs.edit { putString(KEY_STATS, ListeningStatsCodec.encode(updated)) }
         _rawStats.value = updated

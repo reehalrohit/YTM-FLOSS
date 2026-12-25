@@ -1219,7 +1219,8 @@ class MusicPlaybackService : MediaLibraryService() {
                 val autoplay = settingsStore.settings.value.autoplayRelated
                 val filteredRelated = ContentFilter.filterTracks(
                     resolved.relatedTracks,
-                    settingsStore.settings.value.hideExplicit
+                    hideExplicit = settingsStore.settings.value.hideExplicit,
+                    skipAiSongs = settingsStore.settings.value.skipAiSongs
                 )
                 PlaybackStore.update { state ->
                     val enrichedQueue = when {

@@ -915,24 +915,49 @@ fun FullScreenPlayer(
 
                         when (selectedSection) {
                             0 -> {
-                                LazyColumn(
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentPadding = PaddingValues(bottom = 16.dp)
-                                ) {
-                                    itemsIndexed(
-                                        items = state.queue,
-                                        key = { _, item -> "up_${item.url}" }
-                                    ) { index, item ->
-                                        QueueTrackRow(
-                                            track = item,
-                                            index = index,
-                                            itemCount = state.queue.size,
-                                            isCurrent = state.currentTrack?.url == item.url,
-                                            accentColor = accentColor,
-                                            onClick = { vm.playTrack(item, state.queue, openPlayer = false) },
-                                            onMove = { from, to -> vm.moveQueueItem(from, to) },
-                                            onRemove = { vm.removeFromQueue(item.url) }
-                                        )
+                                Column(modifier = Modifier.fillMaxSize()) {
+                                    if (state.queue.size > 2) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp, vertical = 2.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                "${state.queue.size} tracks in queue",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = YtmSubtext
+                                            )
+                                            TextButton(
+                                                onClick = vm::applyDjMixQueue,
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                                            ) {
+                                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = accentColor, modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("DJ Mix", color = accentColor, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                    }
+                                    LazyColumn(
+                                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                                        contentPadding = PaddingValues(bottom = 16.dp)
+                                    ) {
+                                        itemsIndexed(
+                                            items = state.queue,
+                                            key = { _, item -> "up_${item.url}" }
+                                        ) { index, item ->
+                                            QueueTrackRow(
+                                                track = item,
+                                                index = index,
+                                                itemCount = state.queue.size,
+                                                isCurrent = state.currentTrack?.url == item.url,
+                                                accentColor = accentColor,
+                                                onClick = { vm.playTrack(item, state.queue, openPlayer = false) },
+                                                onMove = { from, to -> vm.moveQueueItem(from, to) },
+                                                onRemove = { vm.removeFromQueue(item.url) }
+                                            )
+                                        }
                                     }
                                 }
                             }

@@ -40,7 +40,9 @@ data class AppSettings(
     val stopOnTaskRemoved: Boolean = false,
     val resumeOnBluetooth: Boolean = false,
     val autoDownloadLiked: Boolean = false,
-    val maxDownloadStorageMb: Int = 0
+    val maxDownloadStorageMb: Int = 0,
+    val skipAiSongs: Boolean = false,
+    val floatingLyricsEnabled: Boolean = false
 ) {
     val region: ChartRegion
         get() = SUPPORTED_REGIONS.firstOrNull { it.code == regionCode } ?: SUPPORTED_REGIONS.first()
@@ -168,6 +170,8 @@ class SettingsStore private constructor(context: Context) {
         val resumeOnBluetooth = prefs.getBoolean(KEY_RESUME_ON_BLUETOOTH, false)
         val autoDownloadLiked = prefs.getBoolean(KEY_AUTO_DOWNLOAD_LIKED, false)
         val maxDownloadStorageMb = prefs.getInt(KEY_MAX_DOWNLOAD_MB, 0).coerceAtLeast(0)
+        val skipAiSongs = prefs.getBoolean(KEY_SKIP_AI_SONGS, false)
+        val floatingLyrics = prefs.getBoolean(KEY_FLOATING_LYRICS, false)
         return AppSettings(
             regionCode = regionCode,
             audioQuality = audioQuality,
@@ -186,7 +190,9 @@ class SettingsStore private constructor(context: Context) {
             stopOnTaskRemoved = stopOnTaskRemoved,
             resumeOnBluetooth = resumeOnBluetooth,
             autoDownloadLiked = autoDownloadLiked,
-            maxDownloadStorageMb = maxDownloadStorageMb
+            maxDownloadStorageMb = maxDownloadStorageMb,
+            skipAiSongs = skipAiSongs,
+            floatingLyricsEnabled = floatingLyrics
         )
     }
 
@@ -210,6 +216,8 @@ class SettingsStore private constructor(context: Context) {
             putBoolean(KEY_RESUME_ON_BLUETOOTH, updated.resumeOnBluetooth)
             putBoolean(KEY_AUTO_DOWNLOAD_LIKED, updated.autoDownloadLiked)
             putInt(KEY_MAX_DOWNLOAD_MB, updated.maxDownloadStorageMb.coerceAtLeast(0))
+            putBoolean(KEY_SKIP_AI_SONGS, updated.skipAiSongs)
+            putBoolean(KEY_FLOATING_LYRICS, updated.floatingLyricsEnabled)
         }
         _settings.value = updated
     }
@@ -287,6 +295,14 @@ class SettingsStore private constructor(context: Context) {
         persistAndEmit(_settings.value.copy(maxDownloadStorageMb = limitMb.coerceAtLeast(0)))
     }
 
+    fun setSkipAiSongs(enabled: Boolean) {
+        persistAndEmit(_settings.value.copy(skipAiSongs = enabled))
+    }
+
+    fun setFloatingLyricsEnabled(enabled: Boolean) {
+        persistAndEmit(_settings.value.copy(floatingLyricsEnabled = enabled))
+    }
+
     companion object {
         private const val PREFS_NAME = "ytm_floss_settings"
         private const val KEY_REGION = "region_code"
@@ -307,6 +323,8 @@ class SettingsStore private constructor(context: Context) {
         private const val KEY_RESUME_ON_BLUETOOTH = "resume_on_bluetooth"
         private const val KEY_AUTO_DOWNLOAD_LIKED = "auto_download_liked"
         private const val KEY_MAX_DOWNLOAD_MB = "max_download_storage_mb"
+        private const val KEY_SKIP_AI_SONGS = "skip_ai_songs"
+        private const val KEY_FLOATING_LYRICS = "floating_lyrics_enabled"
 
         @Volatile
         private var instance: SettingsStore? = null

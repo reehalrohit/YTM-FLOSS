@@ -172,6 +172,15 @@ fun ArtistInfoScreen(
             return@Box
         }
 
+        var wikiBio by remember(artist.name) { mutableStateOf<String?>(null) }
+        LaunchedEffect(artist.name, artist.description) {
+            if (artist.description.length < 40) {
+                wikiBio = io.github.reehalrohit.ytmfloss.data.ArtistWikiClient.fetchBio(artist.name)
+            }
+        }
+        val bioText = artist.description.takeIf { it.length >= 40 } ?: wikiBio ?: artist.description
+        val isFromWiki = artist.description.length < 40 && !wikiBio.isNullOrBlank()
+
         LazyColumn(
             modifier = Modifier.fillMaxSize().navigationBarsPadding(),
             contentPadding = PaddingValues(bottom = 96.dp)
@@ -306,19 +315,30 @@ fun ArtistInfoScreen(
                 }
             }
 
-            if (artist.description.isNotBlank()) {
+            if (bioText.isNotBlank()) {
                 item {
-                    Text(
-                        text = artist.description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = YtmSubtext,
-                        maxLines = if (expandBio) Int.MAX_VALUE else 3,
-                        overflow = TextOverflow.Ellipsis,
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { expandBio = !expandBio }
                             .padding(horizontal = 16.dp, vertical = 6.dp)
-                    )
+                    ) {
+                        Text(
+                            text = bioText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = YtmSubtext,
+                            maxLines = if (expandBio) Int.MAX_VALUE else 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (isFromWiki) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Bio via Wikipedia • tap to ${if (expandBio) "collapse" else "read more"}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = YtmAccent.copy(alpha = 0.85f)
+                            )
+                        }
+                    }
                 }
             }
 

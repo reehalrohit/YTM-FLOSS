@@ -62,6 +62,8 @@ fun SettingsSheet(
     onToggleWifiOnlyDownloads: (Boolean) -> Unit,
     onToggleAudioOffload: (Boolean) -> Unit,
     onToggleHideExplicit: (Boolean) -> Unit,
+    onToggleSkipAiSongs: (Boolean) -> Unit = {},
+    onToggleFloatingLyrics: (Boolean) -> Unit = {},
     onToggleRomanizeLyrics: (Boolean) -> Unit,
     onOpenEqualizer: () -> Unit = {},
     onToggleStopOnTaskRemoved: (Boolean) -> Unit = {},
@@ -254,6 +256,20 @@ fun SettingsSheet(
                 subtitle = "Filter explicit-labeled songs from search and autoplay",
                 checked = settings.hideExplicit,
                 onCheckedChange = onToggleHideExplicit
+            )
+            SettingsSwitchRow(
+                icon = Icons.Rounded.AutoAwesome,
+                title = "Skip AI-Made Songs",
+                subtitle = "Filter AI-generated / Suno / Udio labeled tracks from search & autoplay",
+                checked = settings.skipAiSongs,
+                onCheckedChange = onToggleSkipAiSongs
+            )
+            SettingsSwitchRow(
+                icon = Icons.Rounded.PictureInPictureAlt,
+                title = "Floating Lyrics Bubble",
+                subtitle = "Show synced lyrics over other apps (opt-in overlay)",
+                checked = settings.floatingLyricsEnabled,
+                onCheckedChange = onToggleFloatingLyrics
             )
             SettingsSwitchRow(
                 icon = Icons.Rounded.Translate,

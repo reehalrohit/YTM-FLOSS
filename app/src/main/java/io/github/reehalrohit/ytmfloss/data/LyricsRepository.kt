@@ -61,10 +61,20 @@ class LyricsRepository(
             val kugou = fetchKuGou("$cleanTitle $cleanArtist".trim())
             if (kugou != null && kugou.syncedLines.isNotEmpty()) return@withContext kugou
 
+            // NetEase Cloud Music synced fallback inspired by Prism
+            val netease = fetchNetEase("$cleanTitle $cleanArtist".trim())
+            if (netease != null && netease.syncedLines.isNotEmpty()) return@withContext netease
+
+            // LyricsPlus (Better Lyrics compatible) synced fallback inspired by Prism
+            val lyricsPlus = fetchLyricsPlus(cleanTitle, cleanArtist)
+            if (lyricsPlus != null && lyricsPlus.syncedLines.isNotEmpty()) return@withContext lyricsPlus
+
             val plainBest = exact?.takeUnless { it.isEmpty }
                 ?: lrclibSearch?.takeUnless { it.isEmpty }
                 ?: simp?.takeUnless { it.isEmpty }
                 ?: kugou?.takeUnless { it.isEmpty }
+                ?: netease?.takeUnless { it.isEmpty }
+                ?: lyricsPlus?.takeUnless { it.isEmpty }
             if (plainBest != null) return@withContext plainBest
 
             fetchLyricsOvh(cleanArtist, cleanTitle) ?: LyricsResult()
@@ -191,6 +201,49 @@ class LyricsRepository(
         }
     }
 
+    private suspend fun fetchNetEase(query: String): LyricsResult? {
+        if (query.isBlank()) return null
+        val searchUrl = "https://music.163.com/api/search/get".toHttpUrl().newBuilder()
+            .addQueryParameter("s", query.trim())
+            .addQueryParameter("type", "1")
+            .addQueryParameter("limit", "3")
+            .build()
+        val searchReq = Request.Builder()
+            .url(searchUrl)
+            .header("User-Agent", USER_AGENT)
+            .header("Referer", "https://music.163.com/")
+            .build()
+        val searchBody = executeCancellable(searchReq) ?: return null
+        val songId = parseNetEaseSongId(searchBody) ?: return null
+
+        val lyricUrl = "https://music.163.com/api/song/lyric".toHttpUrl().newBuilder()
+            .addQueryParameter("id", songId.toString())
+            .addQueryParameter("lv", "1")
+            .addQueryParameter("tv", "1")
+            .build()
+        val lyricReq = Request.Builder()
+            .url(lyricUrl)
+            .header("User-Agent", USER_AGENT)
+            .header("Referer", "https://music.163.com/")
+            .build()
+        val lyricBody = executeCancellable(lyricReq) ?: return null
+        return parseNetEaseLyricResponse(lyricBody)
+    }
+
+    private suspend fun fetchLyricsPlus(title: String, artist: String): LyricsResult? {
+        if (title.isBlank()) return null
+        val url = "https://lyricsplus.prjktla.workers.dev/v2/lyrics/get".toHttpUrl().newBuilder()
+            .addQueryParameter("title", title)
+            .addQueryParameter("artist", artist)
+            .build()
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", USER_AGENT)
+            .build()
+        val body = executeCancellable(req) ?: return null
+        return parseLyricsPlusResponse(body)
+    }
+
     private suspend fun executeCancellable(request: Request): String? =
         suspendCancellableCoroutine { cont ->
             val call = client.newCall(request)
@@ -315,6 +368,50 @@ class LyricsRepository(
                     LyricsResult(plainLyrics = it, source = "KuGou")
                 }
             }
+        }
+
+        internal fun parseNetEaseSongId(body: String): Long? {
+            val obj = runCatching { JSONObject(body) }.getOrNull() ?: return null
+            val songs = obj.optJSONObject("result")?.optJSONArray("songs") ?: return null
+            val first = songs.optJSONObject(0) ?: return null
+            return first.optLong("id", 0L).takeIf { it > 0L }
+        }
+
+        internal fun parseNetEaseLyricResponse(body: String): LyricsResult? {
+            val obj = runCatching { JSONObject(body) }.getOrNull() ?: return null
+            val raw = obj.optJSONObject("lrc")?.optString("lyric", "")
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() && it != "null" }
+                ?: return null
+            val synced = parseLrc(raw)
+            return if (synced.isNotEmpty()) {
+                LyricsResult(syncedLines = synced, plainLyrics = raw, source = "NetEase")
+            } else {
+                LyricsResult(plainLyrics = raw, source = "NetEase")
+            }
+        }
+
+        internal fun parseLyricsPlusResponse(body: String): LyricsResult? {
+            val obj = runCatching { JSONObject(body) }.getOrNull() ?: return null
+            val lyricsArr = obj.optJSONArray("lyrics") ?: return null
+            val synced = mutableListOf<LyricLine>()
+            val plain = mutableListOf<String>()
+            for (i in 0 until lyricsArr.length()) {
+                val lineObj = lyricsArr.optJSONObject(i) ?: continue
+                val text = lineObj.optString("text", "").trim()
+                if (text.isEmpty()) continue
+                plain.add(text)
+                val timeMs = lineObj.optLong("time", -1L)
+                if (timeMs >= 0L) {
+                    synced.add(LyricLine(timeMs = timeMs, text = text))
+                }
+            }
+            if (plain.isEmpty()) return null
+            return LyricsResult(
+                syncedLines = synced.sortedBy { it.timeMs },
+                plainLyrics = plain.joinToString("\n"),
+                source = "LyricsPlus"
+            )
         }
 
         /** Pure-Kotlin Base64 decoder compatible with API 24 and JVM unit tests. */
