@@ -7,6 +7,8 @@ import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.musicplayer.app.data.CrashReportStore
 import com.musicplayer.app.data.OkHttpDownloader
+import com.musicplayer.app.data.SettingsStore
+import com.musicplayer.app.data.UpdateCheckJobService
 import com.musicplayer.app.data.YouTubeThumbnailFallbackInterceptor
 import java.io.File
 
@@ -20,6 +22,8 @@ class YtmApplication : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         CrashReportStore.install(this)
+        val autoUpdates = SettingsStore.getInstance(this).settings.value.autoCheckUpdates
+        UpdateCheckJobService.scheduleOrCancel(this, autoUpdates)
     }
 
     override fun newImageLoader(): ImageLoader {

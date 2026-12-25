@@ -62,7 +62,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.musicplayer.app.data.AppIconHelper
+import com.musicplayer.app.data.AppIconStyle
 import com.musicplayer.app.data.AppUpdateChecker
 import com.musicplayer.app.data.BackupCodec
 import com.musicplayer.app.data.ChangelogStore
@@ -71,6 +74,7 @@ import com.musicplayer.app.data.PlaylistSummary
 import com.musicplayer.app.data.ScrobbleManager
 import com.musicplayer.app.data.SettingsStore
 import com.musicplayer.app.data.TrackItem
+import com.musicplayer.app.data.UpdateCheckJobService
 import com.musicplayer.app.data.UpdateDownloadState
 import com.musicplayer.app.player.PlayerViewModel
 import com.musicplayer.app.ui.*
@@ -116,7 +120,24 @@ class MainActivity : ComponentActivity() {
         handleIncomingIntent(intent)
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (SettingsStore.getInstance(this).settings.value.autoCheckUpdates &&
+            AppUpdateChecker.shouldAutoCheckNow(this)
+        ) {
+            lifecycleScope.launch {
+                AppUpdateChecker.checkForUpdate(applicationContext, manual = false)
+            }
+        }
+    }
+
     private fun handleIncomingIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(UpdateCheckJobService.EXTRA_OPEN_UPDATE_CHECK, false) == true) {
+            intent.removeExtra(UpdateCheckJobService.EXTRA_OPEN_UPDATE_CHECK)
+            lifecycleScope.launch {
+                AppUpdateChecker.checkForUpdate(applicationContext, manual = true)
+            }
+        }
         when (intent?.action) {
             Intent.ACTION_VIEW -> intent.dataString?.let { pendingDeepLink.value = it }
             Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)?.let { pendingDeepLink.value = it }
@@ -173,13 +194,16 @@ fun YtmApp(
     var pendingExportPlaylist by remember { mutableStateOf<PlaylistSummary?>(null) }
     var exportFormatTarget by remember { mutableStateOf<PlaylistSummary?>(null) }
     var showScrobblingDialog by remember { mutableStateOf(false) }
+    var showAppIconDialog by remember { mutableStateOf(false) }
     val scrobbleManager = remember { ScrobbleManager.getInstance(context) }
     val scrobbleStatus by scrobbleManager.status.collectAsStateWithLifecycle()
     val availableUpdate by AppUpdateChecker.availableUpdate.collectAsStateWithLifecycle()
     val updateDownloadState by AppUpdateChecker.downloadState.collectAsStateWithLifecycle()
 
-    LaunchedEffect(Unit) {
-        AppUpdateChecker.checkForUpdate(context)
+    LaunchedEffect(state.settings.autoCheckUpdates) {
+        if (state.settings.autoCheckUpdates && AppUpdateChecker.shouldAutoCheckNow(context)) {
+            AppUpdateChecker.checkForUpdate(context, manual = false)
+        }
     }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
@@ -256,8 +280,15 @@ fun YtmApp(
                     context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
                         ?: error("Could not open input stream")
                 }
-            }.onSuccess { rawJson ->
-                vm.importBackupJson(rawJson)
+            }.onSuccess { rawText ->
+                val fallback = uri.lastPathSegment
+                    ?.substringAfterLast('/')
+                    ?.substringBeforeLast('.')
+                    ?.replace(Regex("[_-]+"), " ")
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() }
+                    ?: "Imported Playlist"
+                vm.importPlaylistOrBackup(rawText, fallback)
             }.onFailure {
                 Toast.makeText(context, context.getString(R.string.backup_import_error), Toast.LENGTH_SHORT).show()
             }
@@ -401,7 +432,7 @@ fun YtmApp(
                             exportFormatTarget = pl
                         },
                         onImportBackup = {
-                            importBackupLauncher.launch(arrayOf("application/json", "text/*"))
+                            importBackupLauncher.launch(arrayOf("application/json", "audio/x-mpegurl", "text/*", "application/octet-stream"))
                         },
                         onTrackMore = { actionTrack = it }
                     )
@@ -485,10 +516,15 @@ fun YtmApp(
             onToggleAmoledTheme = vm::setAmoledTheme,
             onToggleSponsorBlock = vm::setSponsorBlockEnabled,
             onToggleWifiOnlyDownloads = vm::setWifiOnlyDownloads,
+            onToggleAudioOffload = vm::setAudioOffloadEnabled,
+            onToggleHideExplicit = vm::setHideExplicit,
+            onToggleRomanizeLyrics = vm::setRomanizeLyrics,
+            onOpenAppIconPicker = { showAppIconDialog = true },
+            onToggleAutoCheckUpdates = vm::setAutoCheckUpdates,
             onOpenScrobbling = { showScrobblingDialog = true },
             onCheckForUpdates = {
                 scope.launch {
-                    val result = AppUpdateChecker.checkForUpdate(context)
+                    val result = AppUpdateChecker.checkForUpdate(context, manual = true)
                     result.onSuccess { info ->
                         if (info == null) {
                             Toast.makeText(context, "You're on the latest version", Toast.LENGTH_SHORT).show()
@@ -507,12 +543,24 @@ fun YtmApp(
                 exportBackupLauncher.launch("ytm-floss-backup.json")
             },
             onImportBackup = {
-                importBackupLauncher.launch(arrayOf("application/json", "text/*"))
+                importBackupLauncher.launch(arrayOf("application/json", "audio/x-mpegurl", "text/*", "application/octet-stream"))
             },
             onOpenCrashReports = { showCrashReportsSheet = true },
             onOpenChangelog = { showChangelogDialog = true },
             onOpenAbout = { showAboutSheet = true },
             onDismiss = { showSettingsSheet = false }
+        )
+    }
+
+    if (showAppIconDialog) {
+        val currentIcon = remember { AppIconHelper.currentIcon(context) }
+        AppIconPickerDialog(
+            currentIcon = currentIcon,
+            onSelectIcon = { style ->
+                AppIconHelper.applyIcon(context, style)
+                Toast.makeText(context, "App icon switched to ${style.label}", Toast.LENGTH_SHORT).show()
+            },
+            onDismiss = { showAppIconDialog = false }
         )
     }
 
@@ -546,7 +594,8 @@ fun YtmApp(
                     }
                 }
             },
-            onDismiss = { AppUpdateChecker.dismissUpdate() }
+            onDismiss = { AppUpdateChecker.dismissUpdate() },
+            onSkipVersion = { AppUpdateChecker.skipVersion(context, info.version) }
         )
     }
 

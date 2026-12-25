@@ -32,7 +32,11 @@ data class AppSettings(
     val skipSilence: Boolean = false,
     val amoledTheme: Boolean = false,
     val sponsorBlockEnabled: Boolean = false,
-    val wifiOnlyDownloads: Boolean = false
+    val wifiOnlyDownloads: Boolean = false,
+    val audioOffloadEnabled: Boolean = false,
+    val hideExplicit: Boolean = false,
+    val romanizeLyrics: Boolean = false,
+    val autoCheckUpdates: Boolean = true
 ) {
     val region: ChartRegion
         get() = SUPPORTED_REGIONS.firstOrNull { it.code == regionCode } ?: SUPPORTED_REGIONS.first()
@@ -152,6 +156,10 @@ class SettingsStore private constructor(context: Context) {
         val amoledTheme = prefs.getBoolean(KEY_AMOLED_THEME, false)
         val sponsorBlock = prefs.getBoolean(KEY_SPONSOR_BLOCK, false)
         val wifiOnly = prefs.getBoolean(KEY_WIFI_ONLY_DOWNLOADS, false)
+        val audioOffload = prefs.getBoolean(KEY_AUDIO_OFFLOAD, false)
+        val hideExplicit = prefs.getBoolean(KEY_HIDE_EXPLICIT, false)
+        val romanizeLyrics = prefs.getBoolean(KEY_ROMANIZE_LYRICS, false)
+        val autoCheckUpdates = prefs.getBoolean(KEY_AUTO_CHECK_UPDATES, true)
         return AppSettings(
             regionCode = regionCode,
             audioQuality = audioQuality,
@@ -162,7 +170,11 @@ class SettingsStore private constructor(context: Context) {
             skipSilence = skipSilence,
             amoledTheme = amoledTheme,
             sponsorBlockEnabled = sponsorBlock,
-            wifiOnlyDownloads = wifiOnly
+            wifiOnlyDownloads = wifiOnly,
+            audioOffloadEnabled = audioOffload,
+            hideExplicit = hideExplicit,
+            romanizeLyrics = romanizeLyrics,
+            autoCheckUpdates = autoCheckUpdates
         )
     }
 
@@ -178,6 +190,10 @@ class SettingsStore private constructor(context: Context) {
             putBoolean(KEY_AMOLED_THEME, updated.amoledTheme)
             putBoolean(KEY_SPONSOR_BLOCK, updated.sponsorBlockEnabled)
             putBoolean(KEY_WIFI_ONLY_DOWNLOADS, updated.wifiOnlyDownloads)
+            putBoolean(KEY_AUDIO_OFFLOAD, updated.audioOffloadEnabled)
+            putBoolean(KEY_HIDE_EXPLICIT, updated.hideExplicit)
+            putBoolean(KEY_ROMANIZE_LYRICS, updated.romanizeLyrics)
+            putBoolean(KEY_AUTO_CHECK_UPDATES, updated.autoCheckUpdates)
         }
         _settings.value = updated
     }
@@ -223,6 +239,22 @@ class SettingsStore private constructor(context: Context) {
         persistAndEmit(_settings.value.copy(wifiOnlyDownloads = enabled))
     }
 
+    fun setAudioOffloadEnabled(enabled: Boolean) {
+        persistAndEmit(_settings.value.copy(audioOffloadEnabled = enabled))
+    }
+
+    fun setHideExplicit(enabled: Boolean) {
+        persistAndEmit(_settings.value.copy(hideExplicit = enabled))
+    }
+
+    fun setRomanizeLyrics(enabled: Boolean) {
+        persistAndEmit(_settings.value.copy(romanizeLyrics = enabled))
+    }
+
+    fun setAutoCheckUpdates(enabled: Boolean) {
+        persistAndEmit(_settings.value.copy(autoCheckUpdates = enabled))
+    }
+
     companion object {
         private const val PREFS_NAME = "ytm_floss_settings"
         private const val KEY_REGION = "region_code"
@@ -235,6 +267,10 @@ class SettingsStore private constructor(context: Context) {
         private const val KEY_AMOLED_THEME = "amoled_theme"
         private const val KEY_SPONSOR_BLOCK = "sponsor_block_enabled"
         private const val KEY_WIFI_ONLY_DOWNLOADS = "wifi_only_downloads"
+        private const val KEY_AUDIO_OFFLOAD = "audio_offload_enabled"
+        private const val KEY_HIDE_EXPLICIT = "hide_explicit"
+        private const val KEY_ROMANIZE_LYRICS = "romanize_lyrics"
+        private const val KEY_AUTO_CHECK_UPDATES = "auto_check_updates"
 
         @Volatile
         private var instance: SettingsStore? = null

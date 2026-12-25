@@ -57,9 +57,14 @@ class LyricsRepository(
             val simp = fetchSimpMusic("$cleanTitle $cleanArtist".trim())
             if (simp != null && simp.syncedLines.isNotEmpty()) return@withContext simp
 
+            // KuGou synced fallback inspired by Metrolist (strong Hindi/Punjabi/Asian coverage)
+            val kugou = fetchKuGou("$cleanTitle $cleanArtist".trim())
+            if (kugou != null && kugou.syncedLines.isNotEmpty()) return@withContext kugou
+
             val plainBest = exact?.takeUnless { it.isEmpty }
                 ?: lrclibSearch?.takeUnless { it.isEmpty }
                 ?: simp?.takeUnless { it.isEmpty }
+                ?: kugou?.takeUnless { it.isEmpty }
             if (plainBest != null) return@withContext plainBest
 
             fetchLyricsOvh(cleanArtist, cleanTitle) ?: LyricsResult()
@@ -127,6 +132,38 @@ class LyricsRepository(
         val body = executeCancellable(request) ?: return null
         return try {
             parseSimpMusicResponse(body)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private suspend fun fetchKuGou(query: String): LyricsResult? {
+        if (query.isBlank()) return null
+        val searchUrl = "https://lyrics.kugou.com/search".toHttpUrl().newBuilder()
+            .addQueryParameter("ver", "1")
+            .addQueryParameter("man", "yes")
+            .addQueryParameter("client", "pc")
+            .addQueryParameter("keyword", query.trim())
+            .build()
+        val searchBody = executeCancellable(
+            Request.Builder().url(searchUrl).header("User-Agent", USER_AGENT).build()
+        ) ?: return null
+        val candidate = parseKuGouCandidate(searchBody) ?: return null
+        val dlUrl = "https://lyrics.kugou.com/download".toHttpUrl().newBuilder()
+            .addQueryParameter("ver", "1")
+            .addQueryParameter("client", "pc")
+            .addQueryParameter("id", candidate.first)
+            .addQueryParameter("accesskey", candidate.second)
+            .addQueryParameter("fmt", "lrc")
+            .addQueryParameter("charset", "utf8")
+            .build()
+        val dlBody = executeCancellable(
+            Request.Builder().url(dlUrl).header("User-Agent", USER_AGENT).build()
+        ) ?: return null
+        return try {
+            parseKuGouDownloadResponse(dlBody)
         } catch (ce: CancellationException) {
             throw ce
         } catch (_: Throwable) {
@@ -254,5 +291,51 @@ class LyricsRepository(
                 ?: return null
             return LyricsResult(plainLyrics = raw, source = "Lyrics.ovh")
         }
+
+        internal fun parseKuGouCandidate(body: String): Pair<String, String>? {
+            val obj = runCatching { JSONObject(body) }.getOrNull() ?: return null
+            val candidates = obj.optJSONArray("candidates") ?: return null
+            val first = candidates.optJSONObject(0) ?: return null
+            val id = first.optString("id", "").trim()
+            val accesskey = first.optString("accesskey", "").trim()
+            if (id.isEmpty() || accesskey.isEmpty()) return null
+            return id to accesskey
+        }
+
+        internal fun parseKuGouDownloadResponse(body: String): LyricsResult? {
+            val obj = runCatching { JSONObject(body) }.getOrNull() ?: return null
+            val encoded = obj.optString("content", "").trim()
+            if (encoded.isEmpty()) return null
+            val decoded = decodeBase64Utf8(encoded) ?: return null
+            val synced = parseLrc(decoded)
+            return if (synced.isNotEmpty()) {
+                LyricsResult(syncedLines = synced, plainLyrics = decoded, source = "KuGou")
+            } else {
+                decoded.trim().takeIf { it.isNotEmpty() }?.let {
+                    LyricsResult(plainLyrics = it, source = "KuGou")
+                }
+            }
+        }
+
+        /** Pure-Kotlin Base64 decoder compatible with API 24 and JVM unit tests. */
+        internal fun decodeBase64Utf8(encoded: String): String? = runCatching {
+            val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+            val clean = encoded.filter { it == '=' || alphabet.indexOf(it) >= 0 }
+            if (clean.isEmpty()) return@runCatching null
+            val out = ArrayList<Byte>((clean.length * 3) / 4)
+            var i = 0
+            while (i + 3 < clean.length) {
+                val c0 = alphabet.indexOf(clean[i])
+                val c1 = alphabet.indexOf(clean[i + 1])
+                if (c0 < 0 || c1 < 0) break
+                val c2 = if (clean[i + 2] == '=') -1 else alphabet.indexOf(clean[i + 2])
+                val c3 = if (clean[i + 3] == '=') -1 else alphabet.indexOf(clean[i + 3])
+                out.add(((c0 shl 2) or (c1 shr 4)).toByte())
+                if (c2 >= 0) out.add((((c1 and 0x0F) shl 4) or (c2 shr 2)).toByte())
+                if (c3 >= 0) out.add((((c2 and 0x03) shl 6) or c3).toByte())
+                i += 4
+            }
+            String(out.toByteArray(), Charsets.UTF_8)
+        }.getOrNull()
     }
 }

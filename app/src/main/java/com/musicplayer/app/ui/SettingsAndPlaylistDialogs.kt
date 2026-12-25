@@ -59,6 +59,11 @@ fun SettingsSheet(
     onToggleAmoledTheme: (Boolean) -> Unit,
     onToggleSponsorBlock: (Boolean) -> Unit,
     onToggleWifiOnlyDownloads: (Boolean) -> Unit,
+    onToggleAudioOffload: (Boolean) -> Unit,
+    onToggleHideExplicit: (Boolean) -> Unit,
+    onToggleRomanizeLyrics: (Boolean) -> Unit,
+    onOpenAppIconPicker: () -> Unit,
+    onToggleAutoCheckUpdates: (Boolean) -> Unit,
     onOpenScrobbling: () -> Unit,
     onCheckForUpdates: () -> Unit,
     onClearHistory: () -> Unit,
@@ -215,6 +220,36 @@ fun SettingsSheet(
                 checked = settings.wifiOnlyDownloads,
                 onCheckedChange = onToggleWifiOnlyDownloads
             )
+            SettingsSwitchRow(
+                icon = Icons.Rounded.BatterySaver,
+                title = "Audio Offload (Battery Saver)",
+                subtitle = "Use hardware decoding during screen-off listening",
+                checked = settings.audioOffloadEnabled,
+                onCheckedChange = onToggleAudioOffload
+            )
+            SettingsSwitchRow(
+                icon = Icons.Rounded.Explicit,
+                title = "Hide Explicit Tracks",
+                subtitle = "Filter explicit-labeled songs from search and autoplay",
+                checked = settings.hideExplicit,
+                onCheckedChange = onToggleHideExplicit
+            )
+            SettingsSwitchRow(
+                icon = Icons.Rounded.Translate,
+                title = "Romanize Lyrics",
+                subtitle = "Show Latin transliteration for Hindi, Punjabi & Korean",
+                checked = settings.romanizeLyrics,
+                onCheckedChange = onToggleRomanizeLyrics
+            )
+            SettingsRow(
+                icon = Icons.Rounded.Apps,
+                title = "App Icon",
+                subtitle = "Switch between Classic, AMOLED, and Minimal icons",
+                onClick = {
+                    onDismiss()
+                    onOpenAppIconPicker()
+                }
+            )
             SettingsRow(
                 icon = Icons.Rounded.Sync,
                 title = "Scrobbling",
@@ -291,6 +326,13 @@ fun SettingsSheet(
                     onDismiss()
                     onOpenCrashReports()
                 }
+            )
+            SettingsSwitchRow(
+                icon = Icons.Rounded.NotificationsActive,
+                title = "Background Update Checks",
+                subtitle = "Check every 12h & notify when a new release is out",
+                checked = settings.autoCheckUpdates,
+                onCheckedChange = onToggleAutoCheckUpdates
             )
             SettingsRow(
                 icon = Icons.Rounded.SystemUpdate,

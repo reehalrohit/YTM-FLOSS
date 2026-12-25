@@ -72,7 +72,8 @@ fun UpdateAvailableDialog(
     onDownload: () -> Unit,
     onCancelDownload: () -> Unit,
     onInstall: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onSkipVersion: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     AlertDialog(
@@ -182,7 +183,12 @@ fun UpdateAvailableDialog(
             }
         },
         dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (onSkipVersion != null && downloadState !is UpdateDownloadState.Downloading) {
+                    TextButton(onClick = onSkipVersion) {
+                        Text("Skip", color = YtmSubtext)
+                    }
+                }
                 TextButton(
                     onClick = {
                         runCatching {

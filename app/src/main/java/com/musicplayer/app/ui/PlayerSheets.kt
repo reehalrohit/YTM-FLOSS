@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -25,12 +26,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.musicplayer.app.data.LyricLine
+import com.musicplayer.app.data.LyricsExtrasCodec
 import com.musicplayer.app.data.LyricsResult
+import com.musicplayer.app.data.LyricsRomanizer
 import com.musicplayer.app.data.TrackDetails
 import com.musicplayer.app.data.TrackItem
 import kotlinx.coroutines.launch
@@ -43,7 +47,12 @@ fun LyricsPane(
     onSeekTo: (Long) -> Unit,
     onRetry: () -> Unit,
     track: TrackItem? = null,
-    accentColor: Color = YtmAccent
+    accentColor: Color = YtmAccent,
+    offsetMs: Long = 0L,
+    romanize: Boolean = false,
+    onAdjustOffset: ((Long) -> Unit)? = null,
+    onResetOffset: (() -> Unit)? = null,
+    onOpenEditLyrics: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -61,8 +70,9 @@ fun LyricsPane(
 
     if (lyrics.syncedLines.isNotEmpty()) {
         val listState = rememberLazyListState()
-        val activeIndex = remember(currentPositionMs, lyrics.syncedLines) {
-            findActiveLyricIndex(lyrics.syncedLines, currentPositionMs)
+        val effectivePos = (currentPositionMs + offsetMs).coerceAtLeast(0L)
+        val activeIndex = remember(effectivePos, lyrics.syncedLines) {
+            findActiveLyricIndex(lyrics.syncedLines, effectivePos)
         }
 
         LaunchedEffect(activeIndex) {
@@ -72,19 +82,24 @@ fun LyricsPane(
         }
 
         Column(modifier = Modifier.fillMaxSize()) {
-            if (track != null || lyrics.source.isNotBlank()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = if (lyrics.source.isNotBlank()) "Source: ${lyrics.source}" else "",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = YtmSubtext
-                    )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = if (lyrics.source.isNotBlank()) "Source: ${lyrics.source}" else "",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = YtmSubtext
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (onOpenEditLyrics != null) {
+                        IconButton(onClick = onOpenEditLyrics, modifier = Modifier.size(34.dp)) {
+                            Icon(Icons.Rounded.Edit, contentDescription = "Edit or import lyrics", tint = YtmSubtext, modifier = Modifier.size(16.dp))
+                        }
+                    }
                     if (track != null) {
                         TextButton(
                             onClick = {
@@ -108,34 +123,82 @@ fun LyricsPane(
                         ) {
                             Icon(Icons.Rounded.Share, contentDescription = null, tint = YtmAccent, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Share Card", color = YtmAccent, style = MaterialTheme.typography.labelMedium)
+                            Text("Share", color = YtmAccent, style = MaterialTheme.typography.labelMedium)
                         }
                     }
+                }
+            }
+            if (onAdjustOffset != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text("Sync:", style = MaterialTheme.typography.labelSmall, color = YtmSubtext)
+                    TextButton(
+                        onClick = { onAdjustOffset(-500L) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    ) { Text("−0.5s", style = MaterialTheme.typography.labelSmall, color = Color.White) }
+                    Text(
+                        text = LyricsExtrasCodec.formatOffsetLabel(offsetMs),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (offsetMs != 0L) YtmAccent else YtmSubtext,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(enabled = offsetMs != 0L && onResetOffset != null) {
+                                onResetOffset?.invoke()
+                            }
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                    TextButton(
+                        onClick = { onAdjustOffset(500L) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    ) { Text("+0.5s", style = MaterialTheme.typography.labelSmall, color = Color.White) }
                 }
             }
             LazyColumn(
                 state = listState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 itemsIndexed(
                     items = lyrics.syncedLines,
                     key = { index, line -> "${index}_${line.timeMs}" }
                 ) { index, line ->
                     val isActive = index == activeIndex
-                    Text(
-                        text = line.text,
-                        fontSize = if (isActive) 20.sp else 16.sp,
-                        lineHeight = if (isActive) 28.sp else 24.sp,
-                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isActive) Color.White else Color.White.copy(alpha = 0.42f),
+                    val romanized = remember(line.text, romanize) {
+                        if (romanize && LyricsRomanizer.hasNonLatinScript(line.text)) {
+                            LyricsRomanizer.romanize(line.text)
+                        } else null
+                    }
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
-                            .clickable(role = Role.Button) { onSeekTo(line.timeMs) }
+                            .clickable(role = Role.Button) {
+                                onSeekTo((line.timeMs - offsetMs).coerceAtLeast(0L))
+                            }
                             .padding(vertical = 4.dp)
-                    )
+                    ) {
+                        Text(
+                            text = line.text,
+                            fontSize = if (isActive) 20.sp else 16.sp,
+                            lineHeight = if (isActive) 28.sp else 24.sp,
+                            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isActive) Color.White else Color.White.copy(alpha = 0.42f)
+                        )
+                        if (!romanized.isNullOrBlank()) {
+                            Text(
+                                text = romanized,
+                                fontSize = if (isActive) 14.sp else 12.sp,
+                                fontStyle = FontStyle.Italic,
+                                color = if (isActive) YtmAccent.copy(alpha = 0.9f) else Color.White.copy(alpha = 0.3f)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -149,17 +212,22 @@ fun LyricsPane(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 10.dp)
         ) {
-            if (track != null || lyrics.source.isNotBlank()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = if (lyrics.source.isNotBlank()) "Source: ${lyrics.source}" else "",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = YtmSubtext
-                    )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = if (lyrics.source.isNotBlank()) "Source: ${lyrics.source}" else "",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = YtmSubtext
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (onOpenEditLyrics != null) {
+                        IconButton(onClick = onOpenEditLyrics, modifier = Modifier.size(34.dp)) {
+                            Icon(Icons.Rounded.Edit, contentDescription = "Edit or import lyrics", tint = YtmSubtext, modifier = Modifier.size(16.dp))
+                        }
+                    }
                     if (track != null) {
                         TextButton(
                             onClick = {
@@ -184,17 +252,28 @@ fun LyricsPane(
                         ) {
                             Icon(Icons.Rounded.Share, contentDescription = null, tint = YtmAccent, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Share Card", color = YtmAccent, style = MaterialTheme.typography.labelMedium)
+                            Text("Share", color = YtmAccent, style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
             }
-            Text(
-                text = lyrics.plainLyrics,
-                style = MaterialTheme.typography.bodyLarge,
-                lineHeight = 26.sp,
-                color = Color.White.copy(alpha = 0.88f)
-            )
+            lyrics.plainLyrics.lineSequence().forEach { line ->
+                Text(
+                    text = line,
+                    style = MaterialTheme.typography.bodyLarge,
+                    lineHeight = 26.sp,
+                    color = Color.White.copy(alpha = 0.88f)
+                )
+                if (romanize && LyricsRomanizer.hasNonLatinScript(line)) {
+                    Text(
+                        text = LyricsRomanizer.romanize(line),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontStyle = FontStyle.Italic,
+                        color = YtmAccent.copy(alpha = 0.85f),
+                        modifier = Modifier.padding(bottom = 4.dp)
+                    )
+                }
+            }
             Spacer(modifier = Modifier.height(20.dp))
         }
         return
@@ -203,7 +282,8 @@ fun LyricsPane(
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(24.dp)
+            modifier = Modifier.padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
                 text = "No lyrics found for this track",
@@ -211,9 +291,15 @@ fun LyricsPane(
                 color = YtmSubtext,
                 textAlign = TextAlign.Center
             )
-            Spacer(modifier = Modifier.height(10.dp))
-            OutlinedButton(onClick = onRetry) {
-                Text("Retry", color = Color.White)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onRetry) {
+                    Text("Retry", color = Color.White)
+                }
+                if (onOpenEditLyrics != null) {
+                    OutlinedButton(onClick = onOpenEditLyrics) {
+                        Text("Import .lrc", color = YtmAccent)
+                    }
+                }
             }
         }
     }
@@ -335,40 +421,77 @@ fun SleepTimerDialog(
 fun PlaybackSpeedDialog(
     currentSpeed: Float,
     onSelectSpeed: (Float) -> Unit,
+    currentPitch: Float = 1.0f,
+    onSelectPitch: ((Float) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
-    val speeds = listOf(0.75f, 0.9f, 1.0f, 1.15f, 1.25f, 1.5f, 2.0f)
+    val semitones = kotlin.math.round(12.0 * kotlin.math.ln(currentPitch.toDouble().coerceAtLeast(0.5)) / kotlin.math.ln(2.0)).toInt()
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = YtmSurfaceElevated,
-        title = { Text("Playback Speed", fontWeight = FontWeight.Bold) },
+        title = { Text(if (onSelectPitch != null) "Speed & Pitch" else "Playback Speed", fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                speeds.forEach { speed ->
-                    val selected = kotlin.math.abs(speed - currentSpeed) < 0.01f
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (selected) YtmAccent.copy(alpha = 0.25f) else YtmSurface)
-                            .clickable(role = Role.Button) {
-                                onSelectSpeed(speed)
-                                onDismiss()
-                            }
-                            .padding(horizontal = 14.dp, vertical = 12.dp)
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(
-                            text = formatSpeed(speed) + if (kotlin.math.abs(speed - 1.0f) < 0.01f) " (Normal)" else "",
-                            color = if (selected) YtmAccent else Color.White,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                        Text("Speed", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                        Text(formatSpeed(currentSpeed), color = YtmAccent, fontWeight = FontWeight.Bold)
+                    }
+                    Slider(
+                        value = currentSpeed.coerceIn(0.5f, 2.0f),
+                        onValueChange = { onSelectSpeed(((it * 20).toInt() / 20f).coerceIn(0.5f, 2.0f)) },
+                        valueRange = 0.5f..2.0f,
+                        colors = SliderDefaults.colors(thumbColor = YtmAccent, activeTrackColor = YtmAccent)
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(0.75f, 1.0f, 1.25f, 1.5f).forEach { preset ->
+                            val selected = kotlin.math.abs(preset - currentSpeed) < 0.02f
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onSelectSpeed(preset) },
+                                label = { Text(formatSpeed(preset), style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
+                }
+                if (onSelectPitch != null) {
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Pitch", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                text = "${"%.2f".format(currentPitch)}× (${if (semitones >= 0) "+$semitones" else "$semitones"} st)",
+                                color = YtmAccent,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Slider(
+                            value = currentPitch.coerceIn(0.5f, 1.5f),
+                            onValueChange = { onSelectPitch(((it * 20).toInt() / 20f).coerceIn(0.5f, 1.5f)) },
+                            valueRange = 0.5f..1.5f,
+                            colors = SliderDefaults.colors(thumbColor = YtmAccent, activeTrackColor = YtmAccent)
                         )
                     }
                 }
             }
         },
+        dismissButton = {
+            TextButton(onClick = {
+                onSelectSpeed(1.0f)
+                onSelectPitch?.invoke(1.0f)
+            }) {
+                Text("Reset", color = YtmSubtext)
+            }
+        },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Close", color = YtmSubtext)
+                Text("Done", color = YtmAccent)
             }
         }
     )
