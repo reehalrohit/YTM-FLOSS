@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -64,7 +65,15 @@ fun HomeScreen(
         modifier = Modifier.fillMaxSize()
     ) {
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        0f to YtmAccent.copy(alpha = 0.14f),
+                        0.28f to YtmBg,
+                        1f to YtmBg
+                    )
+                ),
             contentPadding = PaddingValues(bottom = 24.dp)
         ) {
             item {
@@ -72,36 +81,49 @@ fun HomeScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(34.dp)
+                            .size(38.dp)
                             .clip(CircleShape)
-                            .background(YtmAccent),
+                            .background(
+                                androidx.compose.ui.graphics.Brush.linearGradient(
+                                    listOf(YtmAccent, Color(0xFFFF6B81))
+                                )
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Rounded.MusicNote, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.MusicNote, null, tint = Color.White, modifier = Modifier.size(21.dp))
                     }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(onClick = { vm.loadHome(isRefresh = true) }) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.home_refresh))
-                    }
-                    IconButton(onClick = onOpenAccount) {
-                        Icon(
-                            imageVector = Icons.Rounded.AccountCircle,
-                            contentDescription = stringResource(R.string.account_title),
-                            tint = if (state.accountState.isSignedIn) YtmAccent else Color.White
+                    Column(modifier = Modifier.weight(1f).padding(start = 2.dp)) {
+                        Text(
+                            text = stringResource(R.string.app_name),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = (-0.3).sp
                         )
                     }
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.settings_title))
+                    GlassCircleBadge {
+                        IconButton(onClick = { vm.loadHome(isRefresh = true) }, modifier = Modifier.size(38.dp)) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.home_refresh), modifier = Modifier.size(20.dp))
+                        }
+                    }
+                    GlassCircleBadge(accentTint = if (state.accountState.isSignedIn) YtmAccent else Color.Transparent) {
+                        IconButton(onClick = onOpenAccount, modifier = Modifier.size(38.dp)) {
+                            Icon(
+                                imageVector = Icons.Rounded.AccountCircle,
+                                contentDescription = stringResource(R.string.account_title),
+                                tint = if (state.accountState.isSignedIn) YtmAccent else Color.White,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                    }
+                    GlassCircleBadge {
+                        IconButton(onClick = onOpenSettings, modifier = Modifier.size(38.dp)) {
+                            Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.settings_title), modifier = Modifier.size(20.dp))
+                        }
                     }
                 }
             }
@@ -112,22 +134,33 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(vm.moods, key = { it.label }) { mood ->
+                        val selected = state.selectedMood == mood.label
                         FilterChip(
-                            selected = state.selectedMood == mood.label,
+                            selected = selected,
                             onClick = { vm.selectMood(mood) },
-                            label = { Text(mood.label) },
+                            label = {
+                                Text(
+                                    mood.label,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                )
+                            },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = Color.White,
                                 selectedLabelColor = Color.Black,
-                                containerColor = YtmSurfaceElevated,
+                                containerColor = Color.White.copy(alpha = 0.07f),
                                 labelColor = Color.White
                             ),
-                            border = null,
-                            shape = RoundedCornerShape(10.dp)
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selected,
+                                borderColor = YtmHairline,
+                                selectedBorderColor = Color.White
+                            ),
+                            shape = RoundedCornerShape(12.dp)
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(14.dp))
             }
 
             if (state.isHomeLoading || state.isMoodLoading) {
@@ -332,21 +365,42 @@ fun HomeScreen(
 
 @Composable
 private fun SectionHeader(title: String, subtitle: String) {
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Text(
-            text = subtitle,
-            style = MaterialTheme.typography.labelSmall,
-            color = YtmSubtext,
-            letterSpacing = 0.8.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .width(3.5.dp)
+                .height(32.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(YtmAccent, YtmAccent.copy(alpha = 0.25f))
+                    )
+                )
         )
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            color = Color.White
-        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Column {
+            Text(
+                text = subtitle.uppercase(),
+                style = MaterialTheme.typography.labelSmall,
+                color = YtmAccent.copy(alpha = 0.9f),
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.1.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = (-0.25).sp,
+                color = Color.White
+            )
+        }
     }
 }
 
@@ -354,34 +408,83 @@ private fun SectionHeader(title: String, subtitle: String) {
 private fun ChartSquareCard(track: TrackItem, rank: Int?, onClick: () -> Unit) {
     Column(
         modifier = Modifier
-            .width(146.dp)
+            .width(152.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color.White.copy(alpha = 0.03f))
             .clickable(role = Role.Button, onClick = onClick)
+            .padding(bottom = 8.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(146.dp)
-                .clip(RoundedCornerShape(14.dp))
+                .size(152.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(YtmSurfaceElevated)
         ) {
             ArtworkBox(
                 model = track.thumbnailUrl,
                 contentDescription = track.title,
                 modifier = Modifier.fillMaxSize()
             )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            0.55f to Color.Transparent,
+                            1f to Color.Black.copy(alpha = 0.55f)
+                        )
+                    )
+            )
             if (rank != null) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(6.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color.Black.copy(alpha = 0.72f))
-                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                        .padding(8.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(rankBadgeBrush(rank, YtmAccent))
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
-                    Text("#$rank", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text(
+                        "#$rank",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (rank == 2) Color(0xFF111116) else Color.White
+                    )
                 }
             }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(8.dp)
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.62f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(track.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(track.artist, style = MaterialTheme.typography.bodySmall, color = YtmSubtext, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(modifier = Modifier.height(7.dp))
+        Text(
+            track.title,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 6.dp)
+        )
+        Text(
+            track.artist,
+            style = MaterialTheme.typography.bodySmall,
+            color = YtmSubtext,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 6.dp)
+        )
     }
 }

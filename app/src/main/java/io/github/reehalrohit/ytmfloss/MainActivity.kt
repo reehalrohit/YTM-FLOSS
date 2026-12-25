@@ -410,11 +410,15 @@ fun YtmApp(
                             onNext = vm::playNext
                         )
                     }
+                    androidx.compose.material3.HorizontalDivider(
+                        color = Color.White.copy(alpha = 0.08f),
+                        thickness = 0.75.dp
+                    )
                     NavigationBar(containerColor = YtmSurface, tonalElevation = 0.dp) {
                         val navColors = NavigationBarItemDefaults.colors(
                             selectedIconColor = Color.White,
                             selectedTextColor = Color.White,
-                            indicatorColor = YtmAccent.copy(alpha = 0.25f),
+                            indicatorColor = miniAccent.copy(alpha = 0.24f),
                             unselectedIconColor = YtmSubtext,
                             unselectedTextColor = YtmSubtext
                         )

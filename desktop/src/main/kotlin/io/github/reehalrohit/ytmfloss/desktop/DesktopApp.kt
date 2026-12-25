@@ -657,19 +657,23 @@ fun YtmFlossDesktopApp(
             Row(Modifier.weight(1f).fillMaxWidth()) {
                 // Sidebar Navigation
                 Column(
-                    modifier = Modifier.width(216.dp).fillMaxHeight().background(sidebarColor).padding(16.dp),
+                    modifier = Modifier.width(224.dp).fillMaxHeight().background(sidebarColor).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 14.dp, top = 2.dp)) {
                         Box(
-                            Modifier.size(34.dp).clip(CircleShape).background(accentColor),
+                            Modifier.size(38.dp).clip(CircleShape).background(
+                                androidx.compose.ui.graphics.Brush.linearGradient(
+                                    listOf(accentColor, accentColor.copy(alpha = 0.65f))
+                                )
+                            ),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Rounded.MusicNote, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Rounded.MusicNote, null, tint = Color.White, modifier = Modifier.size(21.dp))
                         }
                         Spacer(Modifier.width(10.dp))
                         Column {
-                            Text("YTM Floss", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                            Text("YTM Floss", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, letterSpacing = (-0.3).sp)
                             Text("Desktop ${DesktopUpdateChecker.CURRENT_VERSION}", color = TextSecondary, fontSize = 11.sp)
                         }
                     }
@@ -692,38 +696,78 @@ fun YtmFlossDesktopApp(
                     OutlinedButton(
                         onClick = { showOpenLinkDialog = true },
                         modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(vertical = 8.dp, horizontal = 10.dp)
+                        shape = RoundedCornerShape(12.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, DesktopHairlineStrong),
+                        contentPadding = PaddingValues(vertical = 9.dp, horizontal = 12.dp)
                     ) {
                         Icon(Icons.Rounded.Link, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Open Link", fontSize = 12.sp)
+                        Text("Open Link", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Spacer(Modifier.weight(1f))
                     if (ecoActive) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF1F3A26).copy(alpha = 0.72f))
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.Rounded.EnergySavingsLeaf, null, tint = Color(0xFF7BE082), modifier = Modifier.size(14.dp))
+                            Text(
+                                buildString {
+                                    append("Battery Saver")
+                                    powerStatus.batteryPercent?.let { append(" • $it%") }
+                                },
+                                color = Color(0xFF7BE082),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.White.copy(alpha = 0.04f))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
                         Text(
-                            buildString {
-                                append("Battery Saver ON")
-                                powerStatus.batteryPercent?.let { append(" • $it%") }
-                            },
-                            color = Color(0xFF7BE082),
+                            "${library.likedTracks.size} liked • ${library.downloads.size} offline",
+                            color = Color.White.copy(alpha = 0.85f),
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            "${library.settings.region.label} • ${effectiveQuality.name}",
+                            color = TextSecondary,
+                            fontSize = 10.sp
                         )
                     }
-                    Text(
-                        "${library.likedTracks.size} liked • ${library.downloads.size} offline",
-                        color = TextSecondary,
-                        fontSize = 11.sp
-                    )
-                    Text(
-                        "${library.settings.region.label} • ${effectiveQuality.name}",
-                        color = Color(0xFF777777),
-                        fontSize = 10.sp
-                    )
                 }
+                Box(Modifier.width(1.dp).fillMaxHeight().background(DesktopHairline))
 
                 // Main Content Area
-                Box(Modifier.weight(1f).fillMaxHeight().background(bgColor)) {
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .background(
+                            if (library.settings.amoledTheme || ecoActive) {
+                                androidx.compose.ui.graphics.Brush.verticalGradient(listOf(bgColor, bgColor))
+                            } else {
+                                androidx.compose.ui.graphics.Brush.verticalGradient(
+                                    0f to accentColor.copy(alpha = 0.13f),
+                                    0.32f to bgColor,
+                                    1f to bgColor
+                                )
+                            }
+                        )
+                ) {
                     Column(Modifier.fillMaxSize()) {
                         statusBanner?.let { msg ->
                             Row(
@@ -1347,18 +1391,24 @@ private fun SidebarItem(label: String, icon: ImageVector, selected: Boolean, acc
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) accentColor.copy(alpha = 0.2f) else Color.Transparent)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) accentColor.copy(alpha = 0.18f) else Color.Transparent)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, null, tint = if (selected) accentColor else TextSecondary, modifier = Modifier.size(20.dp))
+        if (selected) {
+            Box(
+                Modifier.width(3.dp).height(18.dp).clip(RoundedCornerShape(2.dp)).background(accentColor)
+            )
+            Spacer(Modifier.width(9.dp))
+        }
+        Icon(icon, null, tint = if (selected) accentColor else TextSecondary, modifier = Modifier.size(19.dp))
         Spacer(Modifier.width(12.dp))
         Text(
             label,
             color = if (selected) Color.White else TextSecondary,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             fontSize = 14.sp
         )
     }
@@ -1394,22 +1444,45 @@ private fun TrackRow(
     onDownload: (() -> Unit)? = null,
     onAddToPlaylist: (() -> Unit)? = null,
     onOpenArtist: (() -> Unit)? = null,
+    isCurrent: Boolean = false,
+    isPlaying: Boolean = false,
+    ecoMode: Boolean = false,
     trailingExtra: (@Composable () -> Unit)? = null
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(surfaceColor)
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                if (isCurrent) accentColor.copy(alpha = 0.16f) else surfaceColor.copy(alpha = 0.85f)
+            )
             .clickable(onClick = onPlay)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        RemoteArtwork(track.thumbnailUrl, Modifier.size(46.dp))
+        Box(Modifier.size(46.dp)) {
+            RemoteArtwork(track.thumbnailUrl, Modifier.fillMaxSize(), cornerRadius = 10)
+            if (isCurrent) {
+                Box(
+                    Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.50f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    DesktopPlayingBars(isPlaying = isPlaying, color = Color.White, ecoMode = ecoMode, height = 14.dp)
+                }
+            }
+        }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(track.title, color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(
+                    track.title,
+                    color = if (isCurrent) accentColor else Color.White,
+                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
                 if (isDownloaded) {
                     Spacer(Modifier.width(6.dp))
                     Icon(Icons.Rounded.OfflinePin, null, tint = accentColor, modifier = Modifier.size(14.dp))
@@ -1481,13 +1554,20 @@ private fun HomeView(
 ) {
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Discover", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                Column {
+                    Text("DISCOVER", color = accentColor, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                    Text("Listen Your Way", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.4).sp)
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onOpenLink) {
+                    OutlinedButton(
+                        onClick = onOpenLink,
+                        shape = RoundedCornerShape(12.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, DesktopHairlineStrong)
+                    ) {
                         Icon(Icons.Rounded.Link, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Open URL", fontSize = 12.sp)
@@ -1495,16 +1575,25 @@ private fun HomeView(
                     IconButton(onClick = onRefresh) { Icon(Icons.Rounded.Refresh, null, tint = Color.White) }
                 }
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(moods) { mood ->
+                    val selected = mood == selectedMood
                     FilterChip(
-                        selected = mood == selectedMood,
+                        selected = selected,
                         onClick = { onSelectMood(mood) },
-                        label = { Text(mood) },
+                        label = { Text(mood, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
+                        shape = RoundedCornerShape(12.dp),
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = accentColor,
-                            selectedLabelColor = Color.White
+                            selectedLabelColor = Color.White,
+                            containerColor = Color.White.copy(alpha = 0.06f)
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = selected,
+                            borderColor = DesktopHairline,
+                            selectedBorderColor = accentColor
                         )
                     )
                 }
@@ -1514,30 +1603,96 @@ private fun HomeView(
             item { Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
         } else if (error != null) {
             item {
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(surfaceColor).padding(20.dp)) {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(surfaceColor).padding(20.dp)) {
                     Text(error, color = Color(0xFFFF8A80))
                     Spacer(Modifier.height(8.dp))
                     Button(onClick = onRefresh) { Text("Retry") }
                 }
             }
         } else {
-            item { Text("Quick Picks", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold) }
+            quickPicks.firstOrNull()?.let { hero ->
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(
+                                androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                    listOf(accentColor.copy(alpha = 0.28f), surfaceColor)
+                                )
+                            )
+                            .clickable { onPlay(hero, quickPicks) }
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RemoteArtwork(hero.thumbnailUrl, Modifier.size(92.dp), cornerRadius = 14)
+                        Spacer(Modifier.width(18.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("FEATURED PICK", color = Color.White.copy(alpha = 0.78f), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                            Text(hero.title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(hero.artist, color = Color.White.copy(alpha = 0.76f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { onPlay(hero, quickPicks) },
+                                colors = ButtonDefaults.buttonColors(containerColor = accentColor),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Play Now", fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    val sh = quickPicks.shuffled()
+                                    if (sh.isNotEmpty()) onPlay(sh.first(), sh)
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, DesktopHairlineStrong)
+                            ) {
+                                Icon(Icons.Rounded.Shuffle, null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Shuffle")
+                            }
+                        }
+                    }
+                }
+            }
+            item { Text("Quick Picks", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
             item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(quickPicks.take(12), key = { "qp_${it.url}" }) { t ->
+                    itemsIndexed(quickPicks.take(12), key = { _, it -> "qp_${it.url}" }) { idx, t ->
                         Column(
-                            Modifier.width(150.dp).clip(RoundedCornerShape(12.dp)).background(surfaceColor)
+                            Modifier.width(156.dp).clip(RoundedCornerShape(14.dp)).background(surfaceColor.copy(alpha = 0.9f))
                                 .clickable { onPlay(t, quickPicks) }.padding(10.dp)
                         ) {
-                            RemoteArtwork(t.thumbnailUrl, Modifier.fillMaxWidth().aspectRatio(1f), 10)
+                            Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
+                                RemoteArtwork(t.thumbnailUrl, Modifier.fillMaxSize(), 12)
+                                if (idx < 3) {
+                                    Box(
+                                        Modifier.align(Alignment.TopStart).padding(6.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(desktopRankBrush(idx + 1, accentColor))
+                                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            "#${idx + 1}",
+                                            color = if (idx == 1) Color(0xFF111116) else Color.White,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
+                                    }
+                                }
+                            }
                             Spacer(Modifier.height(8.dp))
-                            Text(t.title, color = Color.White, fontWeight = FontWeight.Medium, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(t.title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(t.artist, color = TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
             }
-            item { Spacer(Modifier.height(4.dp)); Text("Top Charts", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold) }
+            item { Spacer(Modifier.height(2.dp)); Text("Top Charts", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
             items(charts, key = { "ch_${it.url}" }) { t ->
                 TrackRow(
                     track = t,
@@ -2301,10 +2456,15 @@ private fun SettingsView(
 @Composable
 private fun SettingsCard(title: String, surfaceColor: Color, content: @Composable ColumnScope.() -> Unit) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(surfaceColor).padding(16.dp),
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(surfaceColor.copy(alpha = 0.92f))
+            .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+        Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp, letterSpacing = (-0.2).sp)
+        HorizontalDivider(color = DesktopHairline, thickness = 0.75.dp)
         content()
     }
 }
@@ -2321,34 +2481,52 @@ private fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
 private fun AboutView(surfaceColor: Color, accentColor: Color, onOpenChangelog: () -> Unit) {
     LazyColumn(
         Modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Text("About YTM Floss Desktop", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-            Text("Version ${DesktopUpdateChecker.CURRENT_VERSION} • Standalone PC Edition (GPL-3.0)", color = TextSecondary, fontSize = 14.sp)
-            Spacer(Modifier.height(8.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("ABOUT", color = accentColor, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                Text("YTM Floss Desktop", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.4).sp)
+                Text("Version ${DesktopUpdateChecker.CURRENT_VERSION} • Standalone PC Edition (GPL-3.0)", color = TextSecondary, fontSize = 14.sp)
+            }
+            Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = { openExternal("https://github.com/reehalrohit/YTM-FLOSS") }, colors = ButtonDefaults.buttonColors(containerColor = accentColor)) {
+                Button(
+                    onClick = { openExternal("https://github.com/reehalrohit/YTM-FLOSS") },
+                    colors = ButtonDefaults.buttonColors(containerColor = accentColor),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
                     Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("GitHub")
+                    Text("GitHub", fontWeight = FontWeight.SemiBold)
                 }
-                OutlinedButton(onClick = { openExternal("https://t.me/modzone01") }) { Text("Telegram @modzone01") }
-                OutlinedButton(onClick = onOpenChangelog) { Text("What's New") }
+                OutlinedButton(
+                    onClick = { openExternal("https://t.me/modzone01") },
+                    shape = RoundedCornerShape(12.dp)
+                ) { Text("Telegram @modzone01") }
+                OutlinedButton(
+                    onClick = onOpenChangelog,
+                    shape = RoundedCornerShape(12.dp)
+                ) { Text("What's New") }
             }
         }
         item {
             SettingsCard("Keyboard Shortcuts", surfaceColor) {
                 listOf(
                     "Ctrl + Space" to "Play / Pause",
-                    "Ctrl + Right / Left" to "Next / Previous track",
+                    "Ctrl + Right" to "Next track",
+                    "Ctrl + Left" to "Previous track",
                     "Ctrl + F" to "Focus Search",
                     "Ctrl + L" to "Toggle Right Panel (Queue / Lyrics / Details)",
                     "Ctrl + M" to "Mute / Unmute"
                 ).forEach { (k, v) ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(k, color = accentColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        Text(v, color = Color.White, fontSize = 12.sp)
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(v, color = Color.White, fontSize = 13.sp)
+                        DesktopKeycap(k, accentColor)
                     }
                 }
             }
@@ -2393,13 +2571,18 @@ private fun RightPanel(
     onOpenArtist: (String) -> Unit,
     onOpenStatsForNerds: () -> Unit
 ) {
-    Column(Modifier.width(340.dp).fillMaxHeight().background(sidebarColor).padding(12.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-            FilterChip(selected = tab == 0, onClick = { onTabChange(0) }, label = { Text("Queue", fontSize = 12.sp) }, modifier = Modifier.weight(1f))
-            FilterChip(selected = tab == 1, onClick = { onTabChange(1) }, label = { Text("Lyrics", fontSize = 12.sp) }, modifier = Modifier.weight(1f))
-            FilterChip(selected = tab == 2, onClick = { onTabChange(2) }, label = { Text("Details", fontSize = 12.sp) }, modifier = Modifier.weight(1f))
-        }
-        Spacer(Modifier.height(8.dp))
+    Row(Modifier.width(348.dp).fillMaxHeight()) {
+        Box(Modifier.width(1.dp).fillMaxHeight().background(DesktopHairline))
+        Column(Modifier.weight(1f).fillMaxHeight().background(sidebarColor).padding(12.dp)) {
+            DesktopSegmentedTabs(
+                labels = listOf("Queue", "Lyrics", "Details"),
+                selectedIndex = tab,
+                accentColor = accentColor,
+                containerColor = elevatedColor.copy(alpha = 0.72f),
+                onSelect = onTabChange,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(10.dp))
         when (tab) {
             0 -> {
                 if (queue.isNotEmpty()) {
@@ -2546,6 +2729,7 @@ private fun RightPanel(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -2585,18 +2769,28 @@ private fun PlayerBar(
     var dragFraction by remember { mutableStateOf(0f) }
     val posFraction = if (isDragging) dragFraction else (playback.positionMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
 
-    Column(Modifier.fillMaxWidth().background(surfaceColor)) {
-        HorizontalDivider(color = Color(0xFF262630))
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(
+                androidx.compose.ui.graphics.Brush.horizontalGradient(
+                    0f to accentColor.copy(alpha = 0.14f),
+                    0.35f to surfaceColor,
+                    1f to surfaceColor
+                )
+            )
+    ) {
+        HorizontalDivider(color = DesktopHairlineStrong, thickness = 0.75.dp)
         Row(
-            Modifier.fillMaxWidth().height(92.dp).padding(horizontal = 16.dp),
+            Modifier.fillMaxWidth().height(92.dp).padding(horizontal = 18.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Left: track info
-            Row(Modifier.width(280.dp), verticalAlignment = Alignment.CenterVertically) {
-                RemoteArtwork(track?.thumbnailUrl, Modifier.size(54.dp), 8)
+            Row(Modifier.width(284.dp), verticalAlignment = Alignment.CenterVertically) {
+                RemoteArtwork(track?.thumbnailUrl, Modifier.size(56.dp), 12)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(track?.title ?: "Nothing playing", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(track?.title ?: "Nothing playing", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         errorText ?: track?.artist ?: "Select a song to start listening",
                         color = if (errorText != null) Color(0xFFFF8A80) else TextSecondary,

@@ -58,16 +58,16 @@ fun SearchScreen(
             value = state.query,
             onValueChange = vm::onQueryChange,
             modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text(stringResource(R.string.search_placeholder)) },
+            placeholder = { Text(stringResource(R.string.search_placeholder), color = YtmSubtext) },
             singleLine = true,
             shape = RoundedCornerShape(28.dp),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = YtmSurfaceElevated,
-                unfocusedContainerColor = YtmSurface,
+                unfocusedContainerColor = Color.White.copy(alpha = 0.06f),
                 focusedBorderColor = YtmAccent,
-                unfocusedBorderColor = Color.Transparent
+                unfocusedBorderColor = YtmHairline
             ),
-            leadingIcon = { Icon(Icons.Rounded.Search, null, tint = YtmSubtext) },
+            leadingIcon = { Icon(Icons.Rounded.Search, null, tint = if (state.query.isNotEmpty()) YtmAccent else YtmSubtext) },
             trailingIcon = {
                 if (state.query.isNotEmpty()) {
                     IconButton(onClick = vm::clearQuery) {
@@ -81,39 +81,51 @@ fun SearchScreen(
                 vm.search()
             })
         )
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
                 selected = state.searchFilter == 0,
                 onClick = { vm.selectSearchFilter(0) },
-                label = { Text(stringResource(R.string.search_filter_songs)) },
+                label = { Text(stringResource(R.string.search_filter_songs), fontWeight = if (state.searchFilter == 0) FontWeight.Bold else FontWeight.Medium) },
                 leadingIcon = { Icon(Icons.Rounded.MusicNote, null, modifier = Modifier.size(16.dp)) },
+                shape = RoundedCornerShape(12.dp),
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = Color.White,
                     selectedLabelColor = Color.Black,
                     selectedLeadingIconColor = YtmAccent,
-                    containerColor = YtmSurfaceElevated,
+                    containerColor = Color.White.copy(alpha = 0.07f),
                     labelColor = Color.White
                 ),
-                border = null
+                border = FilterChipDefaults.filterChipBorder(
+                    enabled = true,
+                    selected = state.searchFilter == 0,
+                    borderColor = YtmHairline,
+                    selectedBorderColor = Color.White
+                )
             )
             FilterChip(
                 selected = state.searchFilter == 1,
                 onClick = { vm.selectSearchFilter(1) },
-                label = { Text(stringResource(R.string.search_filter_artists)) },
+                label = { Text(stringResource(R.string.search_filter_artists), fontWeight = if (state.searchFilter == 1) FontWeight.Bold else FontWeight.Medium) },
                 leadingIcon = { Icon(Icons.Rounded.Person, null, modifier = Modifier.size(16.dp)) },
+                shape = RoundedCornerShape(12.dp),
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = Color.White,
                     selectedLabelColor = Color.Black,
                     selectedLeadingIconColor = YtmAccent,
-                    containerColor = YtmSurfaceElevated,
+                    containerColor = Color.White.copy(alpha = 0.07f),
                     labelColor = Color.White
                 ),
-                border = null
+                border = FilterChipDefaults.filterChipBorder(
+                    enabled = true,
+                    selected = state.searchFilter == 1,
+                    borderColor = YtmHairline,
+                    selectedBorderColor = Color.White
+                )
             )
         }
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         if (state.isSearching) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = YtmAccent)
