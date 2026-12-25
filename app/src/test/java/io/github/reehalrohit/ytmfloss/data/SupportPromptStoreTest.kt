@@ -17,12 +17,11 @@ class SupportPromptStoreTest {
     }
 
     @Test
-    fun shouldShowRespectsDailyReminderAndPermanentDismiss() {
+    fun shouldShowRespectsDailyReminderInterval() {
         val hourMs = 60L * 60L * 1000L
         assertEquals(24L * hourMs, SupportPromptPolicy.SNOOZE_MS)
-        assertTrue(SupportPromptPolicy.shouldShow(dismissedForever = false, lastShownMs = 0L, nowMs = 100 * hourMs))
-        assertFalse(SupportPromptPolicy.shouldShow(dismissedForever = false, lastShownMs = 50 * hourMs, nowMs = 62 * hourMs))
-        assertTrue(SupportPromptPolicy.shouldShow(dismissedForever = false, lastShownMs = 50 * hourMs, nowMs = 74 * hourMs))
-        assertFalse(SupportPromptPolicy.shouldShow(dismissedForever = true, lastShownMs = 0L, nowMs = 200 * hourMs))
+        assertTrue(SupportPromptPolicy.shouldShow(lastShownMs = 0L, nowMs = 100 * hourMs))
+        assertFalse(SupportPromptPolicy.shouldShow(lastShownMs = 50 * hourMs, nowMs = 62 * hourMs))
+        assertTrue(SupportPromptPolicy.shouldShow(lastShownMs = 50 * hourMs, nowMs = 74 * hourMs))
     }
 }

@@ -13,6 +13,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,6 +24,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import io.github.reehalrohit.ytmfloss.data.AppUpdateChecker
 import io.github.reehalrohit.ytmfloss.data.DownloadManager
 import io.github.reehalrohit.ytmfloss.data.ScrobbleStatusState
@@ -69,20 +71,43 @@ fun LibraryFilterBar(
 fun UpdateAvailableDialog(
     info: UpdateInfo,
     downloadState: UpdateDownloadState,
+    isChecking: Boolean = false,
     onDownload: () -> Unit,
     onCancelDownload: () -> Unit,
     onInstall: () -> Unit,
-    onDismiss: () -> Unit,
-    onSkipVersion: (() -> Unit)? = null
+    onRetryCheck: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val currentVersion = remember(context) { AppUpdateChecker.getCurrentVersionName(context) }
+
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {},
+        properties = DialogProperties(
+            dismissOnBackPress = false,
+            dismissOnClickOutside = false
+        ),
         containerColor = YtmSurfaceElevated,
+        shape = RoundedCornerShape(24.dp),
+        icon = {
+            Box(
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(YtmAccent.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SystemUpdate,
+                    contentDescription = null,
+                    tint = YtmAccent,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+        },
         title = {
             Text(
-                text = "Update available: v${info.version}",
-                fontWeight = FontWeight.Bold,
+                text = "Time for a quick update!",
+                fontWeight = FontWeight.ExtraBold,
                 color = Color.White
             )
         },
@@ -90,10 +115,35 @@ fun UpdateAvailableDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 320.dp)
+                    .heightIn(max = 340.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                Text(
+                    text = "Please update YTM Floss to the latest version (v${info.version}) to keep using the app. Updating keeps your music running smoothly with the latest fixes.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.90f)
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.Black.copy(alpha = 0.30f))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Current: v$currentVersion",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = YtmSubtext
+                    )
+                    Text(
+                        text = "Required: v${info.version}",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = YtmAccent
+                    )
+                }
                 if (info.apkSizeBytes > 0L) {
                     Text(
                         text = "APK size: ${DownloadManager.formatBytes(info.apkSizeBytes)}" +
@@ -102,9 +152,22 @@ fun UpdateAvailableDialog(
                         color = YtmSubtext
                     )
                 }
-                if (info.notes.isNotBlank()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.Black.copy(alpha = 0.24f))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     Text(
-                        text = info.notes,
+                        text = "WHAT'S NEW",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = YtmAccent
+                    )
+                    Text(
+                        text = info.notes.ifBlank { "Stability improvements and minor bug fixes." },
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.88f)
                     )
@@ -124,7 +187,7 @@ fun UpdateAvailableDialog(
                     }
                     is UpdateDownloadState.Ready -> {
                         Text(
-                            text = "Ready to install. Tap Install APK below.",
+                            text = "Ready to install! Tap Install APK below.",
                             style = MaterialTheme.typography.labelMedium,
                             color = YtmAccent
                         )
@@ -163,7 +226,7 @@ fun UpdateAvailableDialog(
                         ) {
                             Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (downloadState is UpdateDownloadState.Failed) "Retry" else "Download")
+                            Text(if (downloadState is UpdateDownloadState.Failed) "Retry" else "Update Now")
                         }
                     } else {
                         Button(
@@ -184,11 +247,6 @@ fun UpdateAvailableDialog(
         },
         dismissButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                if (onSkipVersion != null && downloadState !is UpdateDownloadState.Downloading) {
-                    TextButton(onClick = onSkipVersion) {
-                        Text("Skip", color = YtmSubtext)
-                    }
-                }
                 TextButton(
                     onClick = {
                         runCatching {
@@ -198,8 +256,10 @@ fun UpdateAvailableDialog(
                 ) {
                     Text("Browser", color = YtmSubtext)
                 }
-                TextButton(onClick = onDismiss) {
-                    Text("Later", color = YtmSubtext)
+                if (onRetryCheck != null && downloadState !is UpdateDownloadState.Downloading) {
+                    TextButton(onClick = onRetryCheck, enabled = !isChecking) {
+                        Text(if (isChecking) "Checking…" else "Check again", color = YtmSubtext)
+                    }
                 }
             }
         }

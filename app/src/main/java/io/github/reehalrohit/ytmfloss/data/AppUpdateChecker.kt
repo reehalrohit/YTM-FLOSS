@@ -231,10 +231,8 @@ object AppUpdateChecker {
             p.edit().putLong(KEY_LAST_CHECKED_MS, System.currentTimeMillis()).apply()
             val currentVersion = getCurrentVersionName(context)
             val parsed = UpdateVersionCodec.parseLatestRelease(body, currentVersion)
-            val skipped = p.getString(KEY_SKIPPED_VERSION, null)
-            val shown = if (parsed != null && UpdateNoticePolicy.shouldShowPopup(parsed.version, skipped, manual)) {
-                parsed
-            } else null
+            // Updates are mandatory once detected, so ignore any previously skipped version
+            val shown = parsed
             _availableUpdate.value = shown
             if (shown == null) _downloadState.value = UpdateDownloadState.Idle
             Result.success(shown)
