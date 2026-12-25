@@ -16,8 +16,21 @@ object ChangelogData {
 
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
-            versionLabel = "v1.8.4",
+            versionLabel = "v1.9.0",
             tagLabel = "Latest",
+            changes = listOf(
+                "DJ Mode: one-tap smart queue blending that avoids back-to-back same artist tracks.",
+                "On-device Daily Mixes carousel on Home (Daily Mix 1, Daily Mix 2, Fresh Blend).",
+                "Optional Skip AI-Made Songs filter (off by default) for search and autoplay.",
+                "Enhanced Lyrics: added NetEase & LyricsPlus sources plus one-tap Translate toggle.",
+                "Replay & Rewind upgrade: 7D / 30D / All filters, top 5 tracks & artists, and December Rewind card.",
+                "Artist Wikipedia Bio fallback on Artist Info pages.",
+                "Opt-in draggable Floating Lyrics Bubble overlay (off by default).",
+                "Spotify History Import: bring legacy & extended Spotify JSON exports into local stats."
+            )
+        ),
+        ChangelogRelease(
+            versionLabel = "v1.8.4",
             changes = listOf(
                 "Faster album artwork loading with right-sized thumbnails, higher connection concurrency, and chained fallbacks.",
                 "Lower RAM & battery usage with RGB_565 decoding and paused equalizer animations when playback stops.",
