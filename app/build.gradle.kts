@@ -36,7 +36,7 @@ android {
 
     defaultConfig {
         applicationId = (project.findProperty("appId") as? String)?.takeIf { it.isNotBlank() }
-            ?: "com.musicplayer.app"
+            ?: "io.github.reehalrohit.ytmfloss"
         minSdk = 24
         targetSdk = 36
         versionCode = 5

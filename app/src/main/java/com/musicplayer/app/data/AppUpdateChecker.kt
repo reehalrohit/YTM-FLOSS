@@ -121,13 +121,46 @@ object UpdateVersionCodec {
 }
 
 /**
+ * Pure-Kotlin policy helpers for throttling background update checks and avoiding repeated
+ * pop-ups or notifications for skipped/already-notified versions.
+ */
+object UpdateNoticePolicy {
+    const val AUTO_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L // 6 hours
+
+    fun shouldAutoCheck(lastCheckedMs: Long, nowMs: Long, intervalMs: Long = AUTO_CHECK_INTERVAL_MS): Boolean =
+        lastCheckedMs <= 0L || (nowMs - lastCheckedMs) >= intervalMs
+
+    fun shouldShowPopup(remoteVersion: String, skippedVersion: String?, manual: Boolean): Boolean {
+        if (manual) return true
+        if (skippedVersion.isNullOrBlank()) return true
+        return !UpdateVersionCodec.normalizeVersion(remoteVersion)
+            .equals(UpdateVersionCodec.normalizeVersion(skippedVersion), ignoreCase = true)
+    }
+
+    fun shouldNotify(remoteVersion: String, skippedVersion: String?, lastNotifiedVersion: String?): Boolean {
+        val norm = UpdateVersionCodec.normalizeVersion(remoteVersion)
+        if (!skippedVersion.isNullOrBlank() && norm.equals(UpdateVersionCodec.normalizeVersion(skippedVersion), ignoreCase = true)) {
+            return false
+        }
+        if (!lastNotifiedVersion.isNullOrBlank() && norm.equals(UpdateVersionCodec.normalizeVersion(lastNotifiedVersion), ignoreCase = true)) {
+            return false
+        }
+        return true
+    }
+}
+
+/**
  * Checks GitHub Releases for newer YTM Floss builds, verifies optional SHA-256 digests,
- * and hands downloaded APKs to Android's package installer via [FileProvider].
+ * tracks skipped/notified versions, and hands downloaded APKs to Android's package installer via [FileProvider].
  */
 object AppUpdateChecker {
     private const val LATEST_RELEASE_URL =
         "https://api.github.com/repos/reehalrohit/YTM-FLOSS/releases/latest"
     private const val UPDATES_SUBDIR = "updates"
+    private const val PREFS_NAME = "ytm_floss_updates"
+    private const val KEY_LAST_CHECKED_MS = "last_checked_ms"
+    private const val KEY_SKIPPED_VERSION = "skipped_version"
+    private const val KEY_LAST_NOTIFIED_VERSION = "last_notified_version"
 
     private val client: OkHttpClient by lazy {
         OkHttpDownloader.getInstance().sharedClient.newBuilder()
@@ -148,11 +181,38 @@ object AppUpdateChecker {
     private val _isChecking = MutableStateFlow(false)
     val isChecking: StateFlow<Boolean> = _isChecking.asStateFlow()
 
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
     fun getCurrentVersionName(context: Context): String = runCatching {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
     }.getOrDefault("0.0.0").ifBlank { "0.0.0" }
 
-    suspend fun checkForUpdate(context: Context): Result<UpdateInfo?> = withContext(Dispatchers.IO) {
+    fun shouldAutoCheckNow(context: Context): Boolean =
+        UpdateNoticePolicy.shouldAutoCheck(
+            lastCheckedMs = prefs(context).getLong(KEY_LAST_CHECKED_MS, 0L),
+            nowMs = System.currentTimeMillis()
+        )
+
+    fun shouldNotifyForVersion(context: Context, version: String): Boolean {
+        val p = prefs(context)
+        return UpdateNoticePolicy.shouldNotify(
+            remoteVersion = version,
+            skippedVersion = p.getString(KEY_SKIPPED_VERSION, null),
+            lastNotifiedVersion = p.getString(KEY_LAST_NOTIFIED_VERSION, null)
+        )
+    }
+
+    fun markNotified(context: Context, version: String) {
+        prefs(context).edit().putString(KEY_LAST_NOTIFIED_VERSION, UpdateVersionCodec.normalizeVersion(version)).apply()
+    }
+
+    fun skipVersion(context: Context, version: String) {
+        prefs(context).edit().putString(KEY_SKIPPED_VERSION, UpdateVersionCodec.normalizeVersion(version)).apply()
+        dismissUpdate()
+    }
+
+    suspend fun checkForUpdate(context: Context, manual: Boolean = false): Result<UpdateInfo?> = withContext(Dispatchers.IO) {
         if (_isChecking.value) return@withContext Result.success(_availableUpdate.value)
         _isChecking.value = true
         try {
@@ -167,11 +227,17 @@ object AppUpdateChecker {
                 }
                 response.body?.string().orEmpty()
             }
+            val p = prefs(context)
+            p.edit().putLong(KEY_LAST_CHECKED_MS, System.currentTimeMillis()).apply()
             val currentVersion = getCurrentVersionName(context)
-            val info = UpdateVersionCodec.parseLatestRelease(body, currentVersion)
-            _availableUpdate.value = info
-            if (info == null) _downloadState.value = UpdateDownloadState.Idle
-            Result.success(info)
+            val parsed = UpdateVersionCodec.parseLatestRelease(body, currentVersion)
+            val skipped = p.getString(KEY_SKIPPED_VERSION, null)
+            val shown = if (parsed != null && UpdateNoticePolicy.shouldShowPopup(parsed.version, skipped, manual)) {
+                parsed
+            } else null
+            _availableUpdate.value = shown
+            if (shown == null) _downloadState.value = UpdateDownloadState.Idle
+            Result.success(shown)
         } catch (ce: CancellationException) {
             throw ce
         } catch (err: Throwable) {

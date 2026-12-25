@@ -62,6 +62,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.musicplayer.app.data.AppIconHelper
 import com.musicplayer.app.data.AppIconStyle
@@ -73,6 +74,7 @@ import com.musicplayer.app.data.PlaylistSummary
 import com.musicplayer.app.data.ScrobbleManager
 import com.musicplayer.app.data.SettingsStore
 import com.musicplayer.app.data.TrackItem
+import com.musicplayer.app.data.UpdateCheckJobService
 import com.musicplayer.app.data.UpdateDownloadState
 import com.musicplayer.app.player.PlayerViewModel
 import com.musicplayer.app.ui.*
@@ -118,7 +120,24 @@ class MainActivity : ComponentActivity() {
         handleIncomingIntent(intent)
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (SettingsStore.getInstance(this).settings.value.autoCheckUpdates &&
+            AppUpdateChecker.shouldAutoCheckNow(this)
+        ) {
+            lifecycleScope.launch {
+                AppUpdateChecker.checkForUpdate(applicationContext, manual = false)
+            }
+        }
+    }
+
     private fun handleIncomingIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(UpdateCheckJobService.EXTRA_OPEN_UPDATE_CHECK, false) == true) {
+            intent.removeExtra(UpdateCheckJobService.EXTRA_OPEN_UPDATE_CHECK)
+            lifecycleScope.launch {
+                AppUpdateChecker.checkForUpdate(applicationContext, manual = true)
+            }
+        }
         when (intent?.action) {
             Intent.ACTION_VIEW -> intent.dataString?.let { pendingDeepLink.value = it }
             Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)?.let { pendingDeepLink.value = it }
@@ -181,8 +200,10 @@ fun YtmApp(
     val availableUpdate by AppUpdateChecker.availableUpdate.collectAsStateWithLifecycle()
     val updateDownloadState by AppUpdateChecker.downloadState.collectAsStateWithLifecycle()
 
-    LaunchedEffect(Unit) {
-        AppUpdateChecker.checkForUpdate(context)
+    LaunchedEffect(state.settings.autoCheckUpdates) {
+        if (state.settings.autoCheckUpdates && AppUpdateChecker.shouldAutoCheckNow(context)) {
+            AppUpdateChecker.checkForUpdate(context, manual = false)
+        }
     }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
@@ -499,10 +520,11 @@ fun YtmApp(
             onToggleHideExplicit = vm::setHideExplicit,
             onToggleRomanizeLyrics = vm::setRomanizeLyrics,
             onOpenAppIconPicker = { showAppIconDialog = true },
+            onToggleAutoCheckUpdates = vm::setAutoCheckUpdates,
             onOpenScrobbling = { showScrobblingDialog = true },
             onCheckForUpdates = {
                 scope.launch {
-                    val result = AppUpdateChecker.checkForUpdate(context)
+                    val result = AppUpdateChecker.checkForUpdate(context, manual = true)
                     result.onSuccess { info ->
                         if (info == null) {
                             Toast.makeText(context, "You're on the latest version", Toast.LENGTH_SHORT).show()
@@ -572,7 +594,8 @@ fun YtmApp(
                     }
                 }
             },
-            onDismiss = { AppUpdateChecker.dismissUpdate() }
+            onDismiss = { AppUpdateChecker.dismissUpdate() },
+            onSkipVersion = { AppUpdateChecker.skipVersion(context, info.version) }
         )
     }
 

@@ -35,7 +35,8 @@ data class AppSettings(
     val wifiOnlyDownloads: Boolean = false,
     val audioOffloadEnabled: Boolean = false,
     val hideExplicit: Boolean = false,
-    val romanizeLyrics: Boolean = false
+    val romanizeLyrics: Boolean = false,
+    val autoCheckUpdates: Boolean = true
 ) {
     val region: ChartRegion
         get() = SUPPORTED_REGIONS.firstOrNull { it.code == regionCode } ?: SUPPORTED_REGIONS.first()
@@ -158,6 +159,7 @@ class SettingsStore private constructor(context: Context) {
         val audioOffload = prefs.getBoolean(KEY_AUDIO_OFFLOAD, false)
         val hideExplicit = prefs.getBoolean(KEY_HIDE_EXPLICIT, false)
         val romanizeLyrics = prefs.getBoolean(KEY_ROMANIZE_LYRICS, false)
+        val autoCheckUpdates = prefs.getBoolean(KEY_AUTO_CHECK_UPDATES, true)
         return AppSettings(
             regionCode = regionCode,
             audioQuality = audioQuality,
@@ -171,7 +173,8 @@ class SettingsStore private constructor(context: Context) {
             wifiOnlyDownloads = wifiOnly,
             audioOffloadEnabled = audioOffload,
             hideExplicit = hideExplicit,
-            romanizeLyrics = romanizeLyrics
+            romanizeLyrics = romanizeLyrics,
+            autoCheckUpdates = autoCheckUpdates
         )
     }
 
@@ -190,6 +193,7 @@ class SettingsStore private constructor(context: Context) {
             putBoolean(KEY_AUDIO_OFFLOAD, updated.audioOffloadEnabled)
             putBoolean(KEY_HIDE_EXPLICIT, updated.hideExplicit)
             putBoolean(KEY_ROMANIZE_LYRICS, updated.romanizeLyrics)
+            putBoolean(KEY_AUTO_CHECK_UPDATES, updated.autoCheckUpdates)
         }
         _settings.value = updated
     }
@@ -247,6 +251,10 @@ class SettingsStore private constructor(context: Context) {
         persistAndEmit(_settings.value.copy(romanizeLyrics = enabled))
     }
 
+    fun setAutoCheckUpdates(enabled: Boolean) {
+        persistAndEmit(_settings.value.copy(autoCheckUpdates = enabled))
+    }
+
     companion object {
         private const val PREFS_NAME = "ytm_floss_settings"
         private const val KEY_REGION = "region_code"
@@ -262,6 +270,7 @@ class SettingsStore private constructor(context: Context) {
         private const val KEY_AUDIO_OFFLOAD = "audio_offload_enabled"
         private const val KEY_HIDE_EXPLICIT = "hide_explicit"
         private const val KEY_ROMANIZE_LYRICS = "romanize_lyrics"
+        private const val KEY_AUTO_CHECK_UPDATES = "auto_check_updates"
 
         @Volatile
         private var instance: SettingsStore? = null

@@ -1028,6 +1028,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     setAudioOffloadEnabled(s.audioOffloadEnabled)
                     settingsStore.setHideExplicit(s.hideExplicit)
                     settingsStore.setRomanizeLyrics(s.romanizeLyrics)
+                    setAutoCheckUpdates(s.autoCheckUpdates)
                 }
                 RestoreSummary(
                     likedImported = backup.likedTracks.size,
@@ -1178,6 +1179,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setRomanizeLyrics(enabled: Boolean) {
         settingsStore.setRomanizeLyrics(enabled)
+    }
+
+    fun setAutoCheckUpdates(enabled: Boolean) {
+        settingsStore.setAutoCheckUpdates(enabled)
+        com.musicplayer.app.data.UpdateCheckJobService.scheduleOrCancel(getApplication(), enabled)
     }
 
     fun importPlaylistOrBackup(rawText: String, fallbackName: String = "Imported Playlist") {

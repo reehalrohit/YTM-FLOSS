@@ -88,7 +88,7 @@ Or configure the secrets manually (both CI workflows fail fast if only some are 
 
 For local signed builds, you can also place a gitignored `keystore.properties` file at the repo root with `storeFile`, `storePassword`, `keyAlias`, and `keyPassword`.
 
-You can optionally override `applicationId` at build time:
+Default `applicationId` is `io.github.reehalrohit.ytmfloss`. You can optionally override it at build time:
 
 ```bash
 ./gradlew assembleRelease -PappId=io.github.you.ytmfloss

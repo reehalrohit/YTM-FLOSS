@@ -135,7 +135,8 @@ class MetrolistUpgradesTest {
         val settings = AppSettings(
             audioOffloadEnabled = true,
             hideExplicit = true,
-            romanizeLyrics = true
+            romanizeLyrics = true,
+            autoCheckUpdates = false
         )
         val decoded = BackupCodec.decode(
             BackupCodec.encodeFullBackup(emptyList(), emptyList(), emptyList(), settings)
@@ -143,5 +144,24 @@ class MetrolistUpgradesTest {
         assertEquals(true, decoded.settings?.audioOffloadEnabled)
         assertEquals(true, decoded.settings?.hideExplicit)
         assertEquals(true, decoded.settings?.romanizeLyrics)
+        assertEquals(false, decoded.settings?.autoCheckUpdates)
+    }
+
+    @Test
+    fun updateNoticePolicyThrottlesAndRespectsSkip() {
+        val now = 100_000_000L
+        assertTrue(UpdateNoticePolicy.shouldAutoCheck(0L, now))
+        assertFalse(UpdateNoticePolicy.shouldAutoCheck(now - 60_000L, now))
+        assertTrue(UpdateNoticePolicy.shouldAutoCheck(now - UpdateNoticePolicy.AUTO_CHECK_INTERVAL_MS, now))
+
+        assertTrue(UpdateNoticePolicy.shouldShowPopup("1.5.0", skippedVersion = null, manual = false))
+        assertFalse(UpdateNoticePolicy.shouldShowPopup("v1.5.0", skippedVersion = "1.5.0", manual = false))
+        assertTrue(UpdateNoticePolicy.shouldShowPopup("v1.5.0", skippedVersion = "1.5.0", manual = true))
+        assertTrue(UpdateNoticePolicy.shouldShowPopup("1.6.0", skippedVersion = "1.5.0", manual = false))
+
+        assertTrue(UpdateNoticePolicy.shouldNotify("1.5.0", skippedVersion = null, lastNotifiedVersion = null))
+        assertFalse(UpdateNoticePolicy.shouldNotify("1.5.0", skippedVersion = null, lastNotifiedVersion = "v1.5.0"))
+        assertFalse(UpdateNoticePolicy.shouldNotify("1.5.0", skippedVersion = "1.5.0", lastNotifiedVersion = null))
+        assertTrue(UpdateNoticePolicy.shouldNotify("1.6.0", skippedVersion = "1.5.0", lastNotifiedVersion = "1.5.0"))
     }
 }

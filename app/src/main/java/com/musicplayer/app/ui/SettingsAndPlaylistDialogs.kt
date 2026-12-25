@@ -63,6 +63,7 @@ fun SettingsSheet(
     onToggleHideExplicit: (Boolean) -> Unit,
     onToggleRomanizeLyrics: (Boolean) -> Unit,
     onOpenAppIconPicker: () -> Unit,
+    onToggleAutoCheckUpdates: (Boolean) -> Unit,
     onOpenScrobbling: () -> Unit,
     onCheckForUpdates: () -> Unit,
     onClearHistory: () -> Unit,
@@ -325,6 +326,13 @@ fun SettingsSheet(
                     onDismiss()
                     onOpenCrashReports()
                 }
+            )
+            SettingsSwitchRow(
+                icon = Icons.Rounded.NotificationsActive,
+                title = "Background Update Checks",
+                subtitle = "Check every 12h & notify when a new release is out",
+                checked = settings.autoCheckUpdates,
+                onCheckedChange = onToggleAutoCheckUpdates
             )
             SettingsRow(
                 icon = Icons.Rounded.SystemUpdate,
