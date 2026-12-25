@@ -672,6 +672,10 @@ fun DesktopChangelogDialog(
     onDismiss: () -> Unit
 ) {
     val notes = listOf(
+        "Desktop v1.8.2 — Support Development (UPI)" to listOf(
+            "Added daily (24h) Support Development pop-up with Donate via UPI (reehalrohit-1@oksbi) and one-tap Copy UPI ID",
+            "Added Support (UPI) button inside About with Maybe later (24h snooze) and Don't show again persistence"
+        ),
         "Desktop v1.8.1 — Obsidian Glass UI" to listOf(
             "Ambient workspace accent glow (auto-disabled in AMOLED and Battery Saver mode)",
             "Featured Pick Hero banner on Discover with Play Now & Shuffle plus podium rank badges (#1–#3) on Quick Picks",

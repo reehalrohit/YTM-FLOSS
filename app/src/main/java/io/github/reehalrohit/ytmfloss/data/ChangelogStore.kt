@@ -16,8 +16,16 @@ object ChangelogData {
 
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
-            versionLabel = "v1.8.1",
+            versionLabel = "v1.8.2",
             tagLabel = "Latest",
+            changes = listOf(
+                "Added daily (24h) Support Development pop-up with Donate via UPI (reehalrohit-1@oksbi), one-tap Copy UPI ID, and Donate via UPI App button.",
+                "Added Support Development entry inside About so you can open it anytime.",
+                "Queued behind What's New and Update Available pop-ups, with Maybe later (24h snooze) and Don't show again options."
+            )
+        ),
+        ChangelogRelease(
+            versionLabel = "v1.8.1",
             changes = listOf(
                 "Obsidian Glass UI redesign across Home, Search, Navigation, Track rows, and Mini/Full players.",
                 "Added ambient accent glow backdrop, gradient brand badge, and translucent glass circle header buttons on Home.",
