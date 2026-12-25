@@ -38,7 +38,7 @@ object DesktopSponsorBlock {
             val url = "https://sponsor.ajay.app/api/skipSegments?videoID=$videoId&categories=$cats"
             val req = Request.Builder()
                 .url(url)
-                .header("User-Agent", "YTM-Floss-Desktop/1.8.3")
+                .header("User-Agent", "YTM-Floss-Desktop/1.8.4")
                 .build()
             DesktopHttpClient.sharedClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@use emptyList()

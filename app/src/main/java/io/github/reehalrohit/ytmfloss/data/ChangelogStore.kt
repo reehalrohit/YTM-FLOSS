@@ -16,8 +16,17 @@ object ChangelogData {
 
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
-            versionLabel = "v1.8.3",
+            versionLabel = "v1.8.4",
             tagLabel = "Latest",
+            changes = listOf(
+                "Faster album artwork loading with right-sized thumbnails, higher connection concurrency, and chained fallbacks.",
+                "Lower RAM & battery usage with RGB_565 decoding and paused equalizer animations when playback stops.",
+                "Smoother scrolling across Home, Search, and Library plus faster playback startup.",
+                "Stability improvements and minor bug fixes."
+            )
+        ),
+        ChangelogRelease(
+            versionLabel = "v1.8.3",
             changes = listOf(
                 "Stability improvements and minor bug fixes."
             )
