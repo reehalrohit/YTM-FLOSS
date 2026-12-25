@@ -16,8 +16,15 @@ object ChangelogData {
 
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
-            versionLabel = "v1.6.0",
+            versionLabel = "v1.7.0",
             tagLabel = "Latest",
+            changes = listOf(
+                "Launched YTM Floss Desktop (PC) for Windows (.exe/.msi/portable .zip), Linux (.deb/portable .jar), and macOS (.dmg).",
+                "Desktop includes regional charts, mood filters, Song/Artist search, artist pages, playlists/likes/history, synced LRCLIB lyrics, queue, AMOLED theme, and embedded JavaFX M4A playback via loopback proxy."
+            )
+        ),
+        ChangelogRelease(
+            versionLabel = "v1.6.0",
             changes = listOf(
                 "First officially signed release APK (verified with apksigner; all future releases and nightlies are now signed).",
                 "Added built-in 5-band Equalizer, Bass Boost, Volume Normalization, and presets (Flat, Bass, Vocal, Rock, Pop, Night).",
