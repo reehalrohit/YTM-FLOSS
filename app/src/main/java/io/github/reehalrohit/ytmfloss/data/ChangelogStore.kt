@@ -16,8 +16,14 @@ object ChangelogData {
 
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
-            versionLabel = "v1.8.2",
+            versionLabel = "v1.8.3",
             tagLabel = "Latest",
+            changes = listOf(
+                "Stability improvements and minor bug fixes."
+            )
+        ),
+        ChangelogRelease(
+            versionLabel = "v1.8.2",
             changes = listOf(
                 "Stability improvements and minor bug fixes."
             )
