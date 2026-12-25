@@ -114,6 +114,7 @@ fun AboutSheet(onDismiss: () -> Unit) {
     val versionInfo = rememberAppVersionInfo()
     var showLicensesDialog by remember { mutableStateOf(false) }
     var showChangelogDialog by remember { mutableStateOf(false) }
+    var showSupportDialog by remember { mutableStateOf(false) }
 
     val githubProfileUrl = stringResource(R.string.about_github_profile_url)
     val githubRepoUrl = stringResource(R.string.about_github_repo_url)
@@ -194,6 +195,13 @@ fun AboutSheet(onDismiss: () -> Unit) {
             AboutSectionLabel(stringResource(R.string.about_section_links))
 
             AboutLinkRow(
+                icon = Icons.Rounded.VolunteerActivism,
+                title = "Support Development",
+                subtitle = "Donate via UPI — reehalrohit-1@oksbi",
+                trailingIcon = Icons.Rounded.ChevronRight,
+                onClick = { showSupportDialog = true }
+            )
+            AboutLinkRow(
                 icon = Icons.Rounded.Person,
                 title = stringResource(R.string.about_github_profile_title),
                 subtitle = stringResource(R.string.about_github_profile_subtitle),
@@ -249,6 +257,12 @@ fun AboutSheet(onDismiss: () -> Unit) {
                     .padding(horizontal = 8.dp)
             )
         }
+    }
+
+    if (showSupportDialog) {
+        SupportDevelopmentDialog(
+            onLater = { showSupportDialog = false }
+        )
     }
 
     if (showChangelogDialog) {

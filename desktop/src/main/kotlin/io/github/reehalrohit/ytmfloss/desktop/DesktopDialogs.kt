@@ -822,3 +822,111 @@ fun DesktopRenamePlaylistDialog(
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }
+
+object DesktopSupportPolicy {
+    const val UPI_ID = "reehalrohit-1@oksbi"
+    const val SNOOZE_MS = 24L * 60L * 60L * 1000L
+
+    fun shouldShow(
+        dismissedForever: Boolean,
+        lastShownMs: Long,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (dismissedForever) return false
+        if (lastShownMs <= 0L) return true
+        return (nowMs - lastShownMs) >= SNOOZE_MS
+    }
+}
+
+@Composable
+fun DesktopSupportDialog(
+    accent: Color,
+    surface: Color,
+    onCopy: () -> Unit,
+    onLater: () -> Unit,
+    onDontShowAgain: (() -> Unit)? = null
+) {
+    AlertDialog(
+        onDismissRequest = onLater,
+        containerColor = surface,
+        shape = RoundedCornerShape(20.dp),
+        title = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    "Support Development",
+                    color = Color.White,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 20.sp
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.widthIn(min = 390.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    "YTM Floss is free, open-source, and ad-free. If you enjoy it, consider supporting ongoing development via UPI.",
+                    color = Color(0xFFB4B4C6),
+                    fontSize = 13.sp
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF121218))
+                        .clickable {
+                            copyToClipboard(DesktopSupportPolicy.UPI_ID)
+                            onCopy()
+                        }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            "DONATE VIA UPI",
+                            color = accent,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.sp
+                        )
+                        SelectionContainer {
+                            Text(
+                                DesktopSupportPolicy.UPI_ID,
+                                color = Color.White,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.sp
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            copyToClipboard(DesktopSupportPolicy.UPI_ID)
+                            onCopy()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = accent),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) { Text("Copy UPI ID", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                }
+                if (onDontShowAgain != null) {
+                    TextButton(onClick = onDontShowAgain) {
+                        Text("Don't show again", color = Color(0xFF9E9EB0), fontSize = 12.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onLater) {
+                Text(if (onDontShowAgain != null) "Maybe later" else "Close", color = Color.White)
+            }
+        }
+    )
+}
+
