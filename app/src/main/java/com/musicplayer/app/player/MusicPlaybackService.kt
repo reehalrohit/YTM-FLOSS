@@ -13,6 +13,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
@@ -36,6 +37,7 @@ import com.musicplayer.app.MainActivity
 import com.musicplayer.app.data.AudioCacheProvider
 import com.musicplayer.app.data.AudioQuality
 import com.musicplayer.app.data.AudioStreamCandidate
+import com.musicplayer.app.data.ContentFilter
 import com.musicplayer.app.data.DownloadManager
 import com.musicplayer.app.data.InnerTubeStreamFallback
 import com.musicplayer.app.data.LibraryStore
@@ -193,7 +195,32 @@ class MusicPlaybackService : MediaLibraryService() {
         sharedDataSourceFactory?.let { builder.setMediaSourceFactory(DefaultMediaSourceFactory(it)) }
         return builder.build().apply {
             skipSilenceEnabled = settingsStore.settings.value.skipSilence
+            applyAudioOffload(this, settingsStore.settings.value.audioOffloadEnabled)
         }
+    }
+
+    private fun applyAudioOffload(player: ExoPlayer, enabled: Boolean) {
+        val offloadPrefs = TrackSelectionParameters.AudioOffloadPreferences.Builder()
+            .setAudioOffloadMode(
+                if (enabled) TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
+                else TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
+            )
+            .setIsGaplessSupportRequired(false)
+            .setIsSpeedChangeSupportRequired(false)
+            .build()
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setAudioOffloadPreferences(offloadPrefs)
+            .build()
+    }
+
+    private fun applySpeedAndPitch(player: ExoPlayer) {
+        val s = PlaybackStore.state.value
+        player.setPlaybackParameters(
+            PlaybackParameters(
+                s.playbackSpeed.coerceIn(0.5f, 2.0f),
+                s.playbackPitch.coerceIn(0.5f, 1.5f)
+            )
+        )
     }
 
     private fun getOrCreateStandbyPlayer(): ExoPlayer {
@@ -375,7 +402,7 @@ class MusicPlaybackService : MediaLibraryService() {
 
                 incoming.volume = 0f
                 incoming.setMediaItem(mediaItem)
-                incoming.setPlaybackParameters(PlaybackParameters(PlaybackStore.state.value.playbackSpeed))
+                applySpeedAndPitch(incoming)
                 incoming.prepare()
                 incoming.play()
 
@@ -664,9 +691,11 @@ class MusicPlaybackService : MediaLibraryService() {
                 .add(SessionCommand(PlaybackStore.CMD_PLAY_NEXT, Bundle.EMPTY))
                 .add(SessionCommand(PlaybackStore.CMD_PLAY_PREVIOUS, Bundle.EMPTY))
                 .add(SessionCommand(PlaybackStore.CMD_SET_SPEED, Bundle.EMPTY))
+                .add(SessionCommand(PlaybackStore.CMD_SET_PITCH, Bundle.EMPTY))
                 .add(SessionCommand(PlaybackStore.CMD_SET_SLEEP_TIMER, Bundle.EMPTY))
                 .add(SessionCommand(PlaybackStore.CMD_SET_SKIP_SILENCE, Bundle.EMPTY))
                 .add(SessionCommand(PlaybackStore.CMD_SET_CROSSFADE, Bundle.EMPTY))
+                .add(SessionCommand(PlaybackStore.CMD_SET_AUDIO_OFFLOAD, Bundle.EMPTY))
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(sessionCommands)
@@ -687,8 +716,13 @@ class MusicPlaybackService : MediaLibraryService() {
                 PlaybackStore.CMD_PLAY_PREVIOUS -> playPrevious()
                 PlaybackStore.CMD_SET_SPEED -> {
                     val speed = args.getFloat(PlaybackStore.EXTRA_SPEED, 1.0f).coerceIn(0.5f, 2.0f)
-                    exoPlayer?.setPlaybackParameters(PlaybackParameters(speed))
                     PlaybackStore.update { it.copy(playbackSpeed = speed) }
+                    exoPlayer?.let(::applySpeedAndPitch)
+                }
+                PlaybackStore.CMD_SET_PITCH -> {
+                    val pitch = args.getFloat(PlaybackStore.EXTRA_PITCH, 1.0f).coerceIn(0.5f, 1.5f)
+                    PlaybackStore.update { it.copy(playbackPitch = pitch) }
+                    exoPlayer?.let(::applySpeedAndPitch)
                 }
                 PlaybackStore.CMD_SET_SLEEP_TIMER -> {
                     val minutes = args.getInt(PlaybackStore.EXTRA_MINUTES, 0)
@@ -703,6 +737,11 @@ class MusicPlaybackService : MediaLibraryService() {
                     val sec = args.getInt(PlaybackStore.EXTRA_SECONDS, 0).coerceIn(0, 12)
                     if (sec == 0) cancelCrossfade()
                     updatePipelineStats()
+                }
+                PlaybackStore.CMD_SET_AUDIO_OFFLOAD -> {
+                    val enabled = args.getBoolean(PlaybackStore.EXTRA_ENABLED, false)
+                    exoPlayer?.let { applyAudioOffload(it, enabled) }
+                    standbyPlayer?.let { applyAudioOffload(it, enabled) }
                 }
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
@@ -955,7 +994,7 @@ class MusicPlaybackService : MediaLibraryService() {
         MusicWidgetProvider.updateAll(this@MusicPlaybackService)
         exoPlayer?.apply {
             if (startPositionMs > 0L) setMediaItem(mediaItem, startPositionMs) else setMediaItem(mediaItem)
-            setPlaybackParameters(PlaybackParameters(PlaybackStore.state.value.playbackSpeed))
+            applySpeedAndPitch(this)
             prepare()
             play()
         }
@@ -1026,7 +1065,7 @@ class MusicPlaybackService : MediaLibraryService() {
 
                     exoPlayer?.apply {
                         if (effectiveStartMs > 0L) setMediaItem(mediaItem, effectiveStartMs) else setMediaItem(mediaItem)
-                        setPlaybackParameters(PlaybackParameters(PlaybackStore.state.value.playbackSpeed))
+                        applySpeedAndPitch(this)
                         prepare()
                         play()
                     }
@@ -1089,7 +1128,7 @@ class MusicPlaybackService : MediaLibraryService() {
 
                         exoPlayer?.apply {
                             if (effectiveStartMs > 0L) setMediaItem(mediaItem, effectiveStartMs) else setMediaItem(mediaItem)
-                            setPlaybackParameters(PlaybackParameters(PlaybackStore.state.value.playbackSpeed))
+                            applySpeedAndPitch(this)
                             prepare()
                             play()
                         }
@@ -1130,10 +1169,14 @@ class MusicPlaybackService : MediaLibraryService() {
                     .build()
 
                 val autoplay = settingsStore.settings.value.autoplayRelated
+                val filteredRelated = ContentFilter.filterTracks(
+                    resolved.relatedTracks,
+                    settingsStore.settings.value.hideExplicit
+                )
                 PlaybackStore.update { state ->
                     val enrichedQueue = when {
-                        autoplay && state.queue.size <= 1 && resolved.relatedTracks.isNotEmpty() -> {
-                            (listOf(updatedTrack) + resolved.relatedTracks).distinctBy { it.url }
+                        autoplay && state.queue.size <= 1 && filteredRelated.isNotEmpty() -> {
+                            (listOf(updatedTrack) + filteredRelated).distinctBy { it.url }
                         }
                         else -> state.queue.map { existing ->
                             if (existing.url == updatedTrack.url) updatedTrack else existing
@@ -1146,11 +1189,11 @@ class MusicPlaybackService : MediaLibraryService() {
                         currentDetails = resolved.details,
                         queue = enrichedQueue,
                         currentIndex = updatedIndex,
-                        relatedTracks = resolved.relatedTracks,
-                        recommendations = if (resolved.relatedTracks.isNotEmpty()) {
-                            resolved.relatedTracks.take(15)
+                        relatedTracks = filteredRelated,
+                        recommendations = if (filteredRelated.isNotEmpty()) {
+                            filteredRelated.take(15)
                         } else state.recommendations,
-                        recommendationSeedTitle = if (resolved.relatedTracks.isNotEmpty()) {
+                        recommendationSeedTitle = if (filteredRelated.isNotEmpty()) {
                             updatedTrack.title
                         } else state.recommendationSeedTitle,
                         isBuffering = false,
@@ -1168,7 +1211,7 @@ class MusicPlaybackService : MediaLibraryService() {
                     } else {
                         setMediaItem(mediaItem)
                     }
-                    setPlaybackParameters(PlaybackParameters(PlaybackStore.state.value.playbackSpeed))
+                    applySpeedAndPitch(this)
                     prepare()
                     play()
                 }

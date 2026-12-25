@@ -59,6 +59,10 @@ fun SettingsSheet(
     onToggleAmoledTheme: (Boolean) -> Unit,
     onToggleSponsorBlock: (Boolean) -> Unit,
     onToggleWifiOnlyDownloads: (Boolean) -> Unit,
+    onToggleAudioOffload: (Boolean) -> Unit,
+    onToggleHideExplicit: (Boolean) -> Unit,
+    onToggleRomanizeLyrics: (Boolean) -> Unit,
+    onOpenAppIconPicker: () -> Unit,
     onOpenScrobbling: () -> Unit,
     onCheckForUpdates: () -> Unit,
     onClearHistory: () -> Unit,
@@ -214,6 +218,36 @@ fun SettingsSheet(
                 subtitle = stringResource(R.string.settings_wifi_only_subtitle),
                 checked = settings.wifiOnlyDownloads,
                 onCheckedChange = onToggleWifiOnlyDownloads
+            )
+            SettingsSwitchRow(
+                icon = Icons.Rounded.BatterySaver,
+                title = "Audio Offload (Battery Saver)",
+                subtitle = "Use hardware decoding during screen-off listening",
+                checked = settings.audioOffloadEnabled,
+                onCheckedChange = onToggleAudioOffload
+            )
+            SettingsSwitchRow(
+                icon = Icons.Rounded.Explicit,
+                title = "Hide Explicit Tracks",
+                subtitle = "Filter explicit-labeled songs from search and autoplay",
+                checked = settings.hideExplicit,
+                onCheckedChange = onToggleHideExplicit
+            )
+            SettingsSwitchRow(
+                icon = Icons.Rounded.Translate,
+                title = "Romanize Lyrics",
+                subtitle = "Show Latin transliteration for Hindi, Punjabi & Korean",
+                checked = settings.romanizeLyrics,
+                onCheckedChange = onToggleRomanizeLyrics
+            )
+            SettingsRow(
+                icon = Icons.Rounded.Apps,
+                title = "App Icon",
+                subtitle = "Switch between Classic, AMOLED, and Minimal icons",
+                onClick = {
+                    onDismiss()
+                    onOpenAppIconPicker()
+                }
             )
             SettingsRow(
                 icon = Icons.Rounded.Sync,

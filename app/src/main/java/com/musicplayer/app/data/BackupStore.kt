@@ -73,6 +73,9 @@ object BackupCodec {
                     put("amoledTheme", settings.amoledTheme)
                     put("sponsorBlockEnabled", settings.sponsorBlockEnabled)
                     put("wifiOnlyDownloads", settings.wifiOnlyDownloads)
+                    put("audioOffloadEnabled", settings.audioOffloadEnabled)
+                    put("hideExplicit", settings.hideExplicit)
+                    put("romanizeLyrics", settings.romanizeLyrics)
                 }
             )
         }
@@ -173,7 +176,10 @@ object BackupCodec {
                     skipSilence = s.optBoolean("skipSilence", false),
                     amoledTheme = s.optBoolean("amoledTheme", false),
                     sponsorBlockEnabled = s.optBoolean("sponsorBlockEnabled", false),
-                    wifiOnlyDownloads = s.optBoolean("wifiOnlyDownloads", false)
+                    wifiOnlyDownloads = s.optBoolean("wifiOnlyDownloads", false),
+                    audioOffloadEnabled = s.optBoolean("audioOffloadEnabled", false),
+                    hideExplicit = s.optBoolean("hideExplicit", false),
+                    romanizeLyrics = s.optBoolean("romanizeLyrics", false)
                 )
             }
             LibraryBackup(

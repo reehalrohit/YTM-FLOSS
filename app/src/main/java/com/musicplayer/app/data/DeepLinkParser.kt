@@ -7,10 +7,12 @@ sealed interface DeepLinkTarget {
     data class Track(val url: String) : DeepLinkTarget
     data class Playlist(val url: String) : DeepLinkTarget
     data class Artist(val url: String) : DeepLinkTarget
+    data class ExternalSearch(val url: String, val provider: String) : DeepLinkTarget
 }
 
 /**
- * Pure-Kotlin parser for YouTube / YouTube Music URLs received via ACTION_VIEW or ACTION_SEND.
+ * Pure-Kotlin parser for YouTube, YouTube Music, Spotify, and Apple Music URLs
+ * received via ACTION_VIEW or ACTION_SEND.
  */
 object DeepLinkParser {
 
@@ -23,6 +25,8 @@ object DeepLinkParser {
         "music.youtube.com",
         "youtu.be"
     )
+    private val SPOTIFY_HOSTS = setOf("open.spotify.com", "spotify.link")
+    private val APPLE_MUSIC_HOSTS = setOf("music.apple.com", "geo.music.apple.com")
 
     fun parseFromText(rawText: String?): DeepLinkTarget? {
         if (rawText.isNullOrBlank()) return null
@@ -36,13 +40,20 @@ object DeepLinkParser {
 
     fun parseUrl(rawUrl: String?): DeepLinkTarget? {
         if (rawUrl.isNullOrBlank()) return null
-        val uri = runCatching { URI(rawUrl.trim()) }.getOrNull() ?: return null
+        val trimmed = rawUrl.trim()
+        val uri = runCatching { URI(trimmed) }.getOrNull() ?: return null
         val scheme = uri.scheme?.lowercase() ?: return null
         if (scheme != "http" && scheme != "https") return null
         val host = uri.host?.lowercase() ?: return null
+        val path = uri.path.orEmpty()
+        if (host in SPOTIFY_HOSTS && (path.contains("/track/") || path.contains("/album/") || path.contains("/playlist/") || host == "spotify.link")) {
+            return DeepLinkTarget.ExternalSearch(trimmed, "Spotify")
+        }
+        if (host in APPLE_MUSIC_HOSTS && path.length > 2) {
+            return DeepLinkTarget.ExternalSearch(trimmed, "Apple Music")
+        }
         if (host !in ALLOWED_HOSTS) return null
 
-        val path = uri.path.orEmpty()
         val queryParams = parseQueryParams(uri.rawQuery)
 
         // Short youtu.be/<id> links

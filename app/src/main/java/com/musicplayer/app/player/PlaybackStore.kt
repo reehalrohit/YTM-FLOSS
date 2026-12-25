@@ -39,6 +39,7 @@ data class PlaybackSnapshot(
     val isShuffleEnabled: Boolean = false,
     val isRepeatOne: Boolean = false,
     val playbackSpeed: Float = 1.0f,
+    val playbackPitch: Float = 1.0f,
     val sleepTimerRemainingSec: Int? = null,
     val audioSessionId: Int = 0,
     val pipelineStats: AudioPipelineStats = AudioPipelineStats(),
@@ -55,10 +56,13 @@ object PlaybackStore {
     const val CMD_PLAY_NEXT = "com.musicplayer.app.CMD_PLAY_NEXT"
     const val CMD_PLAY_PREVIOUS = "com.musicplayer.app.CMD_PLAY_PREVIOUS"
     const val CMD_SET_SPEED = "com.musicplayer.app.CMD_SET_SPEED"
+    const val CMD_SET_PITCH = "com.musicplayer.app.CMD_SET_PITCH"
     const val CMD_SET_SLEEP_TIMER = "com.musicplayer.app.CMD_SET_SLEEP_TIMER"
     const val CMD_SET_SKIP_SILENCE = "com.musicplayer.app.CMD_SET_SKIP_SILENCE"
     const val CMD_SET_CROSSFADE = "com.musicplayer.app.CMD_SET_CROSSFADE"
+    const val CMD_SET_AUDIO_OFFLOAD = "com.musicplayer.app.CMD_SET_AUDIO_OFFLOAD"
     const val EXTRA_SPEED = "speed"
+    const val EXTRA_PITCH = "pitch"
     const val EXTRA_MINUTES = "minutes"
     const val EXTRA_ENABLED = "enabled"
     const val EXTRA_SECONDS = "seconds"

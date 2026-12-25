@@ -460,6 +460,7 @@ fun FullScreenPlayer(
     var selectedSection by rememberSaveable { mutableIntStateOf(0) } // 0 = Up Next, 1 = Lyrics, 2 = Details
     var showTimerDialog by remember { mutableStateOf(false) }
     var showStatsForNerds by remember { mutableStateOf(false) }
+    var showEditLyricsDialog by remember { mutableStateOf(false) }
     var showSpeedDialog by remember { mutableStateOf(false) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     val animatedOffsetY by animateFloatAsState(targetValue = dragOffsetY, label = "dismissOffset")
@@ -861,7 +862,12 @@ fun FullScreenPlayer(
                                     onSeekTo = vm::seekTo,
                                     onRetry = { vm.loadLyrics(track.title, track.artist) },
                                     track = track,
-                                    accentColor = accentColor
+                                    accentColor = accentColor,
+                                    offsetMs = state.lyricsOffsetMs,
+                                    romanize = state.settings.romanizeLyrics,
+                                    onAdjustOffset = vm::adjustLyricsOffset,
+                                    onResetOffset = vm::resetLyricsOffset,
+                                    onOpenEditLyrics = { showEditLyricsDialog = true }
                                 )
                             }
                             else -> SongDetailsPane(
@@ -874,6 +880,16 @@ fun FullScreenPlayer(
                 }
             }
         }
+    }
+
+    if (showEditLyricsDialog) {
+        CustomLyricsDialog(
+            trackTitle = track.title,
+            initialText = remember(track.url) { vm.getCustomLyricsRaw(track.url) },
+            onSave = vm::saveCustomLyrics,
+            onReset = vm::clearCustomLyrics,
+            onDismiss = { showEditLyricsDialog = false }
+        )
     }
 
     if (showStatsForNerds) {
@@ -895,6 +911,8 @@ fun FullScreenPlayer(
         PlaybackSpeedDialog(
             currentSpeed = state.playbackSpeed,
             onSelectSpeed = vm::setPlaybackSpeed,
+            currentPitch = state.playbackPitch,
+            onSelectPitch = vm::setPlaybackPitch,
             onDismiss = { showSpeedDialog = false }
         )
     }

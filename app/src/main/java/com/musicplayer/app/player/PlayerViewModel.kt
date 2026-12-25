@@ -18,16 +18,20 @@ import com.musicplayer.app.data.ArtistItem
 import com.musicplayer.app.data.AudioQuality
 import com.musicplayer.app.data.BackupCodec
 import com.musicplayer.app.data.BackupPlaylist
+import com.musicplayer.app.data.ContentFilter
 import com.musicplayer.app.data.DeepLinkParser
 import com.musicplayer.app.data.DeepLinkTarget
 import com.musicplayer.app.data.DownloadManager
 import com.musicplayer.app.data.DownloadedTrackEntity
+import com.musicplayer.app.data.ExternalLinkResolver
 import com.musicplayer.app.data.LibraryStore
 import com.musicplayer.app.data.ListeningStatsStore
 import com.musicplayer.app.data.ListeningStatsSummary
 import com.musicplayer.app.data.LocalAudioScanner
+import com.musicplayer.app.data.LyricsExtrasStore
 import com.musicplayer.app.data.LyricsRepository
 import com.musicplayer.app.data.LyricsResult
+import com.musicplayer.app.data.PlaylistImportCodec
 import com.musicplayer.app.data.PlaylistSummary
 import com.musicplayer.app.data.QueuePersistenceStore
 import com.musicplayer.app.data.RestoreSummary
@@ -108,6 +112,7 @@ data class PlayerUiState(
     val relatedTracks: List<TrackItem> = emptyList(),
 
     val lyrics: LyricsResult = LyricsResult(),
+    val lyricsOffsetMs: Long = 0L,
     val isLyricsLoading: Boolean = false,
 
     val isPlaying: Boolean = false,
@@ -115,6 +120,7 @@ data class PlayerUiState(
     val isShuffleEnabled: Boolean = false,
     val isRepeatOne: Boolean = false,
     val playbackSpeed: Float = 1.0f,
+    val playbackPitch: Float = 1.0f,
     val sleepTimerRemainingSec: Int? = null,
     val audioSessionId: Int = 0,
     val pipelineStats: AudioPipelineStats = AudioPipelineStats(),
@@ -145,6 +151,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val syncClient = YtMusicSyncClient(accountStore, libraryStore)
     private val queuePersistenceStore = QueuePersistenceStore.getInstance(application)
     private val listeningStatsStore = ListeningStatsStore.getInstance(application)
+    private val lyricsExtrasStore = LyricsExtrasStore.getInstance(application)
 
     private val _uiState = MutableStateFlow(
         PlayerUiState(
@@ -162,9 +169,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var mediaController: MediaController? = null
     private var pendingPlayCommand: Boolean = false
     private var pendingSpeed: Float? = null
+    private var pendingPitch: Float? = null
     private var pendingSleepMinutes: Int? = null
     private var pendingSkipSilence: Boolean? = null
     private var pendingCrossfadeSeconds: Int? = null
+    private var pendingAudioOffload: Boolean? = null
     private var lastLyricsTrackUrl: String? = null
     private var lastRecordedStatKey: String? = null
 
@@ -315,6 +324,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         isShuffleEnabled = playback.isShuffleEnabled,
                         isRepeatOne = playback.isRepeatOne,
                         playbackSpeed = playback.playbackSpeed,
+                        playbackPitch = playback.playbackPitch,
                         sleepTimerRemainingSec = playback.sleepTimerRemainingSec,
                         audioSessionId = playback.audioSessionId,
                         pipelineStats = playback.pipelineStats,
@@ -397,6 +407,20 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                             sendCustomCommand(
                                 PlaybackStore.CMD_SET_CROSSFADE,
                                 Bundle().apply { putInt(PlaybackStore.EXTRA_SECONDS, sec) }
+                            )
+                        }
+                        pendingPitch?.let { pitch ->
+                            pendingPitch = null
+                            sendCustomCommand(
+                                PlaybackStore.CMD_SET_PITCH,
+                                Bundle().apply { putFloat(PlaybackStore.EXTRA_PITCH, pitch) }
+                            )
+                        }
+                        pendingAudioOffload?.let { enabled ->
+                            pendingAudioOffload = null
+                            sendCustomCommand(
+                                PlaybackStore.CMD_SET_AUDIO_OFFLOAD,
+                                Bundle().apply { putBoolean(PlaybackStore.EXTRA_ENABLED, enabled) }
                             )
                         }
                     }
@@ -564,6 +588,19 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             is DeepLinkTarget.Artist -> {
                 openArtist(target.url)
             }
+            is DeepLinkTarget.ExternalSearch -> {
+                viewModelScope.launch {
+                    showMessage("Resolving ${target.provider} link…")
+                    val resolvedQuery = ExternalLinkResolver.resolveToSearchQuery(target.url, target.provider)
+                    if (resolvedQuery.isNullOrBlank()) {
+                        showMessage("Could not resolve ${target.provider} link")
+                    } else {
+                        selectTab(1)
+                        onQueryChange(resolvedQuery)
+                        search()
+                    }
+                }
+            }
             null -> Unit
         }
     }
@@ -591,7 +628,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     val artists = repository.searchArtists(q)
                     _uiState.update { it.copy(artistResults = artists, isSearching = false) }
                 } else {
-                    val tracks = repository.searchSongs(q)
+                    val tracks = ContentFilter.filterTracks(
+                        repository.searchSongs(q),
+                        settingsStore.settings.value.hideExplicit
+                    )
                     _uiState.update { it.copy(searchResults = tracks, isSearching = false) }
                 }
             } catch (ce: CancellationException) {
@@ -985,6 +1025,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     settingsStore.setAmoledTheme(s.amoledTheme)
                     settingsStore.setSponsorBlockEnabled(s.sponsorBlockEnabled)
                     settingsStore.setWifiOnlyDownloads(s.wifiOnlyDownloads)
+                    setAudioOffloadEnabled(s.audioOffloadEnabled)
+                    settingsStore.setHideExplicit(s.hideExplicit)
+                    settingsStore.setRomanizeLyrics(s.romanizeLyrics)
                 }
                 RestoreSummary(
                     likedImported = backup.likedTracks.size,
@@ -1117,6 +1160,74 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         settingsStore.setWifiOnlyDownloads(enabled)
     }
 
+    fun setAudioOffloadEnabled(enabled: Boolean) {
+        settingsStore.setAudioOffloadEnabled(enabled)
+        if (mediaController != null) {
+            sendCustomCommand(
+                PlaybackStore.CMD_SET_AUDIO_OFFLOAD,
+                Bundle().apply { putBoolean(PlaybackStore.EXTRA_ENABLED, enabled) }
+            )
+        } else {
+            pendingAudioOffload = enabled
+        }
+    }
+
+    fun setHideExplicit(enabled: Boolean) {
+        settingsStore.setHideExplicit(enabled)
+    }
+
+    fun setRomanizeLyrics(enabled: Boolean) {
+        settingsStore.setRomanizeLyrics(enabled)
+    }
+
+    fun importPlaylistOrBackup(rawText: String, fallbackName: String = "Imported Playlist") {
+        val trimmed = rawText.trim().removePrefix("\uFEFF")
+        if (trimmed.startsWith("{")) {
+            importBackupJson(trimmed)
+            return
+        }
+        val parsed = PlaylistImportCodec.detectAndParse(trimmed, fallbackName)
+        if (parsed == null || parsed.entries.isEmpty()) {
+            showMessage("Unsupported or empty playlist file")
+            return
+        }
+        viewModelScope.launch {
+            showMessage("Importing ${parsed.entries.size} track(s) from ${parsed.name}…")
+            val resolvedTracks = mutableListOf<TrackItem>()
+            var searchLookups = 0
+            for (entry in parsed.entries) {
+                val direct = entry.directUrl
+                if (!direct.isNullOrBlank()) {
+                    resolvedTracks.add(
+                        TrackItem(
+                            title = entry.title,
+                            artist = entry.artist,
+                            url = direct,
+                            thumbnailUrl = null,
+                            durationSeconds = entry.durationSeconds
+                        )
+                    )
+                } else if (searchLookups < 50) {
+                    searchLookups++
+                    val q = listOf(entry.title, entry.artist.takeIf { it != "Unknown Artist" })
+                        .filterNotNull()
+                        .joinToString(" ")
+                        .trim()
+                    if (q.isNotEmpty()) {
+                        val match = runCatching { repository.searchSongs(q).firstOrNull() }.getOrNull()
+                        if (match != null) resolvedTracks.add(match)
+                    }
+                }
+            }
+            if (resolvedTracks.isEmpty()) {
+                showMessage("Could not match any tracks from ${parsed.name}")
+            } else {
+                libraryStore.mergeSyncedPlaylist(parsed.name, resolvedTracks)
+                showMessage("Imported ${resolvedTracks.size} track(s) into \"${parsed.name}\"")
+            }
+        }
+    }
+
     fun setSkipSilence(enabled: Boolean) {
         settingsStore.setSkipSilence(enabled)
         if (mediaController != null) {
@@ -1149,8 +1260,17 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun loadLyrics(title: String, artist: String) {
         lyricsJob?.cancel()
+        val trackUrl = PlaybackStore.state.value.currentTrack?.url
+        val savedOffset = if (trackUrl != null) lyricsExtrasStore.getOffsetMs(trackUrl) else 0L
+        val custom = if (trackUrl != null) lyricsExtrasStore.getCustomLyrics(trackUrl) else null
+        if (custom != null) {
+            _uiState.update {
+                it.copy(lyrics = custom, lyricsOffsetMs = savedOffset, isLyricsLoading = false)
+            }
+            return
+        }
         lyricsJob = viewModelScope.launch {
-            _uiState.update { it.copy(isLyricsLoading = true) }
+            _uiState.update { it.copy(isLyricsLoading = true, lyricsOffsetMs = savedOffset) }
             val result = try {
                 lyricsRepository.fetchLyrics(title, artist)
             } catch (ce: CancellationException) {
@@ -1160,6 +1280,39 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             }
             _uiState.update { it.copy(lyrics = result, isLyricsLoading = false) }
         }
+    }
+
+    fun adjustLyricsOffset(deltaMs: Long) {
+        val url = PlaybackStore.state.value.currentTrack?.url ?: return
+        val next = lyricsExtrasStore.setOffsetMs(url, _uiState.value.lyricsOffsetMs + deltaMs)
+        _uiState.update { it.copy(lyricsOffsetMs = next) }
+    }
+
+    fun resetLyricsOffset() {
+        val url = PlaybackStore.state.value.currentTrack?.url ?: return
+        lyricsExtrasStore.setOffsetMs(url, 0L)
+        _uiState.update { it.copy(lyricsOffsetMs = 0L) }
+    }
+
+    fun getCustomLyricsRaw(trackUrl: String): String = lyricsExtrasStore.getCustomLyricsRaw(trackUrl)
+
+    fun saveCustomLyrics(rawText: String) {
+        val track = PlaybackStore.state.value.currentTrack ?: return
+        val parsed = lyricsExtrasStore.saveCustomLyrics(track.url, rawText)
+        if (parsed.isEmpty) {
+            loadLyrics(track.title, track.artist)
+            showMessage("Cleared custom lyrics")
+        } else {
+            _uiState.update { it.copy(lyrics = parsed, isLyricsLoading = false) }
+            showMessage("Saved custom lyrics")
+        }
+    }
+
+    fun clearCustomLyrics() {
+        val track = PlaybackStore.state.value.currentTrack ?: return
+        lyricsExtrasStore.saveCustomLyrics(track.url, "")
+        loadLyrics(track.title, track.artist)
+        showMessage("Reset to auto-fetched lyrics")
     }
 
     fun setPlaybackSpeed(speed: Float) {
@@ -1172,6 +1325,19 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             )
         } else {
             pendingSpeed = clamped
+        }
+    }
+
+    fun setPlaybackPitch(pitch: Float) {
+        val clamped = pitch.coerceIn(0.5f, 1.5f)
+        PlaybackStore.update { it.copy(playbackPitch = clamped) }
+        if (mediaController != null) {
+            sendCustomCommand(
+                PlaybackStore.CMD_SET_PITCH,
+                Bundle().apply { putFloat(PlaybackStore.EXTRA_PITCH, clamped) }
+            )
+        } else {
+            pendingPitch = clamped
         }
     }
 

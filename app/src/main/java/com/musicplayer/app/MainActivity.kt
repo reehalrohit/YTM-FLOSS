@@ -63,6 +63,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.musicplayer.app.data.AppIconHelper
+import com.musicplayer.app.data.AppIconStyle
 import com.musicplayer.app.data.AppUpdateChecker
 import com.musicplayer.app.data.BackupCodec
 import com.musicplayer.app.data.ChangelogStore
@@ -173,6 +175,7 @@ fun YtmApp(
     var pendingExportPlaylist by remember { mutableStateOf<PlaylistSummary?>(null) }
     var exportFormatTarget by remember { mutableStateOf<PlaylistSummary?>(null) }
     var showScrobblingDialog by remember { mutableStateOf(false) }
+    var showAppIconDialog by remember { mutableStateOf(false) }
     val scrobbleManager = remember { ScrobbleManager.getInstance(context) }
     val scrobbleStatus by scrobbleManager.status.collectAsStateWithLifecycle()
     val availableUpdate by AppUpdateChecker.availableUpdate.collectAsStateWithLifecycle()
@@ -256,8 +259,15 @@ fun YtmApp(
                     context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
                         ?: error("Could not open input stream")
                 }
-            }.onSuccess { rawJson ->
-                vm.importBackupJson(rawJson)
+            }.onSuccess { rawText ->
+                val fallback = uri.lastPathSegment
+                    ?.substringAfterLast('/')
+                    ?.substringBeforeLast('.')
+                    ?.replace(Regex("[_-]+"), " ")
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() }
+                    ?: "Imported Playlist"
+                vm.importPlaylistOrBackup(rawText, fallback)
             }.onFailure {
                 Toast.makeText(context, context.getString(R.string.backup_import_error), Toast.LENGTH_SHORT).show()
             }
@@ -401,7 +411,7 @@ fun YtmApp(
                             exportFormatTarget = pl
                         },
                         onImportBackup = {
-                            importBackupLauncher.launch(arrayOf("application/json", "text/*"))
+                            importBackupLauncher.launch(arrayOf("application/json", "audio/x-mpegurl", "text/*", "application/octet-stream"))
                         },
                         onTrackMore = { actionTrack = it }
                     )
@@ -485,6 +495,10 @@ fun YtmApp(
             onToggleAmoledTheme = vm::setAmoledTheme,
             onToggleSponsorBlock = vm::setSponsorBlockEnabled,
             onToggleWifiOnlyDownloads = vm::setWifiOnlyDownloads,
+            onToggleAudioOffload = vm::setAudioOffloadEnabled,
+            onToggleHideExplicit = vm::setHideExplicit,
+            onToggleRomanizeLyrics = vm::setRomanizeLyrics,
+            onOpenAppIconPicker = { showAppIconDialog = true },
             onOpenScrobbling = { showScrobblingDialog = true },
             onCheckForUpdates = {
                 scope.launch {
@@ -507,12 +521,24 @@ fun YtmApp(
                 exportBackupLauncher.launch("ytm-floss-backup.json")
             },
             onImportBackup = {
-                importBackupLauncher.launch(arrayOf("application/json", "text/*"))
+                importBackupLauncher.launch(arrayOf("application/json", "audio/x-mpegurl", "text/*", "application/octet-stream"))
             },
             onOpenCrashReports = { showCrashReportsSheet = true },
             onOpenChangelog = { showChangelogDialog = true },
             onOpenAbout = { showAboutSheet = true },
             onDismiss = { showSettingsSheet = false }
+        )
+    }
+
+    if (showAppIconDialog) {
+        val currentIcon = remember { AppIconHelper.currentIcon(context) }
+        AppIconPickerDialog(
+            currentIcon = currentIcon,
+            onSelectIcon = { style ->
+                AppIconHelper.applyIcon(context, style)
+                Toast.makeText(context, "App icon switched to ${style.label}", Toast.LENGTH_SHORT).show()
+            },
+            onDismiss = { showAppIconDialog = false }
         )
     }
 
