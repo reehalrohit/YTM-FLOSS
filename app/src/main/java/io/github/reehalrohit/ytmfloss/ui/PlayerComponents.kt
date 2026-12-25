@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import coil.size.Precision
 import io.github.reehalrohit.ytmfloss.R
 import io.github.reehalrohit.ytmfloss.data.TrackItem
 import androidx.compose.ui.platform.LocalDensity
@@ -108,6 +109,17 @@ internal fun ArtworkBox(
     modifier: Modifier = Modifier,
     placeholderBg: Color = YtmSurfaceElevated
 ) {
+    val context = LocalContext.current
+    val request = remember(context, model) {
+        model?.takeIf { it.isNotBlank() }?.let { url ->
+            ImageRequest.Builder(context)
+                .data(url)
+                .allowRgb565(true)
+                .precision(Precision.INEXACT)
+                .crossfade(120)
+                .build()
+        }
+    }
     Box(
         modifier = modifier.background(placeholderBg),
         contentAlignment = Alignment.Center
@@ -118,12 +130,14 @@ internal fun ArtworkBox(
             tint = YtmSubtext.copy(alpha = 0.35f),
             modifier = Modifier.fillMaxSize(0.42f)
         )
-        AsyncImage(
-            model = model,
-            contentDescription = contentDescription,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-        )
+        if (request != null) {
+            AsyncImage(
+                model = request,
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
     }
 }
 
@@ -131,6 +145,7 @@ internal fun ArtworkBox(
 fun TrackListRow(
     track: TrackItem,
     isCurrent: Boolean,
+    isPlaying: Boolean = false,
     isLiked: Boolean = false,
     isDownloaded: Boolean = false,
     downloadProgress: Int? = null,
@@ -144,6 +159,9 @@ fun TrackListRow(
         onPlayNext = onPlayNext,
         onAddToQueue = onAddToQueue
     ) {
+        val currentRowBg = remember(YtmAccent) {
+            Brush.horizontalGradient(listOf(YtmAccent.copy(alpha = 0.12f), Color.Transparent))
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -153,9 +171,7 @@ fun TrackListRow(
                     if (isCurrent) YtmAccent.copy(alpha = 0.14f) else YtmBg
                 )
                 .then(
-                    if (isCurrent) Modifier.background(
-                        Brush.horizontalGradient(listOf(YtmAccent.copy(alpha = 0.12f), Color.Transparent))
-                    ) else Modifier
+                    if (isCurrent) Modifier.background(currentRowBg) else Modifier
                 )
                 .clickable(role = Role.Button, onClick = onClick)
                 .padding(start = 10.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
@@ -178,7 +194,7 @@ fun TrackListRow(
                         .background(Color.Black.copy(alpha = 0.48f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    PlayingEqualizerBars(isPlaying = true, color = Color.White, height = 16.dp)
+                    PlayingEqualizerBars(isPlaying = isPlaying, color = Color.White, height = 16.dp)
                 }
             }
         }
@@ -202,11 +218,13 @@ fun TrackListRow(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                 }
-                val meta = buildString {
-                    append(track.artist)
-                    if (track.durationSeconds > 0) {
-                        append(" • ")
-                        append(formatTime(track.durationSeconds * 1000L))
+                val meta = remember(track.artist, track.durationSeconds) {
+                    buildString {
+                        append(track.artist)
+                        if (track.durationSeconds > 0) {
+                            append(" • ")
+                            append(formatTime(track.durationSeconds * 1000L))
+                        }
                     }
                 }
                 Text(

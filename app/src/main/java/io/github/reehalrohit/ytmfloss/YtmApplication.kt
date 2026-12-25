@@ -43,6 +43,8 @@ class YtmApplication : Application(), ImageLoaderFactory {
                     .maxSizeBytes(64L * 1024L * 1024L) // 64 MB
                     .build()
             }
+            // Opaque album art decodes identically in RGB_565 using half the RAM
+            .allowRgb565(true)
             // YouTube thumbnail URLs are content-addressed; skip redundant revalidation round-trips
             .respectCacheHeaders(false)
             .crossfade(120)

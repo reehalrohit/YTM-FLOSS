@@ -659,10 +659,16 @@ fun LibraryScreen(
                                     )
                                 }
                             }
-                            items(tracks, key = { "lib_${selectedFilter}_${it.url}" }) { track ->
+                            items(
+                                items = tracks,
+                                key = { "lib_${selectedFilter}_${it.url}" },
+                                contentType = { "track_row" }
+                            ) { track ->
+                                val isCurrent = state.currentTrack?.url == track.url
                                 TrackListRow(
                                     track = track,
-                                    isCurrent = state.currentTrack?.url == track.url,
+                                    isCurrent = isCurrent,
+                                    isPlaying = isCurrent && state.isPlaying,
                                     isLiked = state.likedUrls.contains(track.url),
                                     isDownloaded = state.downloadedUrls.contains(track.url),
                                     downloadProgress = state.downloadingProgress[track.url],

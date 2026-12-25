@@ -689,13 +689,27 @@ fun YtmApp(
     }
 
     availableUpdate?.let { info ->
+        BackHandler(enabled = true) {}
         LaunchedEffect(info.version) {
             if (state.isPlaying) vm.togglePlayPause()
+            if (state.isPlayerExpanded) vm.collapsePlayer()
+            showSettingsSheet = false
+            showAccountSheet = false
+            showAboutSheet = false
+            showCrashReportsSheet = false
+            showEqualizerDialog = false
+            showScrobblingDialog = false
+            showAppIconDialog = false
+            showChangelogDialog = false
+            showSupportDialog = false
+            actionTrack = null
+            playlistPickerTrack = null
+            exportFormatTarget = null
         }
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.90f))
+                .background(Color.Black.copy(alpha = 0.92f))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,

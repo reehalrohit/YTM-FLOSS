@@ -27,9 +27,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -52,6 +54,16 @@ fun HomeScreen(
     onOpenSettings: () -> Unit,
     onTrackMore: (TrackItem) -> Unit
 ) {
+    val homeBgBrush = remember(YtmAccent, YtmBg) {
+        Brush.verticalGradient(
+            0f to YtmAccent.copy(alpha = 0.14f),
+            0.28f to YtmBg,
+            1f to YtmBg
+        )
+    }
+    val logoBrush = remember(YtmAccent) {
+        Brush.linearGradient(listOf(YtmAccent, Color(0xFFFF6B81)))
+    }
     PullToRefreshBox(
         isRefreshing = state.isHomeRefreshing,
         onRefresh = {
@@ -67,16 +79,10 @@ fun HomeScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    androidx.compose.ui.graphics.Brush.verticalGradient(
-                        0f to YtmAccent.copy(alpha = 0.14f),
-                        0.28f to YtmBg,
-                        1f to YtmBg
-                    )
-                ),
+                .background(homeBgBrush),
             contentPadding = PaddingValues(bottom = 24.dp)
         ) {
-            item {
+            item(contentType = "header") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -88,11 +94,7 @@ fun HomeScreen(
                         modifier = Modifier
                             .size(38.dp)
                             .clip(CircleShape)
-                            .background(
-                                androidx.compose.ui.graphics.Brush.linearGradient(
-                                    listOf(YtmAccent, Color(0xFFFF6B81))
-                                )
-                            ),
+                            .background(logoBrush),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(Icons.Rounded.MusicNote, null, tint = Color.White, modifier = Modifier.size(21.dp))
@@ -269,13 +271,17 @@ fun HomeScreen(
                 }
 
                 if (state.recentTracks.isNotEmpty()) {
-                    item {
+                    item(contentType = "carousel") {
                         SectionHeader(stringResource(R.string.home_keep_listening), stringResource(R.string.home_speed_dial))
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            items(state.recentTracks.take(10), key = { "rec_hist_${it.url}" }) { track ->
+                            items(
+                                items = state.recentTracks.take(10),
+                                key = { "rec_hist_${it.url}" },
+                                contentType = { "chart_card" }
+                            ) { track ->
                                 ChartSquareCard(track = track, rank = null) {
                                     vm.playTrack(track, state.recentTracks)
                                 }
@@ -286,7 +292,7 @@ fun HomeScreen(
                 }
 
                 if (state.recommendations.isNotEmpty()) {
-                    item {
+                    item(contentType = "carousel") {
                         SectionHeader(
                             title = stringResource(R.string.home_recommended),
                             subtitle = state.recommendationSeedTitle?.let {
@@ -297,7 +303,11 @@ fun HomeScreen(
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            items(state.recommendations, key = { "rec_${it.url}" }) { track ->
+                            items(
+                                items = state.recommendations,
+                                key = { "rec_${it.url}" },
+                                contentType = { "chart_card" }
+                            ) { track ->
                                 ChartSquareCard(track = track, rank = null) {
                                     vm.playTrack(track, state.recommendations)
                                 }
@@ -308,13 +318,17 @@ fun HomeScreen(
                 }
 
                 if (state.regionalCharts.isNotEmpty()) {
-                    item {
+                    item(contentType = "carousel") {
                         SectionHeader(state.settings.region.chartTitle, stringResource(R.string.home_youtube_charts))
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            itemsIndexed(state.regionalCharts, key = { _, t -> "reg_${t.url}" }) { index, track ->
+                            itemsIndexed(
+                                items = state.regionalCharts,
+                                key = { _, t -> "reg_${t.url}" },
+                                contentType = { _, _ -> "chart_card" }
+                            ) { index, track ->
                                 ChartSquareCard(track = track, rank = index + 1) {
                                     vm.playTrack(track, state.regionalCharts)
                                 }
@@ -325,11 +339,17 @@ fun HomeScreen(
                 }
 
                 if (state.quickPicks.isNotEmpty()) {
-                    item { SectionHeader(stringResource(R.string.home_quick_picks), stringResource(R.string.home_start_radio)) }
-                    items(state.quickPicks.take(6), key = { "qp_${it.url}" }) { track ->
+                    item(contentType = "section_header") { SectionHeader(stringResource(R.string.home_quick_picks), stringResource(R.string.home_start_radio)) }
+                    items(
+                        items = state.quickPicks.take(6),
+                        key = { "qp_${it.url}" },
+                        contentType = { "track_row" }
+                    ) { track ->
+                        val isCurrent = state.currentTrack?.url == track.url
                         TrackListRow(
                             track = track,
-                            isCurrent = state.currentTrack?.url == track.url,
+                            isCurrent = isCurrent,
+                            isPlaying = isCurrent && state.isPlaying,
                             isLiked = state.likedUrls.contains(track.url),
                             isDownloaded = state.downloadedUrls.contains(track.url),
                             downloadProgress = state.downloadingProgress[track.url],
@@ -340,17 +360,21 @@ fun HomeScreen(
                             onClick = { vm.playTrack(track, state.quickPicks) }
                         )
                     }
-                    item { Spacer(modifier = Modifier.height(18.dp)) }
+                    item(contentType = "spacer") { Spacer(modifier = Modifier.height(18.dp)) }
                 }
 
                 if (state.globalCharts.isNotEmpty()) {
-                    item {
+                    item(contentType = "carousel") {
                         SectionHeader(stringResource(R.string.home_global_charts), stringResource(R.string.home_worldwide_top_100))
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            itemsIndexed(state.globalCharts, key = { _, t -> "gl_${t.url}" }) { index, track ->
+                            itemsIndexed(
+                                items = state.globalCharts,
+                                key = { _, t -> "gl_${t.url}" },
+                                contentType = { _, _ -> "chart_card" }
+                            ) { index, track ->
                                 ChartSquareCard(track = track, rank = index + 1) {
                                     vm.playTrack(track, state.globalCharts)
                                 }
@@ -365,6 +389,11 @@ fun HomeScreen(
 
 @Composable
 private fun SectionHeader(title: String, subtitle: String) {
+    val barBrush = remember(YtmAccent) {
+        Brush.verticalGradient(
+            listOf(YtmAccent, YtmAccent.copy(alpha = 0.25f))
+        )
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -376,11 +405,7 @@ private fun SectionHeader(title: String, subtitle: String) {
                 .width(3.5.dp)
                 .height(32.dp)
                 .clip(RoundedCornerShape(2.dp))
-                .background(
-                    androidx.compose.ui.graphics.Brush.verticalGradient(
-                        listOf(YtmAccent, YtmAccent.copy(alpha = 0.25f))
-                    )
-                )
+                .background(barBrush)
         )
         Spacer(modifier = Modifier.width(10.dp))
         Column {
@@ -406,6 +431,15 @@ private fun SectionHeader(title: String, subtitle: String) {
 
 @Composable
 private fun ChartSquareCard(track: TrackItem, rank: Int?, onClick: () -> Unit) {
+    val scrimBrush = remember {
+        Brush.verticalGradient(
+            0.55f to Color.Transparent,
+            1f to Color.Black.copy(alpha = 0.55f)
+        )
+    }
+    val badgeBrush = remember(rank, YtmAccent) {
+        if (rank != null) rankBadgeBrush(rank, YtmAccent) else null
+    }
     Column(
         modifier = Modifier
             .width(152.dp)
@@ -428,20 +462,15 @@ private fun ChartSquareCard(track: TrackItem, rank: Int?, onClick: () -> Unit) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        androidx.compose.ui.graphics.Brush.verticalGradient(
-                            0.55f to Color.Transparent,
-                            1f to Color.Black.copy(alpha = 0.55f)
-                        )
-                    )
+                    .background(scrimBrush)
             )
-            if (rank != null) {
+            if (rank != null && badgeBrush != null) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(8.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(rankBadgeBrush(rank, YtmAccent))
+                        .background(badgeBrush)
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text(
