@@ -103,7 +103,7 @@ class DesktopDownloadManager(
                             var lastPct = -1
                             FileOutputStream(tempFile).use { out ->
                                 body.byteStream().use { input ->
-                                    val buf = ByteArray(16 * 1024)
+                                    val buf = ByteArray(64 * 1024)
                                     while (true) {
                                         val r = input.read(buf)
                                         if (r == -1) break
@@ -163,6 +163,7 @@ class DesktopDownloadManager(
         tracks: List<DesktopTrack>,
         quality: DesktopAudioQuality,
         existingUrls: Set<String>,
+        maxConcurrency: Int = 2,
         onEachSaved: (DesktopDownloadedTrack) -> Unit,
         onDone: (succeeded: Int, failed: Int) -> Unit
     ) {
@@ -173,7 +174,7 @@ class DesktopDownloadManager(
             onDone(0, 0)
             return
         }
-        val semaphore = Semaphore(2)
+        val semaphore = Semaphore(maxConcurrency.coerceIn(1, 3))
         var okCount = 0
         var failCount = 0
         scope.launch {

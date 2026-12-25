@@ -38,9 +38,22 @@ class DesktopAudioPlayer(
     private var candidateIndex: Int = 0
     private var eqSettings: DesktopEqSettings = DesktopEqSettings()
     private var volumeMultiplier: Float = 1.0f
+    @Volatile
+    private var lastPositionEmitMs: Long = 0L
+    @Volatile
+    private var lastPositionValueMs: Long = -1L
+    @Volatile
+    private var ecoMode: Boolean = false
+    @Volatile
+    private var windowMinimized: Boolean = false
 
     private val _state = MutableStateFlow(DesktopPlaybackState())
     val state: StateFlow<DesktopPlaybackState> = _state.asStateFlow()
+
+    fun setPowerHints(ecoActive: Boolean, minimized: Boolean) {
+        ecoMode = ecoActive
+        windowMinimized = minimized
+    }
 
     private fun ensureFxToolkit(): Boolean {
         if (fxStarted.get()) return true
@@ -66,6 +79,8 @@ class DesktopAudioPlayer(
             return
         }
         volumeMultiplier = 1f
+        lastPositionEmitMs = 0L
+        lastPositionValueMs = -1L
         currentCandidates = listOf(file.toURI().toString())
         candidateIndex = 0
         _state.value = _state.value.copy(
@@ -78,6 +93,8 @@ class DesktopAudioPlayer(
 
     fun playStream(resolved: DesktopResolvedStream, initialVolume: Float) {
         volumeMultiplier = 1f
+        lastPositionEmitMs = 0L
+        lastPositionValueMs = -1L
         currentCandidates = listOf(resolved.streamUrl) + resolved.fallbackUrls
         currentExt = resolved.extension
         currentMime = resolved.contentType
@@ -121,7 +138,15 @@ class DesktopAudioPlayer(
                 player.setOnPaused { _state.value = _state.value.copy(isPlaying = false) }
                 player.setOnStopped { _state.value = _state.value.copy(isPlaying = false) }
                 player.currentTimeProperty().addListener { _, _, newVal ->
-                    _state.value = _state.value.copy(positionMs = newVal?.toMillis()?.toLong()?.coerceAtLeast(0L) ?: 0L)
+                    if (windowMinimized) return@addListener
+                    val posMs = newVal?.toMillis()?.toLong()?.coerceAtLeast(0L) ?: 0L
+                    val now = System.currentTimeMillis()
+                    val minInterval = if (ecoMode) 900L else 250L
+                    if (now - lastPositionEmitMs >= minInterval || kotlin.math.abs(posMs - lastPositionValueMs) >= 1200L) {
+                        lastPositionEmitMs = now
+                        lastPositionValueMs = posMs
+                        _state.value = _state.value.copy(positionMs = posMs)
+                    }
                 }
                 player.setOnEndOfMedia {
                     _state.value = _state.value.copy(isPlaying = false)

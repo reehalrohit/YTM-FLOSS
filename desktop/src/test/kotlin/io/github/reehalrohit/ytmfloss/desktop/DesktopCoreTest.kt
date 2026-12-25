@@ -260,4 +260,43 @@ class DesktopCoreTest {
             tempDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun batterySaverAndPowerParsing() {
+        val winBat = DesktopPowerManager.parseWindowsBattery("1,64\r\n")
+        assertTrue(winBat.isDetected)
+        assertTrue(winBat.onBattery)
+        assertEquals(64, winBat.batteryPercent)
+
+        val winAc = DesktopPowerManager.parseWindowsBattery("2,100\n")
+        assertFalse(winAc.onBattery)
+        assertEquals(100, winAc.batteryPercent)
+
+        val macBat = DesktopPowerManager.parseMacPmset("Now drawing from 'Battery Power'\n -InternalBattery-0\t42%; discharging;")
+        assertTrue(macBat.isDetected)
+        assertTrue(macBat.onBattery)
+        assertEquals(42, macBat.batteryPercent)
+
+        val macAc = DesktopPowerManager.parseMacPmset("Now drawing from 'AC Power'\n -InternalBattery-0\t98%; charging;")
+        assertFalse(macAc.onBattery)
+        assertEquals(98, macAc.batteryPercent)
+
+        assertFalse(DesktopPowerManager.isBatterySaverActive(DesktopBatterySaverMode.OFF, winBat))
+        assertTrue(DesktopPowerManager.isBatterySaverActive(DesktopBatterySaverMode.ON, macAc))
+        assertTrue(DesktopPowerManager.isBatterySaverActive(DesktopBatterySaverMode.AUTO, winBat))
+        assertFalse(DesktopPowerManager.isBatterySaverActive(DesktopBatterySaverMode.AUTO, macAc))
+        assertTrue(DesktopPowerManager.isBatterySaverActive(DesktopBatterySaverMode.AUTO, DesktopPowerStatus(onBattery = false, batteryPercent = 18, isDetected = true)))
+
+        val ecoData = DesktopLibraryData(
+            settings = DesktopSettings(
+                batterySaverMode = DesktopBatterySaverMode.ON,
+                ecoLowerAudioQuality = false,
+                ecoPauseDecorations = false
+            )
+        )
+        val decoded = DesktopLibraryCodec.decode(DesktopLibraryCodec.encode(ecoData))
+        assertEquals(DesktopBatterySaverMode.ON, decoded.settings.batterySaverMode)
+        assertFalse(decoded.settings.ecoLowerAudioQuality)
+        assertFalse(decoded.settings.ecoPauseDecorations)
+    }
 }

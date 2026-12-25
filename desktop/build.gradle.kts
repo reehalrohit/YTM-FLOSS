@@ -61,7 +61,17 @@ dependencies {
 compose.desktop {
     application {
         mainClass = "io.github.reehalrohit.ytmfloss.desktop.MainKt"
-        jvmArgs += listOf("-Xmx512m", "-Dfile.encoding=UTF-8")
+        jvmArgs += listOf(
+            "-Xms64m",
+            "-Xmx384m",
+            "-XX:+UseG1GC",
+            "-XX:+UseStringDeduplication",
+            "-XX:MaxGCPauseMillis=40",
+            "-XX:G1HeapRegionSize=4m",
+            "-XX:MinHeapFreeRatio=15",
+            "-XX:MaxHeapFreeRatio=40",
+            "-Dfile.encoding=UTF-8"
+        )
 
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb)

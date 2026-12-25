@@ -681,7 +681,8 @@ fun DesktopChangelogDialog(
             "Smart Playlists (Most Played, Forgotten Favorites, Recently Liked, Offline Ready), playlist sorting, dedupe, reorder, shuffle, rename",
             "Android-compatible Backup/Restore (JSON) + M3U/CSV import & M3U/Text export",
             "Mini Wrapped listening stats summary & PNG card export",
-            "SponsorBlock (music_offtopic), Dynamic Accent Colors, ListenBrainz/Last.fm scrobbling, Open Link resolver, Stats for Nerds, Crash Reports, Queue Persistence, Keyboard Shortcuts, Update Checker"
+            "SponsorBlock (music_offtopic), Dynamic Accent Colors, ListenBrainz/Last.fm scrobbling, Open Link resolver, Stats for Nerds, Crash Reports, Queue Persistence, Keyboard Shortcuts, Update Checker",
+            "Performance & Battery Saver: G1GC low-RAM tuning, 25 MB artwork disk cache, 16 MB HTTP cache, 64 KB stream proxy buffers, TTL query caches, async atomic library saves, throttled UI/minimized idle mode, and Auto/On/Off Battery Saver"
         ),
         "Desktop v1.7.0 — Initial PC Release" to listOf(
             "Native Compose for Desktop player for Windows (.exe/.msi/.zip), Linux (.deb/.jar), and macOS (.dmg)",

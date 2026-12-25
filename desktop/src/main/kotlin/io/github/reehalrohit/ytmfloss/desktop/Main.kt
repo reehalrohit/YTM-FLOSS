@@ -23,17 +23,19 @@ fun main() = application {
     val audioPlayer = DesktopAudioPlayer(onTrackEnded = {})
     val downloadManager = DesktopDownloadManager()
     val scrobbler = DesktopScrobbler()
+    val windowState = rememberWindowState(size = DpSize(1280.dp, 820.dp))
     var shortcutSink: ((DesktopShortcut) -> Unit)? = null
     var onSaveSnapshot: (() -> Unit)? = null
 
     Window(
         onCloseRequest = {
             runCatching { onSaveSnapshot?.invoke() }
+            runCatching { libraryStore.flush() }
             audioPlayer.release()
             exitApplication()
         },
         title = "YTM Floss Desktop ${DesktopUpdateChecker.CURRENT_VERSION}",
-        state = rememberWindowState(size = DpSize(1280.dp, 820.dp)),
+        state = windowState,
         onPreviewKeyEvent = { event ->
             if (event.type != KeyEventType.KeyDown) return@Window false
             val mod = event.isCtrlPressed || event.isMetaPressed
@@ -59,6 +61,7 @@ fun main() = application {
             libraryStore = libraryStore,
             downloadManager = downloadManager,
             scrobbler = scrobbler,
+            isWindowMinimized = windowState.isMinimized,
             registerShortcuts = { sink -> shortcutSink = sink },
             registerSaveOnClose = { saver -> onSaveSnapshot = saver }
         )

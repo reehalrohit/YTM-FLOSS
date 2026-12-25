@@ -11,27 +11,44 @@ on:
       - "settings.gradle.kts"
       - ".github/workflows/release-desktop.yml"
   workflow_dispatch:
+    inputs:
+      platforms:
+        description: "Platforms to build (win-mac or all)"
+        required: false
+        default: "win-mac"
+        type: choice
+        options:
+          - win-mac
+          - all
 
 permissions:
   contents: write
 
 jobs:
+  prepare:
+    name: Select target platforms
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.set.outputs.matrix }}
+    steps:
+      - id: set
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/desktop-v* ]] || [[ "${{ github.event.inputs.platforms }}" == "win-mac" ]]; then
+            # Standalone desktop updates release ONLY Windows & macOS
+            echo 'matrix=[{"label":"Windows","os":"windows-latest","asset_prefix":"ytm-floss-windows"},{"label":"macOS","os":"macos-latest","asset_prefix":"ytm-floss-macos"}]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'matrix=[{"label":"Windows","os":"windows-latest","asset_prefix":"ytm-floss-windows"},{"label":"macOS","os":"macos-latest","asset_prefix":"ytm-floss-macos"},{"label":"Linux","os":"ubuntu-latest","asset_prefix":"ytm-floss-linux"}]' >> "$GITHUB_OUTPUT"
+          fi
+
   build-desktop:
     name: Build (${{ matrix.label }})
+    needs: prepare
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - label: Windows
-            os: windows-latest
-            asset_prefix: ytm-floss-windows
-          - label: Linux
-            os: ubuntu-latest
-            asset_prefix: ytm-floss-linux
-          - label: macOS
-            os: macos-latest
-            asset_prefix: ytm-floss-macos
+        include: ${{ fromJson(needs.prepare.outputs.matrix) }}
 
     steps:
       - name: Checkout repository
@@ -92,18 +109,18 @@ jobs:
           if-no-files-found: error
 
       - name: Attach desktop assets to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/desktop-v')
+        if: (startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/desktop-v')) && (!startsWith(github.ref, 'refs/tags/desktop-v') || runner.os != 'Linux')
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           if [[ "$GITHUB_REF_NAME" == desktop-v* ]]; then
-            # Standalone desktop release (does not touch Android releases)
+            # Standalone Windows + macOS desktop release (Android and Linux untouched)
             for i in $(seq 1 6); do
               if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
                 break
               fi
-              if gh release create "$GITHUB_REF_NAME" --generate-notes --title "YTM Floss Desktop $GITHUB_REF_NAME" >/dev/null 2>&1; then
+              if gh release create "$GITHUB_REF_NAME" --generate-notes --title "YTM Floss Desktop $GITHUB_REF_NAME (Windows & macOS)" >/dev/null 2>&1; then
                 break
               fi
               sleep 5

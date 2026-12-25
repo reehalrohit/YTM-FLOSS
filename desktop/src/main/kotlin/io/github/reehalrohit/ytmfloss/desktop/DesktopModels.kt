@@ -204,7 +204,10 @@ data class DesktopSettings(
     val skippedUpdateVersion: String = "",
     val localMusicFolder: String = "",
     val volume: Float = 0.85f,
-    val eqSettings: DesktopEqSettings = DesktopEqSettings()
+    val eqSettings: DesktopEqSettings = DesktopEqSettings(),
+    val batterySaverMode: DesktopBatterySaverMode = DesktopBatterySaverMode.AUTO,
+    val ecoLowerAudioQuality: Boolean = true,
+    val ecoPauseDecorations: Boolean = true
 ) {
     val region: DesktopRegion
         get() = DesktopRegion.SUPPORTED.firstOrNull { it.code == regionCode } ?: DesktopRegion.SUPPORTED.first()

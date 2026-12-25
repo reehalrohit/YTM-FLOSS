@@ -19,8 +19,13 @@ import java.util.Locale
 import kotlin.math.abs
 
 object DesktopYtmRepository {
+    private data class TimedEntry<T>(val value: T, val expiresAtMs: Long)
+
     @Volatile
     private var initialized = false
+    private val suggestionCache = java.util.Collections.synchronizedMap(LinkedHashMap<String, TimedEntry<List<String>>>(40, 0.75f, true))
+    private val songCache = java.util.Collections.synchronizedMap(LinkedHashMap<String, TimedEntry<List<DesktopTrack>>>(24, 0.75f, true))
+    private val relatedCache = java.util.Collections.synchronizedMap(LinkedHashMap<String, TimedEntry<List<DesktopTrack>>>(20, 0.75f, true))
 
     fun ensureInitialized() {
         if (initialized) return
@@ -32,20 +37,50 @@ object DesktopYtmRepository {
         }
     }
 
+    fun clearCaches() {
+        suggestionCache.clear()
+        songCache.clear()
+        relatedCache.clear()
+    }
+
+    private fun <T> getCached(map: MutableMap<String, TimedEntry<T>>, key: String): T? {
+        val e = map[key] ?: return null
+        return if (System.currentTimeMillis() < e.expiresAtMs) e.value else {
+            map.remove(key)
+            null
+        }
+    }
+
+    private fun <T> putCached(map: MutableMap<String, TimedEntry<T>>, key: String, value: T, ttlMs: Long, maxSize: Int) {
+        synchronized(map) {
+            map[key] = TimedEntry(value, System.currentTimeMillis() + ttlMs)
+            val it = map.entries.iterator()
+            while (map.size > maxSize && it.hasNext()) {
+                it.next(); it.remove()
+            }
+        }
+    }
+
     suspend fun getSearchSuggestions(query: String): List<String> = withContext(Dispatchers.IO) {
         val trimmed = query.trim()
         if (trimmed.length < 2) return@withContext emptyList()
+        val key = trimmed.lowercase(Locale.US)
+        getCached(suggestionCache, key)?.let { return@withContext it }
         ensureInitialized()
-        runCatching {
+        val result = runCatching {
             ServiceList.YouTube.suggestionExtractor.suggestionList(trimmed)
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
                 .distinct()
                 .take(8)
         }.getOrDefault(emptyList())
+        if (result.isNotEmpty()) putCached(suggestionCache, key, result, 60_000L, 40)
+        result
     }
 
-    suspend fun searchSongs(query: String): List<DesktopTrack> = withContext(Dispatchers.IO) {
+    suspend fun searchSongs(query: String, useCache: Boolean = true): List<DesktopTrack> = withContext(Dispatchers.IO) {
+        val key = query.trim().lowercase(Locale.US)
+        if (useCache) getCached(songCache, key)?.let { return@withContext it }
         ensureInitialized()
         val yt = ServiceList.YouTube
         val handler = yt.searchQHFactory.fromQuery(query, listOf(YoutubeSearchQueryHandlerFactory.MUSIC_SONGS), "")
@@ -53,13 +88,15 @@ object DesktopYtmRepository {
             .filterIsInstance<StreamInfoItem>()
             .map { it.toDesktopTrack() }
             .distinctBy { it.url }
-        if (results.isNotEmpty()) return@withContext results
-
-        val fallback = yt.searchQHFactory.fromQuery(query, listOf(YoutubeSearchQueryHandlerFactory.VIDEOS), "")
-        SearchInfo.getInfo(yt, fallback).relatedItems
-            .filterIsInstance<StreamInfoItem>()
-            .map { it.toDesktopTrack() }
-            .distinctBy { it.url }
+        val finalList = if (results.isNotEmpty()) results else {
+            val fallback = yt.searchQHFactory.fromQuery(query, listOf(YoutubeSearchQueryHandlerFactory.VIDEOS), "")
+            SearchInfo.getInfo(yt, fallback).relatedItems
+                .filterIsInstance<StreamInfoItem>()
+                .map { it.toDesktopTrack() }
+                .distinctBy { it.url }
+        }
+        if (finalList.isNotEmpty()) putCached(songCache, key, finalList, 5 * 60_000L, 24)
+        finalList
     }
 
     suspend fun searchArtists(query: String): List<DesktopArtist> = withContext(Dispatchers.IO) {
@@ -154,11 +191,14 @@ object DesktopYtmRepository {
     }
 
     suspend fun getRelatedTracks(trackUrl: String): List<DesktopTrack> = withContext(Dispatchers.IO) {
+        getCached(relatedCache, trackUrl)?.let { return@withContext it }
         ensureInitialized()
-        runCatching {
+        val result = runCatching {
             val info = StreamInfo.getInfo(ServiceList.YouTube, trackUrl)
             info.relatedItems.filterIsInstance<StreamInfoItem>().map { it.toDesktopTrack() }.distinctBy { it.url }.take(15)
         }.getOrDefault(emptyList())
+        if (result.isNotEmpty()) putCached(relatedCache, trackUrl, result, 5 * 60_000L, 20)
+        result
     }
 
     suspend fun resolveStream(track: DesktopTrack, quality: DesktopAudioQuality): DesktopResolvedStream =

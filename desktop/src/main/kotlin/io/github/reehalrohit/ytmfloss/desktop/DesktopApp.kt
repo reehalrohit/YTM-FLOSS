@@ -55,6 +55,7 @@ fun YtmFlossDesktopApp(
     libraryStore: DesktopLibraryStore,
     downloadManager: DesktopDownloadManager,
     scrobbler: DesktopScrobbler,
+    isWindowMinimized: Boolean = false,
     registerShortcuts: ((DesktopShortcut) -> Unit) -> Unit = {},
     registerSaveOnClose: (() -> Unit) -> Unit = {}
 ) {
@@ -69,8 +70,27 @@ fun YtmFlossDesktopApp(
         libraryStore.save(next)
     }
 
+    var powerStatus by remember { mutableStateOf(DesktopPowerStatus()) }
+    val ecoActive = DesktopPowerManager.isBatterySaverActive(library.settings.batterySaverMode, powerStatus)
+    val effectiveQuality = if (ecoActive && library.settings.ecoLowerAudioQuality) DesktopAudioQuality.LOW else library.settings.audioQuality
+
+    LaunchedEffect(library.settings.batterySaverMode) {
+        if (library.settings.batterySaverMode == DesktopBatterySaverMode.AUTO) {
+            while (true) {
+                powerStatus = DesktopPowerManager.detectPowerStatus(forceRefresh = true)
+                delay(120_000L)
+            }
+        }
+    }
+    LaunchedEffect(ecoActive, isWindowMinimized) {
+        audioPlayer.setPowerHints(ecoActive = ecoActive, minimized = isWindowMinimized)
+        DesktopImageLoader.setMemoryLimit(if (ecoActive) 40 else 96)
+    }
+
     var dynamicAccentRgb by remember { mutableStateOf(0xFF0033) }
-    val accentColor = if (library.settings.dynamicColors) rgbToComposeColor(dynamicAccentRgb) else DefaultAccentRed
+    val accentColor = if (library.settings.dynamicColors && !(ecoActive && library.settings.ecoPauseDecorations)) {
+        rgbToComposeColor(dynamicAccentRgb)
+    } else DefaultAccentRed
 
     val bgColor = if (library.settings.amoledTheme) Color(0xFF000000) else Color(0xFF0B0B0F)
     val sidebarColor = if (library.settings.amoledTheme) Color(0xFF050507) else Color(0xFF121218)
@@ -241,8 +261,9 @@ fun YtmFlossDesktopApp(
         showMessage("Downloading $pendingCount track(s) from $label...")
         downloadManager.downloadBatch(
             tracks = tracks,
-            quality = library.settings.audioQuality,
+            quality = effectiveQuality,
             existingUrls = existing,
+            maxConcurrency = if (ecoActive) 1 else 2,
             onEachSaved = { entry ->
                 scope.launch {
                     updateLibrary { cur ->
@@ -260,9 +281,9 @@ fun YtmFlossDesktopApp(
     }
 
     fun applyTrackAccent(url: String?) {
-        if (!library.settings.dynamicColors || url.isNullOrBlank()) return
+        if (!library.settings.dynamicColors || (ecoActive && library.settings.ecoPauseDecorations) || url.isNullOrBlank()) return
         scope.launch {
-            DesktopImageLoader.loadWithAccent(url)?.let { dynamicAccentRgb = it.accentRgb }
+            DesktopImageLoader.loadWithAccent(url)?.accentRgb?.let { dynamicAccentRgb = it }
         }
     }
 
@@ -294,8 +315,8 @@ fun YtmFlossDesktopApp(
         }
 
         scope.launch {
-            // SponsorBlock fetch (best-effort)
-            if (library.settings.sponsorBlockEnabled) {
+            // SponsorBlock fetch (best-effort, paused in Battery Saver when decorations paused)
+            if (library.settings.sponsorBlockEnabled && !(ecoActive && library.settings.ecoPauseDecorations)) {
                 val vid = DesktopLinks.extractVideoId(track.url)
                 if (!vid.isNullOrBlank()) {
                     launch { skipSegments = DesktopSponsorBlock.fetchMusicOfftopic(vid) }
@@ -327,7 +348,7 @@ fun YtmFlossDesktopApp(
                     initialVolume = library.settings.volume
                 )
             } else {
-                runCatching { DesktopYtmRepository.resolveStream(track, library.settings.audioQuality) }
+                runCatching { DesktopYtmRepository.resolveStream(track, effectiveQuality) }
                     .onSuccess { resolved ->
                         isResolving = false
                         currentDetails = resolved.details
@@ -427,8 +448,8 @@ fun YtmFlossDesktopApp(
             showChangelogDialog = true
             updateLibrary { it.copy(lastSeenVersion = DesktopUpdateChecker.CURRENT_VERSION) }
         }
-        // Background update check
-        if (library.settings.autoCheckUpdates) {
+        // Background update check (paused when Battery Saver is active & ecoPauseDecorations is enabled)
+        if (library.settings.autoCheckUpdates && !(ecoActive && library.settings.ecoPauseDecorations)) {
             launch {
                 val found = DesktopUpdateChecker.checkLatest()
                 if (found != null && found.version != library.settings.skippedUpdateVersion) {
@@ -467,7 +488,7 @@ fun YtmFlossDesktopApp(
         }
     }
 
-    fun loadHome(moodLabel: String = selectedMood) {
+    fun loadHome(moodLabel: String = selectedMood, forceRefresh: Boolean = false) {
         selectedMood = moodLabel
         val moodQuery = moods.firstOrNull { it.first == moodLabel }?.second.orEmpty()
         isHomeLoading = true
@@ -475,8 +496,8 @@ fun YtmFlossDesktopApp(
         scope.launch {
             runCatching {
                 val region = library.settings.region
-                val c = DesktopYtmRepository.searchSongs(moodQuery.ifBlank { region.chartQuery })
-                val q = DesktopYtmRepository.searchSongs(if (moodQuery.isBlank()) region.quickPicksQuery else "$moodQuery hits")
+                val c = DesktopYtmRepository.searchSongs(moodQuery.ifBlank { region.chartQuery }, useCache = !forceRefresh)
+                val q = DesktopYtmRepository.searchSongs(if (moodQuery.isBlank()) region.quickPicksQuery else "$moodQuery hits", useCache = !forceRefresh)
                 c to q
             }.onSuccess { (c, q) ->
                 charts = c
@@ -510,13 +531,13 @@ fun YtmFlossDesktopApp(
     }
 
     // Debounced search autocomplete suggestions
-    LaunchedEffect(searchQuery) {
+    LaunchedEffect(searchQuery, ecoActive) {
         val q = searchQuery.trim()
         if (q.length < 2) {
             searchSuggestions = emptyList()
             return@LaunchedEffect
         }
-        delay(280L)
+        delay(if (ecoActive) 550L else 280L)
         searchSuggestions = DesktopYtmRepository.getSearchSuggestions(q)
     }
 
@@ -678,13 +699,24 @@ fun YtmFlossDesktopApp(
                         Text("Open Link", fontSize = 12.sp)
                     }
                     Spacer(Modifier.weight(1f))
+                    if (ecoActive) {
+                        Text(
+                            buildString {
+                                append("Battery Saver ON")
+                                powerStatus.batteryPercent?.let { append(" • $it%") }
+                            },
+                            color = Color(0xFF7BE082),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                     Text(
                         "${library.likedTracks.size} liked • ${library.downloads.size} offline",
                         color = TextSecondary,
                         fontSize = 11.sp
                     )
                     Text(
-                        "${library.settings.region.label} • ${library.settings.audioQuality.name}",
+                        "${library.settings.region.label} • ${effectiveQuality.name}",
                         color = Color(0xFF777777),
                         fontSize = 10.sp
                     )
@@ -765,7 +797,7 @@ fun YtmFlossDesktopApp(
                                 surfaceColor = surfaceColor,
                                 accentColor = accentColor,
                                 onSelectMood = { loadHome(it) },
-                                onRefresh = { loadHome(selectedMood) },
+                                onRefresh = { loadHome(selectedMood, forceRefresh = true) },
                                 onOpenLink = { showOpenLinkDialog = true },
                                 onPlay = ::playTrack,
                                 onToggleLike = ::toggleLike,
@@ -895,6 +927,8 @@ fun YtmFlossDesktopApp(
                             )
                             page == DesktopPage.SETTINGS -> SettingsView(
                                 settings = library.settings,
+                                ecoActive = ecoActive,
+                                powerStatus = powerStatus,
                                 downloadsBytes = library.downloads.sumOf { it.fileSizeBytes },
                                 downloadCount = library.downloads.size,
                                 crashCount = DesktopCrashStore.load().size,
@@ -906,6 +940,18 @@ fun YtmFlossDesktopApp(
                                     val prevEq = library.settings.eqSettings
                                     updateLibrary { it.copy(settings = next) }
                                     if (prevEq != next.eqSettings) audioPlayer.applyEq(next.eqSettings)
+                                },
+                                onRefreshPower = {
+                                    scope.launch {
+                                        powerStatus = DesktopPowerManager.detectPowerStatus(forceRefresh = true)
+                                    }
+                                },
+                                onClearCaches = {
+                                    DesktopImageLoader.clearMemoryCache()
+                                    DesktopImageLoader.clearDiskCache()
+                                    DesktopYtmRepository.clearCaches()
+                                    System.gc()
+                                    showMessage("Cleared artwork & search caches and trimmed memory.")
                                 },
                                 onOpenEq = { showEqDialog = true },
                                 onOpenStorageLimit = { showStorageLimitDialog = true },
@@ -2107,6 +2153,8 @@ private fun LibraryView(
 @Composable
 private fun SettingsView(
     settings: DesktopSettings,
+    ecoActive: Boolean,
+    powerStatus: DesktopPowerStatus,
     downloadsBytes: Long,
     downloadCount: Int,
     crashCount: Int,
@@ -2115,6 +2163,8 @@ private fun SettingsView(
     surfaceColor: Color,
     accentColor: Color,
     onUpdate: (DesktopSettings) -> Unit,
+    onRefreshPower: () -> Unit,
+    onClearCaches: () -> Unit,
     onOpenEq: () -> Unit,
     onOpenStorageLimit: () -> Unit,
     onChooseLocalFolder: () -> Unit,
@@ -2126,11 +2176,55 @@ private fun SettingsView(
     onOpenChangelog: () -> Unit,
     onClearHistory: () -> Unit
 ) {
+    val artCacheBytes = remember(downloadCount, ecoActive) { DesktopImageLoader.diskCacheSizeBytes() }
+
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item { Text("Settings", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold) }
+
+        item {
+            SettingsCard("Performance & Battery Saver", surfaceColor) {
+                val powerLabel = when {
+                    !powerStatus.isDetected -> "Power source: Plugged in / Desktop AC"
+                    powerStatus.onBattery -> "Power source: On Battery" + (powerStatus.batteryPercent?.let { " ($it%)" } ?: "")
+                    else -> "Power source: Plugged in" + (powerStatus.batteryPercent?.let { " ($it%)" } ?: "")
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            if (ecoActive) "Battery Saver is ACTIVE" else "Normal performance mode",
+                            color = if (ecoActive) Color(0xFF7BE082) else Color.White,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp
+                        )
+                        Text(powerLabel, color = TextSecondary, fontSize = 11.sp)
+                    }
+                    TextButton(onClick = onRefreshPower) { Text("Detect", fontSize = 12.sp) }
+                }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(DesktopBatterySaverMode.entries) { m ->
+                        FilterChip(
+                            selected = settings.batterySaverMode == m,
+                            onClick = { onUpdate(settings.copy(batterySaverMode = m)) },
+                            label = { Text(m.label, fontSize = 12.sp) },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = accentColor, selectedLabelColor = Color.White)
+                        )
+                    }
+                }
+                ToggleRow("Use Data Saver quality in Battery Saver", settings.ecoLowerAudioQuality) {
+                    onUpdate(settings.copy(ecoLowerAudioQuality = it))
+                }
+                ToggleRow("Pause accent scan, SponsorBlock & auto-update in Battery Saver", settings.ecoPauseDecorations) {
+                    onUpdate(settings.copy(ecoPauseDecorations = it))
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Artwork disk cache: ${DesktopFormat.bytes(artCacheBytes)} / 25 MB • Throttled UI when minimized", color = TextSecondary, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                    OutlinedButton(onClick = onClearCaches) { Text("Clear Cache & Trim RAM", fontSize = 11.sp) }
+                }
+            }
+        }
 
         item {
             SettingsCard("Region / Charts", surfaceColor) {

@@ -2,25 +2,39 @@ package io.github.reehalrohit.ytmfloss.desktop
 
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
+import okhttp3.CacheControl
 import okhttp3.Request
 import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.util.Collections
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
+import java.util.concurrent.SynchronousQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /**
  * Lightweight loopback HTTP proxy on `127.0.0.1:0` so JavaFX MediaPlayer can play authenticated /
  * header-sensitive `googlevideo.com` audio streams with full HTTP `Range` seeking and zero 403s.
+ * Uses a bounded thread pool, 64 KB copy buffers, and LRU entry eviction so active streams aren't dropped.
  */
 class DesktopStreamProxy {
     private data class Entry(val targetUrl: String, val contentType: String)
 
-    private val entries = ConcurrentHashMap<String, Entry>()
-    private val executor = Executors.newCachedThreadPool { r ->
+    private val maxEntries = 16
+    private val entries: MutableMap<String, Entry> = Collections.synchronizedMap(
+        object : LinkedHashMap<String, Entry>(maxEntries, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Entry>?): Boolean =
+                size > maxEntries
+        }
+    )
+
+    private val executor = ThreadPoolExecutor(
+        0, 8, 30L, TimeUnit.SECONDS, SynchronousQueue()
+    ) { r ->
         Thread(r, "ytm-stream-proxy").apply { isDaemon = true }
     }
+
     private var server: HttpServer? = null
     private var port: Int = 0
 
@@ -38,9 +52,6 @@ class DesktopStreamProxy {
 
     fun register(targetUrl: String, extension: String = "m4a", contentType: String = "audio/mp4"): String {
         val localPort = ensureStarted()
-        if (entries.size > 12) {
-            entries.clear()
-        }
         val token = UUID.randomUUID().toString().replace("-", "")
         entries[token] = Entry(targetUrl = targetUrl, contentType = contentType)
         val safeExt = extension.filter { it.isLetterOrDigit() }.ifBlank { "m4a" }
@@ -63,6 +74,7 @@ class DesktopStreamProxy {
 
             val reqBuilder = Request.Builder()
                 .url(entry.targetUrl)
+                .cacheControl(CacheControl.FORCE_NETWORK)
                 .header("User-Agent", headers.userAgent)
             headers.origin?.let { reqBuilder.header("Origin", it) }
             headers.referer?.let { reqBuilder.header("Referer", it) }
@@ -95,7 +107,7 @@ class DesktopStreamProxy {
                 val body = upstream.body ?: return
                 exchange.responseBody.use { out ->
                     body.byteStream().use { input ->
-                        val buffer = ByteArray(16 * 1024)
+                        val buffer = ByteArray(64 * 1024)
                         while (true) {
                             val read = input.read(buffer)
                             if (read == -1) break

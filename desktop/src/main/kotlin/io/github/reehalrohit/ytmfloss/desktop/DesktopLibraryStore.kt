@@ -4,6 +4,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 data class DesktopLibraryData(
     val likedTracks: List<DesktopTrack> = emptyList(),
@@ -88,8 +90,11 @@ object DesktopLibraryCodec {
             put("eqEnabled", s.eqSettings.enabled)
             put("eqPreset", s.eqSettings.preset.name)
             put("eqGains", JSONArray(DesktopEqMath.clampGains(s.eqSettings.gainsDb)))
+            put("batterySaverMode", s.batterySaverMode.name)
+            put("ecoLowerAudioQuality", s.ecoLowerAudioQuality)
+            put("ecoPauseDecorations", s.ecoPauseDecorations)
         })
-    }.toString(2)
+    }.toString()
 
     fun decode(rawJson: String?): DesktopLibraryData {
         if (rawJson.isNullOrBlank()) return DesktopLibraryData()
@@ -161,6 +166,7 @@ object DesktopLibraryCodec {
                 val region = sObj.optString("regionCode", "IN").takeIf { code -> DesktopRegion.SUPPORTED.any { it.code == code } } ?: "IN"
                 val q = DesktopAudioQuality.entries.firstOrNull { it.name == sObj.optString("audioQuality") } ?: DesktopAudioQuality.HIGH
                 val preset = DesktopEqPreset.entries.firstOrNull { it.name == sObj.optString("eqPreset") } ?: DesktopEqPreset.FLAT
+                val ecoMode = DesktopBatterySaverMode.entries.firstOrNull { it.name == sObj.optString("batterySaverMode") } ?: DesktopBatterySaverMode.AUTO
                 val gainsArr = sObj.optJSONArray("eqGains")
                 val gains = if (gainsArr != null && gainsArr.length() > 0) {
                     List(DesktopEqMath.BAND_COUNT) { idx -> gainsArr.optDouble(idx, 0.0) }
@@ -180,7 +186,10 @@ object DesktopLibraryCodec {
                     skippedUpdateVersion = sObj.optString("skippedUpdateVersion", ""),
                     localMusicFolder = sObj.optString("localMusicFolder", ""),
                     volume = sObj.optDouble("volume", 0.85).toFloat().coerceIn(0f, 1f),
-                    eqSettings = DesktopEqSettings(sObj.optBoolean("eqEnabled", false), preset, DesktopEqMath.clampGains(gains))
+                    eqSettings = DesktopEqSettings(sObj.optBoolean("eqEnabled", false), preset, DesktopEqMath.clampGains(gains)),
+                    batterySaverMode = ecoMode,
+                    ecoLowerAudioQuality = sObj.optBoolean("ecoLowerAudioQuality", true),
+                    ecoPauseDecorations = sObj.optBoolean("ecoPauseDecorations", true)
                 )
             } else DesktopSettings()
 
@@ -196,6 +205,7 @@ object DesktopLibraryCodec {
         put("durationSeconds", t.durationSeconds)
         put("viewCount", t.viewCount)
         t.uploaderUrl?.let { put("uploaderUrl", it) }
+        if (t.isExplicit) put("isExplicit", true)
     }
 
     private fun encodeTracks(tracks: List<DesktopTrack>): JSONArray = JSONArray().apply {
@@ -212,7 +222,8 @@ object DesktopLibraryCodec {
             thumbnailUrl = o.optString("thumbnailUrl", "").ifBlank { null },
             durationSeconds = o.optLong("durationSeconds", 0L),
             viewCount = o.optLong("viewCount", -1L),
-            uploaderUrl = o.optString("uploaderUrl", "").ifBlank { null }
+            uploaderUrl = o.optString("uploaderUrl", "").ifBlank { null },
+            isExplicit = o.optBoolean("isExplicit", false)
         )
     }
 
@@ -226,17 +237,57 @@ object DesktopLibraryCodec {
     }
 }
 
+/**
+ * Persists library JSON asynchronously off the UI thread using compact JSON and atomic temp-file
+ * replacement so rapid UI changes (volume sliders, playback skips) never stall the UI or corrupt data.
+ */
 class DesktopLibraryStore(
     private val file: File = File(System.getProperty("user.home"), ".ytm-floss/library.json")
 ) {
+    private val writer = Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "ytm-library-writer").apply { isDaemon = true }
+    }
+    @Volatile
+    private var pending: DesktopLibraryData? = null
+    @Volatile
+    private var scheduled = false
+
     fun load(): DesktopLibraryData = runCatching {
         if (file.isFile) DesktopLibraryCodec.decode(file.readText(Charsets.UTF_8)) else DesktopLibraryData()
     }.getOrDefault(DesktopLibraryData())
 
     fun save(data: DesktopLibraryData) {
+        pending = data
+        synchronized(this) {
+            if (!scheduled) {
+                scheduled = true
+                writer.schedule({
+                    flushInternal()
+                }, 400L, TimeUnit.MILLISECONDS)
+            }
+        }
+    }
+
+    fun flush() {
+        flushInternal()
+    }
+
+    private fun flushInternal() {
+        val snapshot: DesktopLibraryData?
+        synchronized(this) {
+            snapshot = pending
+            pending = null
+            scheduled = false
+        }
+        val toWrite = snapshot ?: return
         runCatching {
             file.parentFile?.mkdirs()
-            file.writeText(DesktopLibraryCodec.encode(data), Charsets.UTF_8)
+            val tmp = File(file.parentFile, "${file.name}.tmp")
+            tmp.writeText(DesktopLibraryCodec.encode(toWrite), Charsets.UTF_8)
+            if (!tmp.renameTo(file)) {
+                tmp.copyTo(file, overwrite = true)
+                tmp.delete()
+            }
         }
     }
 }
