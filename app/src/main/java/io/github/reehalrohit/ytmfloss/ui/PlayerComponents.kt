@@ -147,19 +147,41 @@ fun TrackListRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(YtmBg)
+                .padding(horizontal = 8.dp, vertical = 2.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(
+                    if (isCurrent) YtmAccent.copy(alpha = 0.14f) else YtmBg
+                )
+                .then(
+                    if (isCurrent) Modifier.background(
+                        Brush.horizontalGradient(listOf(YtmAccent.copy(alpha = 0.12f), Color.Transparent))
+                    ) else Modifier
+                )
                 .clickable(role = Role.Button, onClick = onClick)
-                .background(if (isCurrent) YtmAccent.copy(alpha = 0.14f) else Color.Transparent)
-                .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                .padding(start = 10.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-        ArtworkBox(
-            model = track.thumbnailUrl,
-            contentDescription = track.title,
+        Box(
             modifier = Modifier
                 .size(54.dp)
-                .clip(RoundedCornerShape(10.dp))
-        )
+                .clip(RoundedCornerShape(11.dp))
+        ) {
+            ArtworkBox(
+                model = track.thumbnailUrl,
+                contentDescription = track.title,
+                modifier = Modifier.fillMaxSize()
+            )
+            if (isCurrent) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.48f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    PlayingEqualizerBars(isPlaying = true, color = Color.White, height = 16.dp)
+                }
+            }
+        }
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -330,12 +352,17 @@ fun MiniPlayerBar(
     var swipeDelta by remember { mutableFloatStateOf(0f) }
 
     Surface(
-        color = YtmSurfaceElevated,
-        shape = RoundedCornerShape(16.dp),
-        tonalElevation = 4.dp,
+        color = YtmSurfaceElevated.copy(alpha = 0.96f),
+        shape = RoundedCornerShape(20.dp),
+        tonalElevation = 6.dp,
+        shadowElevation = 8.dp,
+        border = androidx.compose.foundation.BorderStroke(
+            width = 1.dp,
+            color = accentColor.copy(alpha = 0.28f)
+        ),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
             .pointerInput(onNext, onPrevious) {
                 detectHorizontalDragGestures(
                     onDragStart = { swipeDelta = 0f },
@@ -352,11 +379,22 @@ fun MiniPlayerBar(
             }
             .clickable(role = Role.Button, onClick = onClick)
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            accentColor.copy(alpha = 0.16f),
+                            Color.Transparent
+                        )
+                    )
+                )
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 10.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
+                    .padding(start = 10.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 ArtworkBox(
@@ -364,15 +402,15 @@ fun MiniPlayerBar(
                     contentDescription = track.title,
                     placeholderBg = YtmSurface,
                     modifier = Modifier
-                        .size(46.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(12.dp))
                 )
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(11.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = track.title,
                         style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -384,7 +422,7 @@ fun MiniPlayerBar(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                IconButton(onClick = onToggleLike, modifier = Modifier.size(48.dp)) {
+                IconButton(onClick = onToggleLike, modifier = Modifier.size(40.dp)) {
                     Icon(
                         imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                         contentDescription = stringResource(
@@ -394,27 +432,37 @@ fun MiniPlayerBar(
                         modifier = Modifier.size(20.dp)
                     )
                 }
+                Spacer(modifier = Modifier.width(2.dp))
                 if (isBuffering) {
                     Box(
-                        modifier = Modifier.size(48.dp),
+                        modifier = Modifier.size(40.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier.size(20.dp),
                             strokeWidth = 2.dp,
                             color = accentColor
                         )
                     }
                 } else {
-                    IconButton(onClick = onTogglePlayPause, modifier = Modifier.size(48.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(androidx.compose.foundation.shape.CircleShape)
+                            .background(accentColor.copy(alpha = 0.22f))
+                            .clickable(role = Role.Button, onClick = onTogglePlayPause),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Icon(
                             imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (isPlaying) "Pause" else "Play"
+                            contentDescription = if (isPlaying) "Pause" else "Play",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
-                IconButton(onClick = onNext, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Rounded.SkipNext, contentDescription = "Next")
+                IconButton(onClick = onNext, modifier = Modifier.size(40.dp)) {
+                    Icon(Icons.Rounded.SkipNext, contentDescription = "Next", modifier = Modifier.size(24.dp))
                 }
             }
             MiniProgressBar(positionState = positionState, accentColor = accentColor)
@@ -620,13 +668,31 @@ fun FullScreenPlayer(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Spacer(modifier = Modifier.height(4.dp))
-                    ArtworkBox(
-                        model = artworkUrl,
-                        contentDescription = track.title,
+                    Box(
                         modifier = Modifier
                             .size(artworkSize)
-                            .clip(RoundedCornerShape(18.dp))
-                    )
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(YtmSurfaceElevated)
+                    ) {
+                        ArtworkBox(
+                            model = artworkUrl,
+                            contentDescription = track.title,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(24.dp))
+                                .then(
+                                    Modifier.background(
+                                        Brush.verticalGradient(
+                                            0.75f to Color.Transparent,
+                                            1f to accentColor.copy(alpha = 0.14f)
+                                        )
+                                    )
+                                )
+                        )
+                    }
                     Spacer(modifier = Modifier.height(if (isCompactHeight) 10.dp else 14.dp))
 
                     Row(
@@ -998,16 +1064,16 @@ private fun PlayerSectionTab(
 ) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) YtmSurfaceElevated else Color.Transparent)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) Color.White.copy(alpha = 0.14f) else Color.Transparent)
             .clickable(role = Role.Tab, onClick = onClick)
-            .padding(vertical = 8.dp),
+            .padding(vertical = 9.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             color = if (selected) Color.White else YtmSubtext
         )
     }
@@ -1020,19 +1086,24 @@ private fun ActionPill(
     accentColor: Color,
     onClick: () -> Unit
 ) {
-    Box(
+    Surface(
+        color = if (highlighted) accentColor.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.08f),
+        shape = RoundedCornerShape(12.dp),
+        border = androidx.compose.foundation.BorderStroke(
+            width = 1.dp,
+            color = if (highlighted) accentColor.copy(alpha = 0.55f) else YtmHairline
+        ),
         modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (highlighted) accentColor.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.11f))
+            .clip(RoundedCornerShape(12.dp))
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp)
     ) {
         Text(
             text = text,
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.SemiBold,
-            color = if (highlighted) accentColor else Color.White.copy(alpha = 0.92f),
-            maxLines = 1
+            color = if (highlighted) Color.White else Color.White.copy(alpha = 0.92f),
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
         )
     }
 }
