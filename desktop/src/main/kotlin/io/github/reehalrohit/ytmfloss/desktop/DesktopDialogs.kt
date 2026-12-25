@@ -672,6 +672,13 @@ fun DesktopChangelogDialog(
     onDismiss: () -> Unit
 ) {
     val notes = listOf(
+        "Desktop v1.8.1 — Obsidian Glass UI" to listOf(
+            "Ambient workspace accent glow (auto-disabled in AMOLED and Battery Saver mode)",
+            "Featured Pick Hero banner on Discover with Play Now & Shuffle plus podium rank badges (#1–#3) on Quick Picks",
+            "Animated 3-bar playing equalizer indicator on active track rows (auto-paused in Battery Saver)",
+            "Left accent pill sidebar indicators, green Battery Saver pill badge, hairline workspace dividers",
+            "Segmented pill tabs (Queue / Lyrics / Details), accent-washed PlayerBar, and keycap shortcut badges in About"
+        ),
         "Desktop v1.8.0 — Full Feature Parity" to listOf(
             "10-band JavaFX Equalizer with presets, playback speed (0.5x–2.0x), and Sleep Timer with 10s fade-out & End-of-Track",
             "Offline Downloads manager (~/.ytm-floss/downloads) with progress, Download All, auto-download liked, and storage cap",
