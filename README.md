@@ -33,9 +33,16 @@
 
 ## Installation
 
+### Android
 1. Visit the [**Releases**](https://github.com/reehalrohit/YTM-FLOSS/releases) page.
-2. Download the latest `.apk` file to your Android device.
+2. Download the latest signed `ytm-floss-v*.apk` file to your Android device.
 3. Enable **Install from unknown sources** if prompted, then install.
+
+### Desktop (PC — Windows, Linux & macOS)
+Download the matching package from [**Releases**](https://github.com/reehalrohit/YTM-FLOSS/releases):
+- **Windows:** `ytm-floss-windows-setup.exe` / `.msi` installer, or `ytm-floss-windows-portable.zip`
+- **Linux:** `ytm-floss-linux-amd64.deb` (Debian/Ubuntu) or `ytm-floss-linux-portable.jar`
+- **macOS (Apple Silicon):** `ytm-floss-macos-arm64.dmg`
 
 > Community updates: [t.me/modzone01](https://t.me/modzone01)
 
@@ -45,10 +52,10 @@
 
 | Layer | Technology |
 | :--- | :--- |
-| **UI & Design** | Jetpack Compose, Material 3, Coil, AndroidX Palette |
-| **Audio & Auto** | AndroidX Media3 (ExoPlayer, `MediaLibraryService`, OkHttp DataSource, Cache) |
+| **UI & Design** | Jetpack Compose, Material 3, Coil, AndroidX Palette (Compose for Desktop on PC) |
+| **Audio & Auto** | AndroidX Media3 (ExoPlayer, `MediaLibraryService`, OkHttp DataSource, Cache); JavaFX Media + loopback HTTP proxy on PC |
 | **Extraction** | [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor) (`v0.27.1`) |
-| **Local Storage** | Room Database, Encrypted Keystore preferences, SAF JSON/M3U |
+| **Local Storage** | Room Database, Encrypted Keystore preferences, SAF JSON/M3U (`~/.ytm-floss/library.json` on PC) |
 | **Lyrics** | [LRCLIB](https://lrclib.net/) |
 
 ---
@@ -57,8 +64,8 @@
 
 ### Requirements
 
-- **JDK 17+**
-- **Android SDK 36** (Build Tools `35.0.0+`)
+- **JDK 17+** (**JDK 21** recommended for desktop packaging via `jpackage`)
+- **Android SDK 36** (Build Tools `35.0.0+`) for `:app`
 - **Gradle Wrapper** (`./gradlew`, Gradle `8.14.9` — latest patched 8.x; pinned for AGP `8.13.2` / Kotlin `2.1.21` / `NewPipeExtractor:v0.27.1` compatibility)
 
 ### Clone & Build
@@ -66,7 +73,12 @@
 ```bash
 git clone https://github.com/reehalrohit/YTM-FLOSS.git
 cd YTM-FLOSS
-./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease
+
+# Android app
+./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease
+
+# Desktop (PC) app
+./gradlew :desktop:test :desktop:run
 ```
 
 ### Signed Release Builds

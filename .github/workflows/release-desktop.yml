@@ -1,0 +1,110 @@
+name: Release Desktop (PC)
+
+on:
+  push:
+    tags: [ "v*" ]
+  pull_request:
+    branches: [ "main" ]
+    paths:
+      - "desktop/**"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - ".github/workflows/release-desktop.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-desktop:
+    name: Build (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Windows
+            os: windows-latest
+            asset_prefix: ytm-floss-windows
+          - label: Linux
+            os: ubuntu-latest
+            asset_prefix: ytm-floss-linux
+          - label: macOS
+            os: macos-latest
+            asset_prefix: ytm-floss-macos
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Run desktop unit tests
+        run: ./gradlew :desktop:test --no-daemon --console=plain
+        if: runner.os != 'Windows'
+
+      - name: Run desktop unit tests (Windows)
+        run: .\gradlew.bat :desktop:test --no-daemon --console=plain
+        if: runner.os == 'Windows'
+
+      - name: Package Windows installer (.msi & .exe) and portable zip
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          .\gradlew.bat :desktop:createDistributable :desktop:packageMsi :desktop:packageExe --no-daemon --console=plain
+          New-Item -ItemType Directory -Force -Path dist-assets | Out-Null
+          Get-ChildItem -Path "desktop/build/compose/binaries/main/msi/*.msi" -ErrorAction SilentlyContinue | ForEach-Object {
+            Copy-Item $_.FullName "dist-assets/ytm-floss-windows-setup.msi"
+          }
+          Get-ChildItem -Path "desktop/build/compose/binaries/main/exe/*.exe" -ErrorAction SilentlyContinue | ForEach-Object {
+            Copy-Item $_.FullName "dist-assets/ytm-floss-windows-setup.exe"
+          }
+          Compress-Archive -Path "desktop/build/compose/binaries/main/app/YTM-Floss/*" -DestinationPath "dist-assets/ytm-floss-windows-portable.zip" -Force
+
+      - name: Package Linux (.deb & portable jar)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq fakeroot
+          ./gradlew :desktop:packageDeb :desktop:packageUberJarForCurrentOS --no-daemon --console=plain
+          mkdir -p dist-assets
+          cp desktop/build/compose/binaries/main/deb/*.deb dist-assets/ytm-floss-linux-amd64.deb
+          cp desktop/build/compose/jars/*-linux-*.jar dist-assets/ytm-floss-linux-portable.jar
+
+      - name: Package macOS (.dmg)
+        if: runner.os == 'macOS'
+        run: |
+          ./gradlew :desktop:packageDmg --no-daemon --console=plain
+          mkdir -p dist-assets
+          cp desktop/build/compose/binaries/main/dmg/*.dmg dist-assets/ytm-floss-macos-arm64.dmg
+
+      - name: Upload desktop artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset_prefix }}
+          path: dist-assets/*
+          if-no-files-found: error
+
+      - name: Attach desktop assets to GitHub Release (on v* tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          # Wait briefly for release.yml to create the tag release if running concurrently
+          for i in $(seq 1 40); do
+            if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+              break
+            fi
+            sleep 15
+          done
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --generate-notes --title "YTM Floss $GITHUB_REF_NAME"
+          fi
+          gh release upload "$GITHUB_REF_NAME" dist-assets/* --clobber
