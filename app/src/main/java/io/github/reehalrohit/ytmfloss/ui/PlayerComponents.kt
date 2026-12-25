@@ -44,9 +44,11 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import io.github.reehalrohit.ytmfloss.R
 import io.github.reehalrohit.ytmfloss.data.TrackItem
+import androidx.compose.ui.platform.LocalDensity
 import io.github.reehalrohit.ytmfloss.player.PlaybackPosition
 import io.github.reehalrohit.ytmfloss.player.PlayerUiState
 import io.github.reehalrohit.ytmfloss.player.PlayerViewModel
+import io.github.reehalrohit.ytmfloss.player.RepeatMode
 import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -134,16 +136,23 @@ fun TrackListRow(
     downloadProgress: Int? = null,
     onToggleLike: (() -> Unit)? = null,
     onMoreClick: (() -> Unit)? = null,
+    onPlayNext: (() -> Unit)? = null,
+    onAddToQueue: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(role = Role.Button, onClick = onClick)
-            .background(if (isCurrent) YtmAccent.copy(alpha = 0.14f) else Color.Transparent)
-            .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
+    SwipeableTrackRow(
+        onPlayNext = onPlayNext,
+        onAddToQueue = onAddToQueue
     ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(YtmBg)
+                .clickable(role = Role.Button, onClick = onClick)
+                .background(if (isCurrent) YtmAccent.copy(alpha = 0.14f) else Color.Transparent)
+                .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
         ArtworkBox(
             model = track.thumbnailUrl,
             contentDescription = track.title,
@@ -230,29 +239,37 @@ fun TrackListRow(
                 )
             }
         }
+        }
     }
 }
 
 @Composable
 private fun QueueTrackRow(
     track: TrackItem,
+    index: Int,
+    itemCount: Int,
     isCurrent: Boolean,
-    canMoveUp: Boolean,
-    canMoveDown: Boolean,
     accentColor: Color,
     onClick: () -> Unit,
-    onMoveUp: () -> Unit,
-    onMoveDown: () -> Unit,
+    onMove: (from: Int, to: Int) -> Unit,
     onRemove: () -> Unit
 ) {
+    val rowHeightPx = with(LocalDensity.current) { 58.dp.toPx() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(role = Role.Button, onClick = onClick)
             .background(if (isCurrent) accentColor.copy(alpha = 0.16f) else Color.Transparent)
-            .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        QueueDragHandle(
+            index = index,
+            itemCount = itemCount,
+            rowHeightPx = rowHeightPx,
+            onMove = onMove
+        )
+        Spacer(modifier = Modifier.width(4.dp))
         ArtworkBox(
             model = track.thumbnailUrl,
             contentDescription = track.title,
@@ -276,30 +293,6 @@ private fun QueueTrackRow(
                 color = YtmSubtext,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
-            )
-        }
-        IconButton(
-            onClick = onMoveUp,
-            enabled = canMoveUp,
-            modifier = Modifier.size(36.dp)
-        ) {
-            Icon(
-                Icons.Rounded.KeyboardArrowUp,
-                contentDescription = stringResource(R.string.action_move_up),
-                tint = if (canMoveUp) YtmSubtext else YtmSubtext.copy(alpha = 0.25f),
-                modifier = Modifier.size(20.dp)
-            )
-        }
-        IconButton(
-            onClick = onMoveDown,
-            enabled = canMoveDown,
-            modifier = Modifier.size(36.dp)
-        ) {
-            Icon(
-                Icons.Rounded.KeyboardArrowDown,
-                contentDescription = stringResource(R.string.action_move_down),
-                tint = if (canMoveDown) YtmSubtext else YtmSubtext.copy(alpha = 0.25f),
-                modifier = Modifier.size(20.dp)
             )
         }
         if (!isCurrent) {
@@ -686,9 +679,12 @@ fun FullScreenPlayer(
                             onClick = { showSpeedDialog = true }
                         )
                         ActionPill(
-                            text = state.sleepTimerRemainingSec?.let { formatTime(it * 1000L) }
-                                ?: stringResource(R.string.player_timer),
-                            highlighted = state.sleepTimerRemainingSec != null,
+                            text = when {
+                                state.sleepTimerEndOfTrack -> "End"
+                                state.sleepTimerRemainingSec != null -> formatTime(state.sleepTimerRemainingSec * 1000L)
+                                else -> stringResource(R.string.player_timer)
+                            },
+                            highlighted = state.sleepTimerRemainingSec != null || state.sleepTimerEndOfTrack,
                             accentColor = accentColor,
                             onClick = { showTimerDialog = true }
                         )
@@ -796,11 +792,15 @@ fun FullScreenPlayer(
                         IconButton(onClick = vm::playNext) {
                             Icon(Icons.Rounded.SkipNext, contentDescription = "Next", modifier = Modifier.size(34.dp))
                         }
-                        IconButton(onClick = vm::toggleRepeatOne) {
+                        IconButton(onClick = vm::cycleRepeatMode) {
                             Icon(
-                                imageVector = if (state.isRepeatOne) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                                contentDescription = if (state.isRepeatOne) "Disable repeat one" else "Enable repeat one",
-                                tint = if (state.isRepeatOne) accentColor else YtmSubtext
+                                imageVector = if (state.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                                contentDescription = when (state.repeatMode) {
+                                    RepeatMode.OFF -> "Repeat off"
+                                    RepeatMode.ALL -> "Repeat all"
+                                    RepeatMode.ONE -> "Repeat one"
+                                },
+                                tint = if (state.repeatMode != RepeatMode.OFF) accentColor else YtmSubtext
                             )
                         }
                     }
@@ -841,13 +841,12 @@ fun FullScreenPlayer(
                                     ) { index, item ->
                                         QueueTrackRow(
                                             track = item,
+                                            index = index,
+                                            itemCount = state.queue.size,
                                             isCurrent = state.currentTrack?.url == item.url,
-                                            canMoveUp = index > 0,
-                                            canMoveDown = index < state.queue.lastIndex,
                                             accentColor = accentColor,
                                             onClick = { vm.playTrack(item, state.queue, openPlayer = false) },
-                                            onMoveUp = { vm.moveQueueItem(index, index - 1) },
-                                            onMoveDown = { vm.moveQueueItem(index, index + 1) },
+                                            onMove = { from, to -> vm.moveQueueItem(from, to) },
                                             onRemove = { vm.removeFromQueue(item.url) }
                                         )
                                     }
@@ -903,7 +902,9 @@ fun FullScreenPlayer(
     if (showTimerDialog) {
         SleepTimerDialog(
             remainingSec = state.sleepTimerRemainingSec,
+            endOfTrack = state.sleepTimerEndOfTrack,
             onSelectMinutes = vm::setSleepTimer,
+            onSelectEndOfTrack = vm::setSleepTimerEndOfTrack,
             onDismiss = { showTimerDialog = false }
         )
     }

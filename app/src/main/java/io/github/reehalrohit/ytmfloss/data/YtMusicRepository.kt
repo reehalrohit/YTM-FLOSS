@@ -63,6 +63,14 @@ data class ArtistDetails(
     val playlists: List<AlbumItem>
 )
 
+data class AlbumDetails(
+    val name: String,
+    val artist: String,
+    val url: String,
+    val thumbnailUrl: String?,
+    val tracks: List<TrackItem>
+)
+
 data class TrackDetails(
     val title: String,
     val artist: String,
@@ -194,6 +202,28 @@ class YtMusicRepository {
                     .filterIsInstance<StreamInfoItem>()
                     .map { it.toTrackItem() }
                     .distinctBy { it.url }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                throw mapReadableError(t)
+            }
+        }
+
+    suspend fun getAlbumDetails(album: AlbumItem): AlbumDetails =
+        withContext(Dispatchers.IO) {
+            try {
+                val info = PlaylistInfo.getInfo(ServiceList.YouTube, album.url)
+                val tracks = info.relatedItems
+                    .filterIsInstance<StreamInfoItem>()
+                    .map { it.toTrackItem() }
+                    .distinctBy { it.url }
+                AlbumDetails(
+                    name = info.name.orEmpty().ifBlank { album.title },
+                    artist = info.uploaderName.orEmpty().ifBlank { album.uploaderName },
+                    url = info.url.orEmpty().ifBlank { album.url },
+                    thumbnailUrl = info.thumbnails.maxByOrNull { it.width }?.url ?: album.thumbnailUrl,
+                    tracks = tracks
+                )
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {

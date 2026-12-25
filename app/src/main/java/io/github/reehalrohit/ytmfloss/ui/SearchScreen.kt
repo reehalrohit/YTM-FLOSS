@@ -287,6 +287,8 @@ fun SearchScreen(
                             downloadProgress = state.downloadingProgress[track.url],
                             onToggleLike = { vm.toggleLike(track) },
                             onMoreClick = { onTrackMore(track) },
+                            onPlayNext = { vm.playNextInQueue(track) },
+                            onAddToQueue = { vm.addToQueue(track) },
                             onClick = {
                                 focusManager.clearFocus()
                                 vm.playTrack(track, state.searchResults)

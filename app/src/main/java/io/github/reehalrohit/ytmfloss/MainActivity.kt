@@ -85,6 +85,7 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
     private val pendingDeepLink = mutableStateOf<String?>(null)
     private val pendingVoiceQuery = mutableStateOf<String?>(null)
+    private val pendingShortcut = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -99,6 +100,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val incomingLink by pendingDeepLink
             val incomingVoice by pendingVoiceQuery
+            val incomingShortcut by pendingShortcut
             val appSettings by settingsStore.settings.collectAsStateWithLifecycle()
             applyAmoledTheme(appSettings.amoledTheme)
             MaterialTheme(colorScheme = if (appSettings.amoledTheme) YtmAmoledScheme else YtmDarkScheme) {
@@ -107,7 +109,9 @@ class MainActivity : ComponentActivity() {
                         incomingDeepLink = incomingLink,
                         onDeepLinkConsumed = { pendingDeepLink.value = null },
                         incomingVoiceQuery = incomingVoice,
-                        onVoiceQueryConsumed = { pendingVoiceQuery.value = null }
+                        onVoiceQueryConsumed = { pendingVoiceQuery.value = null },
+                        incomingShortcut = incomingShortcut,
+                        onShortcutConsumed = { pendingShortcut.value = null }
                     )
                 }
             }
@@ -146,6 +150,12 @@ class MainActivity : ComponentActivity() {
                     pendingVoiceQuery.value = it
                 }
             }
+            "io.github.reehalrohit.ytmfloss.SHORTCUT_SEARCH",
+            "io.github.reehalrohit.ytmfloss.SHORTCUT_LIKED",
+            "io.github.reehalrohit.ytmfloss.SHORTCUT_DOWNLOADS",
+            "io.github.reehalrohit.ytmfloss.SHORTCUT_RESUME" -> {
+                pendingShortcut.value = intent.action
+            }
         }
     }
 }
@@ -156,6 +166,8 @@ fun YtmApp(
     onDeepLinkConsumed: () -> Unit = {},
     incomingVoiceQuery: String? = null,
     onVoiceQueryConsumed: () -> Unit = {},
+    incomingShortcut: String? = null,
+    onShortcutConsumed: () -> Unit = {},
     vm: PlayerViewModel = viewModel()
 ) {
     val state by vm.uiState.collectAsStateWithLifecycle()
@@ -175,6 +187,29 @@ fun YtmApp(
         vm.selectTab(1)
         vm.applySearchHistoryItem(query)
         onVoiceQueryConsumed()
+    }
+
+    var requestedLibraryFilter by remember { mutableStateOf<Int?>(null) }
+    var showEqualizerDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(incomingShortcut) {
+        val action = incomingShortcut ?: return@LaunchedEffect
+        when (action) {
+            "io.github.reehalrohit.ytmfloss.SHORTCUT_SEARCH" -> vm.selectTab(1)
+            "io.github.reehalrohit.ytmfloss.SHORTCUT_LIKED" -> {
+                requestedLibraryFilter = 0
+                vm.selectTab(2)
+            }
+            "io.github.reehalrohit.ytmfloss.SHORTCUT_DOWNLOADS" -> {
+                requestedLibraryFilter = 3
+                vm.selectTab(2)
+            }
+            "io.github.reehalrohit.ytmfloss.SHORTCUT_RESUME" -> {
+                if (!state.isPlaying && state.currentTrack != null) vm.togglePlayPause()
+                vm.expandPlayer()
+            }
+        }
+        onShortcutConsumed()
     }
 
     var showSettingsSheet by remember { mutableStateOf(false) }
@@ -327,14 +362,19 @@ fun YtmApp(
         vm.consumeUserMessage()
     }
 
+    val hasAlbumOverlay = state.activeAlbumTarget != null || state.activeAlbum != null
+
     BackHandler(enabled = state.isPlayerExpanded) {
         vm.collapsePlayer()
     }
-    BackHandler(enabled = !state.isPlayerExpanded && hasArtistOverlay) {
+    BackHandler(enabled = !state.isPlayerExpanded && hasAlbumOverlay) {
+        vm.closeAlbum()
+    }
+    BackHandler(enabled = !state.isPlayerExpanded && !hasAlbumOverlay && hasArtistOverlay) {
         vm.closeArtist()
     }
     BackHandler(
-        enabled = !state.isPlayerExpanded && !hasArtistOverlay &&
+        enabled = !state.isPlayerExpanded && !hasAlbumOverlay && !hasArtistOverlay &&
             state.selectedTab == 2 && state.activePlaylistId != null
     ) {
         vm.openPlaylist(null)
@@ -428,6 +468,8 @@ fun YtmApp(
                     else -> LibraryScreen(
                         state = state,
                         vm = vm,
+                        requestedFilter = requestedLibraryFilter,
+                        onFilterRequestConsumed = { requestedLibraryFilter = null },
                         onExportPlaylist = { pl ->
                             exportFormatTarget = pl
                         },
@@ -468,10 +510,37 @@ fun YtmApp(
                     if (!state.isShuffleEnabled) vm.toggleShuffle()
                     tracks.randomOrNull()?.let { vm.playTrack(it, tracks) }
                 },
-                onPlayAlbum = vm::playAlbumOrPlaylist,
+                onPlayAlbum = vm::openAlbum,
                 onToggleLike = vm::toggleLike,
                 onTrackMore = { actionTrack = it }
             )
+        }
+
+        AnimatedVisibility(
+            visible = hasAlbumOverlay,
+            enter = slideInVertically(initialOffsetY = { it / 3 }),
+            exit = slideOutVertically(targetOffsetY = { it })
+        ) {
+            Surface(modifier = Modifier.fillMaxSize(), color = YtmBg) {
+                AlbumScreen(
+                    album = state.activeAlbum,
+                    fallbackTitle = state.activeAlbumTarget?.title,
+                    isLoading = state.isAlbumLoading,
+                    error = state.albumError,
+                    currentTrackUrl = state.currentTrack?.url,
+                    likedUrls = state.likedUrls,
+                    downloadedUrls = state.downloadedUrls,
+                    downloadingProgress = state.downloadingProgress,
+                    onBack = vm::closeAlbum,
+                    onRetry = vm::retryActiveAlbum,
+                    onPlayTrack = { track, list -> vm.playTrack(track, list) },
+                    onShuffleTracks = { tracks -> vm.shuffleAndPlay(tracks) },
+                    onSaveAsPlaylist = vm::saveAlbumAsPlaylist,
+                    onDownloadAll = vm::downloadAllTracks,
+                    onToggleLike = vm::toggleLike,
+                    onTrackMore = { actionTrack = it }
+                )
+            }
         }
 
         AnimatedVisibility(
@@ -519,6 +588,11 @@ fun YtmApp(
             onToggleAudioOffload = vm::setAudioOffloadEnabled,
             onToggleHideExplicit = vm::setHideExplicit,
             onToggleRomanizeLyrics = vm::setRomanizeLyrics,
+            onOpenEqualizer = { showEqualizerDialog = true },
+            onToggleStopOnTaskRemoved = vm::setStopOnTaskRemoved,
+            onToggleResumeOnBluetooth = vm::setResumeOnBluetooth,
+            onToggleAutoDownloadLiked = vm::setAutoDownloadLiked,
+            onSelectMaxDownloadStorageMb = vm::setMaxDownloadStorageMb,
             onOpenAppIconPicker = { showAppIconDialog = true },
             onToggleAutoCheckUpdates = vm::setAutoCheckUpdates,
             onOpenScrobbling = { showScrobblingDialog = true },
@@ -549,6 +623,36 @@ fun YtmApp(
             onOpenChangelog = { showChangelogDialog = true },
             onOpenAbout = { showAboutSheet = true },
             onDismiss = { showSettingsSheet = false }
+        )
+    }
+
+    if (showEqualizerDialog) {
+        EqualizerDialog(
+            settings = state.audioFxSettings,
+            onToggleEnabled = vm::setAudioFxEnabled,
+            onSelectPreset = vm::selectEqPreset,
+            onChangeBand = vm::setEqBand,
+            onChangeBass = vm::setBassBoost,
+            onChangeLoudness = vm::setLoudnessGain,
+            onReset = vm::resetAudioFx,
+            onOpenSystemEq = {
+                val eqIntent = Intent(android.media.audiofx.AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL).apply {
+                    putExtra(android.media.audiofx.AudioEffect.EXTRA_PACKAGE_NAME, context.packageName)
+                    putExtra(android.media.audiofx.AudioEffect.EXTRA_CONTENT_TYPE, android.media.audiofx.AudioEffect.CONTENT_TYPE_MUSIC)
+                    if (state.audioSessionId != 0) {
+                        putExtra(android.media.audiofx.AudioEffect.EXTRA_AUDIO_SESSION, state.audioSessionId)
+                    }
+                }
+                runCatching { context.startActivity(eqIntent) }
+                    .onFailure {
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.settings_equalizer_unavailable),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+            },
+            onDismiss = { showEqualizerDialog = false }
         )
     }
 

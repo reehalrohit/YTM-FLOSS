@@ -26,6 +26,28 @@ data class AudioPipelineStats(
     val crossfadeSeconds: Int = 0
 )
 
+enum class RepeatMode {
+    OFF,
+    ALL,
+    ONE;
+
+    fun next(): RepeatMode = when (this) {
+        OFF -> ALL
+        ALL -> ONE
+        ONE -> OFF
+    }
+}
+
+object SleepTimerMath {
+    const val FADE_OUT_WINDOW_SEC = 10
+
+    fun volumeForRemainingSeconds(remainingSec: Int): Float = when {
+        remainingSec <= 0 -> 0f
+        remainingSec >= FADE_OUT_WINDOW_SEC -> 1f
+        else -> (remainingSec.toFloat() / FADE_OUT_WINDOW_SEC.toFloat()).coerceIn(0f, 1f)
+    }
+}
+
 data class PlaybackSnapshot(
     val currentTrack: TrackItem? = null,
     val currentDetails: TrackDetails? = null,
@@ -37,14 +59,17 @@ data class PlaybackSnapshot(
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
     val isShuffleEnabled: Boolean = false,
-    val isRepeatOne: Boolean = false,
+    val repeatMode: RepeatMode = RepeatMode.OFF,
     val playbackSpeed: Float = 1.0f,
     val playbackPitch: Float = 1.0f,
     val sleepTimerRemainingSec: Int? = null,
+    val sleepTimerEndOfTrack: Boolean = false,
     val audioSessionId: Int = 0,
     val pipelineStats: AudioPipelineStats = AudioPipelineStats(),
     val playerError: String? = null
-)
+) {
+    val isRepeatOne: Boolean get() = repeatMode == RepeatMode.ONE
+}
 
 data class PlaybackPosition(
     val positionMs: Long = 0L,
@@ -58,9 +83,11 @@ object PlaybackStore {
     const val CMD_SET_SPEED = "io.github.reehalrohit.ytmfloss.CMD_SET_SPEED"
     const val CMD_SET_PITCH = "io.github.reehalrohit.ytmfloss.CMD_SET_PITCH"
     const val CMD_SET_SLEEP_TIMER = "io.github.reehalrohit.ytmfloss.CMD_SET_SLEEP_TIMER"
+    const val CMD_SET_SLEEP_END_OF_TRACK = "io.github.reehalrohit.ytmfloss.CMD_SET_SLEEP_END_OF_TRACK"
     const val CMD_SET_SKIP_SILENCE = "io.github.reehalrohit.ytmfloss.CMD_SET_SKIP_SILENCE"
     const val CMD_SET_CROSSFADE = "io.github.reehalrohit.ytmfloss.CMD_SET_CROSSFADE"
     const val CMD_SET_AUDIO_OFFLOAD = "io.github.reehalrohit.ytmfloss.CMD_SET_AUDIO_OFFLOAD"
+    const val CMD_APPLY_AUDIO_FX = "io.github.reehalrohit.ytmfloss.CMD_APPLY_AUDIO_FX"
     const val EXTRA_SPEED = "speed"
     const val EXTRA_PITCH = "pitch"
     const val EXTRA_MINUTES = "minutes"
@@ -174,6 +201,7 @@ object PlaybackStore {
                 idx
             }
             s.currentIndex + 1 < queue.size -> s.currentIndex + 1
+            s.repeatMode == RepeatMode.ALL -> 0
             autoplayRelated -> {
                 val extra = s.relatedTracks.filter { rel -> queue.none { it.url == rel.url } }
                 if (extra.isNotEmpty()) {

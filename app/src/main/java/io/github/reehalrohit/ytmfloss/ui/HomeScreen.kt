@@ -190,6 +190,8 @@ fun HomeScreen(
                             downloadProgress = state.downloadingProgress[track.url],
                             onToggleLike = { vm.toggleLike(track) },
                             onMoreClick = { onTrackMore(track) },
+                            onPlayNext = { vm.playNextInQueue(track) },
+                            onAddToQueue = { vm.addToQueue(track) },
                             onClick = { vm.playTrack(track, state.moodTracks) }
                         )
                     }
@@ -300,6 +302,8 @@ fun HomeScreen(
                             downloadProgress = state.downloadingProgress[track.url],
                             onToggleLike = { vm.toggleLike(track) },
                             onMoreClick = { onTrackMore(track) },
+                            onPlayNext = { vm.playNextInQueue(track) },
+                            onAddToQueue = { vm.addToQueue(track) },
                             onClick = { vm.playTrack(track, state.quickPicks) }
                         )
                     }

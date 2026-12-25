@@ -11,10 +11,13 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import io.github.reehalrohit.ytmfloss.data.AccountState
+import io.github.reehalrohit.ytmfloss.data.AlbumDetails
 import io.github.reehalrohit.ytmfloss.data.AlbumItem
 import io.github.reehalrohit.ytmfloss.data.AppSettings
 import io.github.reehalrohit.ytmfloss.data.ArtistDetails
 import io.github.reehalrohit.ytmfloss.data.ArtistItem
+import io.github.reehalrohit.ytmfloss.data.AudioFxSettings
+import io.github.reehalrohit.ytmfloss.data.AudioFxStore
 import io.github.reehalrohit.ytmfloss.data.AudioQuality
 import io.github.reehalrohit.ytmfloss.data.BackupCodec
 import io.github.reehalrohit.ytmfloss.data.BackupPlaylist
@@ -23,6 +26,7 @@ import io.github.reehalrohit.ytmfloss.data.DeepLinkParser
 import io.github.reehalrohit.ytmfloss.data.DeepLinkTarget
 import io.github.reehalrohit.ytmfloss.data.DownloadManager
 import io.github.reehalrohit.ytmfloss.data.DownloadedTrackEntity
+import io.github.reehalrohit.ytmfloss.data.EqPreset
 import io.github.reehalrohit.ytmfloss.data.ExternalLinkResolver
 import io.github.reehalrohit.ytmfloss.data.LibraryStore
 import io.github.reehalrohit.ytmfloss.data.ListeningStatsStore
@@ -32,6 +36,7 @@ import io.github.reehalrohit.ytmfloss.data.LyricsExtrasStore
 import io.github.reehalrohit.ytmfloss.data.LyricsRepository
 import io.github.reehalrohit.ytmfloss.data.LyricsResult
 import io.github.reehalrohit.ytmfloss.data.PlaylistImportCodec
+import io.github.reehalrohit.ytmfloss.data.PlaylistSortOrder
 import io.github.reehalrohit.ytmfloss.data.PlaylistSummary
 import io.github.reehalrohit.ytmfloss.data.QueuePersistenceStore
 import io.github.reehalrohit.ytmfloss.data.RestoreSummary
@@ -39,6 +44,7 @@ import io.github.reehalrohit.ytmfloss.data.SearchHistoryStore
 import io.github.reehalrohit.ytmfloss.data.SettingsStore
 import io.github.reehalrohit.ytmfloss.data.TrackDetails
 import io.github.reehalrohit.ytmfloss.data.TrackItem
+import io.github.reehalrohit.ytmfloss.data.TrackStat
 import io.github.reehalrohit.ytmfloss.data.YtAccountStore
 import io.github.reehalrohit.ytmfloss.data.YtMusicRepository
 import io.github.reehalrohit.ytmfloss.data.YtMusicSyncClient
@@ -105,6 +111,14 @@ data class PlayerUiState(
     val isArtistLoading: Boolean = false,
     val artistError: String? = null,
 
+    val activeAlbum: AlbumDetails? = null,
+    val activeAlbumTarget: AlbumItem? = null,
+    val isAlbumLoading: Boolean = false,
+    val albumError: String? = null,
+
+    val audioFxSettings: AudioFxSettings = AudioFxSettings(),
+    val rawTrackStats: Map<String, TrackStat> = emptyMap(),
+
     val currentTrack: TrackItem? = null,
     val currentDetails: TrackDetails? = null,
     val queue: List<TrackItem> = emptyList(),
@@ -118,16 +132,19 @@ data class PlayerUiState(
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
     val isShuffleEnabled: Boolean = false,
-    val isRepeatOne: Boolean = false,
+    val repeatMode: RepeatMode = RepeatMode.OFF,
     val playbackSpeed: Float = 1.0f,
     val playbackPitch: Float = 1.0f,
     val sleepTimerRemainingSec: Int? = null,
+    val sleepTimerEndOfTrack: Boolean = false,
     val audioSessionId: Int = 0,
     val pipelineStats: AudioPipelineStats = AudioPipelineStats(),
     val isPlayerExpanded: Boolean = false,
     val playerError: String? = null,
     val userMessage: String? = null
-)
+) {
+    val isRepeatOne: Boolean get() = repeatMode == RepeatMode.ONE
+}
 
 class PlayerViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -152,13 +169,16 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private val queuePersistenceStore = QueuePersistenceStore.getInstance(application)
     private val listeningStatsStore = ListeningStatsStore.getInstance(application)
     private val lyricsExtrasStore = LyricsExtrasStore.getInstance(application)
+    private val audioFxStore = AudioFxStore.getInstance(application)
 
     private val _uiState = MutableStateFlow(
         PlayerUiState(
             settings = settingsStore.settings.value,
             accountState = accountStore.accountState.value,
             searchHistory = searchHistoryStore.history.value,
-            listeningStats = listeningStatsStore.summary.value
+            listeningStats = listeningStatsStore.summary.value,
+            rawTrackStats = listeningStatsStore.rawStats.value,
+            audioFxSettings = audioFxStore.settings.value
         )
     )
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
@@ -184,10 +204,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var lyricsJob: Job? = null
     private var activePlaylistJob: Job? = null
     private var artistJob: Job? = null
+    private var albumJob: Job? = null
 
     init {
         restorePersistedQueueIfIdle()
         observeSettings()
+        observeAudioFx()
         observeSearchHistory()
         observeListeningStats()
         observeAccount()
@@ -199,10 +221,23 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         loadHome()
     }
 
+    private fun observeAudioFx() {
+        viewModelScope.launch {
+            audioFxStore.settings.collect { fx ->
+                _uiState.update { it.copy(audioFxSettings = fx) }
+            }
+        }
+    }
+
     private fun observeListeningStats() {
         viewModelScope.launch {
             listeningStatsStore.summary.collect { summary ->
                 _uiState.update { it.copy(listeningStats = summary) }
+            }
+        }
+        viewModelScope.launch {
+            listeningStatsStore.rawStats.collect { raw ->
+                _uiState.update { it.copy(rawTrackStats = raw) }
             }
         }
     }
@@ -322,10 +357,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         isPlaying = playback.isPlaying,
                         isBuffering = playback.isBuffering,
                         isShuffleEnabled = playback.isShuffleEnabled,
-                        isRepeatOne = playback.isRepeatOne,
+                        repeatMode = playback.repeatMode,
                         playbackSpeed = playback.playbackSpeed,
                         playbackPitch = playback.playbackPitch,
                         sleepTimerRemainingSec = playback.sleepTimerRemainingSec,
+                        sleepTimerEndOfTrack = playback.sleepTimerEndOfTrack,
                         audioSessionId = playback.audioSessionId,
                         pipelineStats = playback.pipelineStats,
                         playerError = playback.playerError
@@ -728,6 +764,60 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun openAlbum(item: AlbumItem) {
+        albumJob?.cancel()
+        _uiState.update {
+            it.copy(
+                activeAlbumTarget = item,
+                activeAlbum = null,
+                isAlbumLoading = true,
+                albumError = null
+            )
+        }
+        albumJob = viewModelScope.launch {
+            runCatching { repository.getAlbumDetails(item) }
+                .onSuccess { details ->
+                    _uiState.update {
+                        it.copy(activeAlbum = details, isAlbumLoading = false, albumError = null)
+                    }
+                }
+                .onFailure { err ->
+                    if (err is CancellationException) throw err
+                    _uiState.update {
+                        it.copy(
+                            isAlbumLoading = false,
+                            albumError = err.message ?: "Failed to load album"
+                        )
+                    }
+                }
+        }
+    }
+
+    fun retryActiveAlbum() {
+        _uiState.value.activeAlbumTarget?.let(::openAlbum)
+    }
+
+    fun closeAlbum() {
+        albumJob?.cancel()
+        _uiState.update {
+            it.copy(
+                activeAlbum = null,
+                activeAlbumTarget = null,
+                isAlbumLoading = false,
+                albumError = null
+            )
+        }
+    }
+
+    fun saveAlbumAsPlaylist(album: AlbumDetails) {
+        if (album.tracks.isEmpty()) return
+        viewModelScope.launch {
+            val id = libraryStore.createPlaylist(album.name.ifBlank { "Saved Album" })
+            album.tracks.forEach { libraryStore.addTrackToPlaylist(id, it) }
+            showMessage("Saved \"${album.name}\" (${album.tracks.size} tracks)")
+        }
+    }
+
     fun playAlbumOrPlaylist(item: AlbumItem) {
         viewModelScope.launch {
             showMessage("Loading ${item.title}...")
@@ -879,6 +969,15 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             val liked = libraryStore.toggleLike(track)
             showMessage(if (liked) "Saved to Liked Songs" else "Removed from Liked Songs")
+            if (liked && settingsStore.settings.value.autoDownloadLiked && !LocalAudioScanner.isLocalContentUri(track.url)) {
+                val cfg = settingsStore.settings.value
+                val unmetered = downloadManager.isOnUnmeteredNetwork()
+                if (!cfg.wifiOnlyDownloads || unmetered) {
+                    if (!_uiState.value.downloadedUrls.contains(track.url)) {
+                        downloadManager.downloadTrack(track, cfg.effectiveAudioQuality(unmetered))
+                    }
+                }
+            }
             if (accountStore.accountState.value.isSignedIn && !LocalAudioScanner.isLocalContentUri(track.url)) {
                 launch { syncClient.syncLikeStatus(track.url, liked) }
             }
@@ -954,6 +1053,21 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             libraryStore.movePlaylistTrack(playlistId, fromIndex, toIndex)
         }
+    }
+
+    fun deduplicatePlaylist(playlistId: Long) {
+        viewModelScope.launch {
+            val removed = libraryStore.deduplicatePlaylist(playlistId)
+            showMessage(
+                if (removed > 0) "Removed $removed duplicate track(s)" else "No duplicates found"
+            )
+        }
+    }
+
+    fun shuffleAndPlay(tracks: List<TrackItem>, openPlayer: Boolean = true) {
+        if (tracks.isEmpty()) return
+        val shuffled = tracks.shuffled()
+        playTrack(shuffled.first(), shuffled, openPlayer = openPlayer)
     }
 
     // --- Backup, Export & Import ---
@@ -1186,6 +1300,65 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         io.github.reehalrohit.ytmfloss.data.UpdateCheckJobService.scheduleOrCancel(getApplication(), enabled)
     }
 
+    fun setStopOnTaskRemoved(enabled: Boolean) {
+        settingsStore.setStopOnTaskRemoved(enabled)
+    }
+
+    fun setResumeOnBluetooth(enabled: Boolean) {
+        settingsStore.setResumeOnBluetooth(enabled)
+    }
+
+    fun setAutoDownloadLiked(enabled: Boolean) {
+        settingsStore.setAutoDownloadLiked(enabled)
+    }
+
+    fun setMaxDownloadStorageMb(limitMb: Int) {
+        settingsStore.setMaxDownloadStorageMb(limitMb)
+        if (limitMb > 0) {
+            viewModelScope.launch {
+                val evicted = downloadManager.enforceStorageCap(
+                    maxStorageMb = limitMb,
+                    protectedUrl = PlaybackStore.state.value.currentTrack?.url
+                )
+                if (evicted > 0) showMessage("Freed $evicted oldest download(s) to stay within limit")
+            }
+        }
+    }
+
+    private fun pushAudioFxToService() {
+        if (mediaController != null) sendCustomCommand(PlaybackStore.CMD_APPLY_AUDIO_FX)
+    }
+
+    fun setAudioFxEnabled(enabled: Boolean) {
+        audioFxStore.setEnabled(enabled)
+        pushAudioFxToService()
+    }
+
+    fun selectEqPreset(preset: EqPreset) {
+        audioFxStore.selectPreset(preset)
+        pushAudioFxToService()
+    }
+
+    fun setEqBand(index: Int, millibels: Int) {
+        audioFxStore.setBandLevel(index, millibels)
+        pushAudioFxToService()
+    }
+
+    fun setBassBoost(strength: Int) {
+        audioFxStore.setBassBoost(strength)
+        pushAudioFxToService()
+    }
+
+    fun setLoudnessGain(millibels: Int) {
+        audioFxStore.setLoudnessGain(millibels)
+        pushAudioFxToService()
+    }
+
+    fun resetAudioFx() {
+        audioFxStore.reset()
+        pushAudioFxToService()
+    }
+
     fun importPlaylistOrBackup(rawText: String, fallbackName: String = "Imported Playlist") {
         val trimmed = rawText.trim().removePrefix("\uFEFF")
         if (trimmed.startsWith("{")) {
@@ -1359,6 +1532,17 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun setSleepTimerEndOfTrack(enabled: Boolean) {
+        if (mediaController != null) {
+            sendCustomCommand(
+                PlaybackStore.CMD_SET_SLEEP_END_OF_TRACK,
+                Bundle().apply { putBoolean(PlaybackStore.EXTRA_ENABLED, enabled) }
+            )
+        } else {
+            PlaybackStore.update { it.copy(sleepTimerEndOfTrack = enabled, sleepTimerRemainingSec = null) }
+        }
+    }
+
     fun togglePlayPause() {
         val currentState = PlaybackStore.state.value
         val controller = mediaController
@@ -1405,9 +1589,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         PlaybackStore.update { it.copy(isShuffleEnabled = !it.isShuffleEnabled) }
     }
 
-    fun toggleRepeatOne() {
-        PlaybackStore.update { it.copy(isRepeatOne = !it.isRepeatOne) }
+    fun cycleRepeatMode() {
+        PlaybackStore.update { it.copy(repeatMode = it.repeatMode.next()) }
     }
+
+    fun toggleRepeatOne() = cycleRepeatMode()
 
     fun expandPlayer() {
         if (_uiState.value.currentTrack != null) {
@@ -1427,6 +1613,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         lyricsJob?.cancel()
         activePlaylistJob?.cancel()
         artistJob?.cancel()
+        albumJob?.cancel()
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null
         mediaController = null

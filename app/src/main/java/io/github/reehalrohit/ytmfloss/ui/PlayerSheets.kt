@@ -365,7 +365,9 @@ fun SongDetailsPane(
 @Composable
 fun SleepTimerDialog(
     remainingSec: Int?,
+    endOfTrack: Boolean = false,
     onSelectMinutes: (Int?) -> Unit,
+    onSelectEndOfTrack: ((Boolean) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val options = listOf(10, 15, 30, 45, 60)
@@ -375,12 +377,37 @@ fun SleepTimerDialog(
         title = { Text("Sleep Timer", fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (remainingSec != null) {
+                if (endOfTrack) {
                     Text(
-                        text = "Active: ${formatTime(remainingSec * 1000L)} remaining",
+                        text = "Active: Pauses at end of current track",
                         color = YtmAccent,
                         style = MaterialTheme.typography.labelLarge
                     )
+                } else if (remainingSec != null) {
+                    Text(
+                        text = "Active: ${formatTime(remainingSec * 1000L)} remaining (10s fade-out)",
+                        color = YtmAccent,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+                if (onSelectEndOfTrack != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (endOfTrack) YtmAccent.copy(alpha = 0.25f) else YtmSurface)
+                            .clickable(role = Role.Button) {
+                                onSelectEndOfTrack(!endOfTrack)
+                                onDismiss()
+                            }
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                    ) {
+                        Text(
+                            "End of current track",
+                            color = if (endOfTrack) YtmAccent else Color.White,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
                 options.forEach { mins ->
                     Box(
@@ -400,7 +427,7 @@ fun SleepTimerDialog(
             }
         },
         confirmButton = {
-            if (remainingSec != null) {
+            if (remainingSec != null || endOfTrack) {
                 TextButton(onClick = {
                     onSelectMinutes(null)
                     onDismiss()

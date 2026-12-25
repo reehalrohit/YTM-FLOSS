@@ -36,6 +36,7 @@ import io.github.reehalrohit.ytmfloss.R
 import io.github.reehalrohit.ytmfloss.data.AppSettings
 import io.github.reehalrohit.ytmfloss.data.AudioCacheProvider
 import io.github.reehalrohit.ytmfloss.data.AudioQuality
+import io.github.reehalrohit.ytmfloss.data.DownloadEvictionPolicy
 import io.github.reehalrohit.ytmfloss.data.DownloadManager
 import io.github.reehalrohit.ytmfloss.data.PlaylistSummary
 import io.github.reehalrohit.ytmfloss.data.TrackItem
@@ -62,6 +63,11 @@ fun SettingsSheet(
     onToggleAudioOffload: (Boolean) -> Unit,
     onToggleHideExplicit: (Boolean) -> Unit,
     onToggleRomanizeLyrics: (Boolean) -> Unit,
+    onOpenEqualizer: () -> Unit = {},
+    onToggleStopOnTaskRemoved: (Boolean) -> Unit = {},
+    onToggleResumeOnBluetooth: (Boolean) -> Unit = {},
+    onToggleAutoDownloadLiked: (Boolean) -> Unit = {},
+    onSelectMaxDownloadStorageMb: (Int) -> Unit = {},
     onOpenAppIconPicker: () -> Unit,
     onToggleAutoCheckUpdates: (Boolean) -> Unit,
     onOpenScrobbling: () -> Unit,
@@ -79,6 +85,7 @@ fun SettingsSheet(
     var showRegionPicker by remember { mutableStateOf(false) }
     var showQualityPicker by remember { mutableStateOf(false) }
     var showMobileQualityPicker by remember { mutableStateOf(false) }
+    var showStorageLimitPicker by remember { mutableStateOf(false) }
     var cacheBytes by remember { mutableLongStateOf(0L) }
     val versionInfo = rememberAppVersionInfo()
 
@@ -163,24 +170,25 @@ fun SettingsSheet(
             SettingsRow(
                 icon = Icons.Rounded.Tune,
                 title = stringResource(R.string.settings_equalizer_title),
-                subtitle = stringResource(R.string.settings_equalizer_subtitle),
+                subtitle = "In-app 5-band EQ, Bass Boost & Volume Normalization",
                 onClick = {
-                    val eqIntent = Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL).apply {
-                        putExtra(AudioEffect.EXTRA_PACKAGE_NAME, context.packageName)
-                        putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
-                        if (audioSessionId != 0) {
-                            putExtra(AudioEffect.EXTRA_AUDIO_SESSION, audioSessionId)
-                        }
-                    }
-                    runCatching { context.startActivity(eqIntent) }
-                        .onFailure {
-                            Toast.makeText(
-                                context,
-                                context.getString(R.string.settings_equalizer_unavailable),
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
+                    onDismiss()
+                    onOpenEqualizer()
                 }
+            )
+            SettingsSwitchRow(
+                icon = Icons.Rounded.StopCircle,
+                title = "Stop Playback on Swipe-Away",
+                subtitle = "Pause and dismiss notification when closing from Recents",
+                checked = settings.stopOnTaskRemoved,
+                onCheckedChange = onToggleStopOnTaskRemoved
+            )
+            SettingsSwitchRow(
+                icon = Icons.Rounded.BluetoothAudio,
+                title = "Bluetooth Auto-Resume",
+                subtitle = "Resume paused music when headphones or car audio reconnect",
+                checked = settings.resumeOnBluetooth,
+                onCheckedChange = onToggleResumeOnBluetooth
             )
 
             HorizontalDivider(color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 4.dp))
@@ -219,6 +227,19 @@ fun SettingsSheet(
                 subtitle = stringResource(R.string.settings_wifi_only_subtitle),
                 checked = settings.wifiOnlyDownloads,
                 onCheckedChange = onToggleWifiOnlyDownloads
+            )
+            SettingsSwitchRow(
+                icon = Icons.Rounded.Favorite,
+                title = "Auto-Download Liked Songs",
+                subtitle = "Automatically save liked tracks offline (honors Wi-Fi only)",
+                checked = settings.autoDownloadLiked,
+                onCheckedChange = onToggleAutoDownloadLiked
+            )
+            SettingsRow(
+                icon = Icons.Rounded.Storage,
+                title = "Offline Storage Limit",
+                subtitle = DownloadEvictionPolicy.formatLimitLabel(settings.maxDownloadStorageMb),
+                onClick = { showStorageLimitPicker = true }
             )
             SettingsSwitchRow(
                 icon = Icons.Rounded.BatterySaver,
@@ -417,6 +438,53 @@ fun SettingsSheet(
             },
             confirmButton = {
                 TextButton(onClick = { showRegionPicker = false }) {
+                    Text(stringResource(R.string.action_close), color = YtmSubtext)
+                }
+            }
+        )
+    }
+
+    if (showStorageLimitPicker) {
+        AlertDialog(
+            onDismissRequest = { showStorageLimitPicker = false },
+            containerColor = YtmSurfaceElevated,
+            title = { Text("Offline Storage Limit", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        "When exceeded, the oldest unused downloads are removed automatically.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = YtmSubtext
+                    )
+                    DownloadEvictionPolicy.STORAGE_LIMIT_OPTIONS_MB.forEach { limitMb ->
+                        val selected = limitMb == settings.maxDownloadStorageMb
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) YtmAccent.copy(alpha = 0.25f) else YtmSurface)
+                                .clickable(role = Role.Button) {
+                                    onSelectMaxDownloadStorageMb(limitMb)
+                                    showStorageLimitPicker = false
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = DownloadEvictionPolicy.formatLimitLabel(limitMb),
+                                color = if (selected) YtmAccent else Color.White,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (selected) {
+                                Icon(Icons.Rounded.Check, null, tint = YtmAccent, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showStorageLimitPicker = false }) {
                     Text(stringResource(R.string.action_close), color = YtmSubtext)
                 }
             }
