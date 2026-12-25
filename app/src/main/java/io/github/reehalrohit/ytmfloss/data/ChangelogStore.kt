@@ -16,8 +16,21 @@ object ChangelogData {
 
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
-            versionLabel = "v1.5.1",
+            versionLabel = "v1.6.0",
             tagLabel = "Latest",
+            changes = listOf(
+                "First officially signed release APK (verified with apksigner; all future releases and nightlies are now signed).",
+                "Added built-in 5-band Equalizer, Bass Boost, Volume Normalization, and presets (Flat, Bass, Vocal, Rock, Pop, Night).",
+                "Added Sleep Timer 'End of current track' mode and 10-second gentle fade-out.",
+                "Added full 3-state Repeat modes (Off -> All -> One), Stop on Swipe-Away toggle, and Bluetooth auto-resume.",
+                "Added dedicated Album Detail page with Play, Shuffle, Save as Playlist, and Download All.",
+                "Added Smart Playlists (Most Played, Forgotten Favorites, Recently Liked, Offline Ready), playlist sorting, duplicate cleaner, and Shuffle Play.",
+                "Added Auto-Download Liked Songs and configurable Offline Storage Limit with oldest-first eviction.",
+                "Added drag-and-drop queue reordering, swipe-to-queue track gestures, long-press launcher shortcuts, and shareable Mini Wrapped listening stats cards."
+            )
+        ),
+        ChangelogRelease(
+            versionLabel = "v1.5.1",
             changes = listOf(
                 "Completed full internal package and namespace migration to io.github.reehalrohit.ytmfloss (sources, tests, manifest actions, icon aliases, and Media3 commands).",
                 "Upgrades cleanly in place from v1.5.0 with all local data, playlists, and settings preserved."
