@@ -132,9 +132,24 @@ class LibraryStore(context: Context) {
             dao.movePlaylistTrack(playlistId, fromIndex, toIndex)
         }
 
+    suspend fun deduplicatePlaylist(playlistId: Long): Int =
+        withContext(Dispatchers.IO) {
+            dao.deduplicatePlaylistTracks(playlistId)
+        }
+
+    suspend fun reorderPlaylistTracks(playlistId: Long, orderedUrls: List<String>) =
+        withContext(Dispatchers.IO) {
+            dao.reorderPlaylistTracks(playlistId, orderedUrls)
+        }
+
     // --- Downloads ---
 
     val downloadsFlow: Flow<List<DownloadedTrackEntity>> = dao.observeDownloads()
+
+    suspend fun getAllDownloadsOldestFirst(): List<DownloadedTrackEntity> =
+        withContext(Dispatchers.IO) {
+            dao.getAllDownloadsOldestFirst()
+        }
 
     suspend fun getDownloadByUrl(url: String): DownloadedTrackEntity? = withContext(Dispatchers.IO) {
         dao.getDownloadByUrl(url)

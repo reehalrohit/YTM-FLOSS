@@ -36,7 +36,11 @@ data class AppSettings(
     val audioOffloadEnabled: Boolean = false,
     val hideExplicit: Boolean = false,
     val romanizeLyrics: Boolean = false,
-    val autoCheckUpdates: Boolean = true
+    val autoCheckUpdates: Boolean = true,
+    val stopOnTaskRemoved: Boolean = false,
+    val resumeOnBluetooth: Boolean = false,
+    val autoDownloadLiked: Boolean = false,
+    val maxDownloadStorageMb: Int = 0
 ) {
     val region: ChartRegion
         get() = SUPPORTED_REGIONS.firstOrNull { it.code == regionCode } ?: SUPPORTED_REGIONS.first()
@@ -160,6 +164,10 @@ class SettingsStore private constructor(context: Context) {
         val hideExplicit = prefs.getBoolean(KEY_HIDE_EXPLICIT, false)
         val romanizeLyrics = prefs.getBoolean(KEY_ROMANIZE_LYRICS, false)
         val autoCheckUpdates = prefs.getBoolean(KEY_AUTO_CHECK_UPDATES, true)
+        val stopOnTaskRemoved = prefs.getBoolean(KEY_STOP_ON_TASK_REMOVED, false)
+        val resumeOnBluetooth = prefs.getBoolean(KEY_RESUME_ON_BLUETOOTH, false)
+        val autoDownloadLiked = prefs.getBoolean(KEY_AUTO_DOWNLOAD_LIKED, false)
+        val maxDownloadStorageMb = prefs.getInt(KEY_MAX_DOWNLOAD_MB, 0).coerceAtLeast(0)
         return AppSettings(
             regionCode = regionCode,
             audioQuality = audioQuality,
@@ -174,7 +182,11 @@ class SettingsStore private constructor(context: Context) {
             audioOffloadEnabled = audioOffload,
             hideExplicit = hideExplicit,
             romanizeLyrics = romanizeLyrics,
-            autoCheckUpdates = autoCheckUpdates
+            autoCheckUpdates = autoCheckUpdates,
+            stopOnTaskRemoved = stopOnTaskRemoved,
+            resumeOnBluetooth = resumeOnBluetooth,
+            autoDownloadLiked = autoDownloadLiked,
+            maxDownloadStorageMb = maxDownloadStorageMb
         )
     }
 
@@ -194,6 +206,10 @@ class SettingsStore private constructor(context: Context) {
             putBoolean(KEY_HIDE_EXPLICIT, updated.hideExplicit)
             putBoolean(KEY_ROMANIZE_LYRICS, updated.romanizeLyrics)
             putBoolean(KEY_AUTO_CHECK_UPDATES, updated.autoCheckUpdates)
+            putBoolean(KEY_STOP_ON_TASK_REMOVED, updated.stopOnTaskRemoved)
+            putBoolean(KEY_RESUME_ON_BLUETOOTH, updated.resumeOnBluetooth)
+            putBoolean(KEY_AUTO_DOWNLOAD_LIKED, updated.autoDownloadLiked)
+            putInt(KEY_MAX_DOWNLOAD_MB, updated.maxDownloadStorageMb.coerceAtLeast(0))
         }
         _settings.value = updated
     }
@@ -255,6 +271,22 @@ class SettingsStore private constructor(context: Context) {
         persistAndEmit(_settings.value.copy(autoCheckUpdates = enabled))
     }
 
+    fun setStopOnTaskRemoved(enabled: Boolean) {
+        persistAndEmit(_settings.value.copy(stopOnTaskRemoved = enabled))
+    }
+
+    fun setResumeOnBluetooth(enabled: Boolean) {
+        persistAndEmit(_settings.value.copy(resumeOnBluetooth = enabled))
+    }
+
+    fun setAutoDownloadLiked(enabled: Boolean) {
+        persistAndEmit(_settings.value.copy(autoDownloadLiked = enabled))
+    }
+
+    fun setMaxDownloadStorageMb(limitMb: Int) {
+        persistAndEmit(_settings.value.copy(maxDownloadStorageMb = limitMb.coerceAtLeast(0)))
+    }
+
     companion object {
         private const val PREFS_NAME = "ytm_floss_settings"
         private const val KEY_REGION = "region_code"
@@ -271,6 +303,10 @@ class SettingsStore private constructor(context: Context) {
         private const val KEY_HIDE_EXPLICIT = "hide_explicit"
         private const val KEY_ROMANIZE_LYRICS = "romanize_lyrics"
         private const val KEY_AUTO_CHECK_UPDATES = "auto_check_updates"
+        private const val KEY_STOP_ON_TASK_REMOVED = "stop_on_task_removed"
+        private const val KEY_RESUME_ON_BLUETOOTH = "resume_on_bluetooth"
+        private const val KEY_AUTO_DOWNLOAD_LIKED = "auto_download_liked"
+        private const val KEY_MAX_DOWNLOAD_MB = "max_download_storage_mb"
 
         @Volatile
         private var instance: SettingsStore? = null

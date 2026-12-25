@@ -77,6 +77,10 @@ object BackupCodec {
                     put("hideExplicit", settings.hideExplicit)
                     put("romanizeLyrics", settings.romanizeLyrics)
                     put("autoCheckUpdates", settings.autoCheckUpdates)
+                    put("stopOnTaskRemoved", settings.stopOnTaskRemoved)
+                    put("resumeOnBluetooth", settings.resumeOnBluetooth)
+                    put("autoDownloadLiked", settings.autoDownloadLiked)
+                    put("maxDownloadStorageMb", settings.maxDownloadStorageMb.coerceAtLeast(0))
                 }
             )
         }
@@ -181,7 +185,11 @@ object BackupCodec {
                     audioOffloadEnabled = s.optBoolean("audioOffloadEnabled", false),
                     hideExplicit = s.optBoolean("hideExplicit", false),
                     romanizeLyrics = s.optBoolean("romanizeLyrics", false),
-                    autoCheckUpdates = s.optBoolean("autoCheckUpdates", true)
+                    autoCheckUpdates = s.optBoolean("autoCheckUpdates", true),
+                    stopOnTaskRemoved = s.optBoolean("stopOnTaskRemoved", false),
+                    resumeOnBluetooth = s.optBoolean("resumeOnBluetooth", false),
+                    autoDownloadLiked = s.optBoolean("autoDownloadLiked", false),
+                    maxDownloadStorageMb = s.optInt("maxDownloadStorageMb", 0).coerceAtLeast(0)
                 )
             }
             LibraryBackup(

@@ -243,4 +243,14 @@
     <string name="stats_top_tracks">Top Tracks</string>
     <string name="stats_top_artists">Top Artists</string>
     <string name="stats_clear">Reset</string>
+
+    <!-- Launcher Shortcuts -->
+    <string name="shortcut_search_short">Search</string>
+    <string name="shortcut_search_long">Search Songs &amp; Artists</string>
+    <string name="shortcut_liked_short">Liked</string>
+    <string name="shortcut_liked_long">Liked Songs</string>
+    <string name="shortcut_downloads_short">Downloads</string>
+    <string name="shortcut_downloads_long">Offline Downloads</string>
+    <string name="shortcut_resume_short">Resume</string>
+    <string name="shortcut_resume_long">Resume Last Track</string>
 </resources>

@@ -1,9 +1,16 @@
 package io.github.reehalrohit.ytmfloss.player
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -35,6 +42,8 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import io.github.reehalrohit.ytmfloss.MainActivity
 import io.github.reehalrohit.ytmfloss.data.AudioCacheProvider
+import io.github.reehalrohit.ytmfloss.data.AudioFxController
+import io.github.reehalrohit.ytmfloss.data.AudioFxStore
 import io.github.reehalrohit.ytmfloss.data.AudioQuality
 import io.github.reehalrohit.ytmfloss.data.AudioStreamCandidate
 import io.github.reehalrohit.ytmfloss.data.ContentFilter
@@ -73,6 +82,30 @@ class MusicPlaybackService : MediaLibraryService() {
     private val downloadManager by lazy { DownloadManager.getInstance(this) }
     private val queuePersistenceStore by lazy { QueuePersistenceStore.getInstance(this) }
     private val scrobbleManager by lazy { ScrobbleManager.getInstance(this) }
+    private val audioFxStore by lazy { AudioFxStore.getInstance(this) }
+    private val audioFxController = AudioFxController()
+    private var btInitialized: Boolean = false
+    private val btDeviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+            if (!btInitialized) {
+                btInitialized = true
+                return
+            }
+            if (!settingsStore.settings.value.resumeOnBluetooth) return
+            val hasBt = addedDevices.any { info ->
+                info.isSink && (
+                    info.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                        info.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                        (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && info.type == AudioDeviceInfo.TYPE_BLE_HEADSET)
+                    )
+            }
+            if (!hasBt) return
+            val player = exoPlayer ?: return
+            if (!player.isPlaying && player.mediaItemCount > 0 && PlaybackStore.state.value.currentTrack != null) {
+                player.play()
+            }
+        }
+    }
 
     private fun currentAudioQuality(): AudioQuality =
         settingsStore.settings.value.effectiveAudioQuality(downloadManager.isOnUnmeteredNetwork())
@@ -457,6 +490,7 @@ class MusicPlaybackService : MediaLibraryService() {
                     )
                 }
                 updatePipelineStats(sourceLabel)
+                audioFxController.apply(incoming.audioSessionId, audioFxStore.settings.value)
                 persistCurrentQueue(incoming.currentPosition)
                 MusicWidgetProvider.updateAll(this@MusicPlaybackService)
                 scheduleSponsorBlockFetch(updatedTrack.url)
@@ -518,6 +552,9 @@ class MusicPlaybackService : MediaLibraryService() {
         player.addListener(playerListener)
         exoPlayer = player
         PlaybackStore.update { it.copy(audioSessionId = player.audioSessionId) }
+        audioFxController.apply(player.audioSessionId, audioFxStore.settings.value)
+        (getSystemService(Context.AUDIO_SERVICE) as? AudioManager)
+            ?.registerAudioDeviceCallback(btDeviceCallback, Handler(Looper.getMainLooper()))
 
         val forwardingPlayer = wrapForwardingPlayer(player)
 
@@ -693,9 +730,11 @@ class MusicPlaybackService : MediaLibraryService() {
                 .add(SessionCommand(PlaybackStore.CMD_SET_SPEED, Bundle.EMPTY))
                 .add(SessionCommand(PlaybackStore.CMD_SET_PITCH, Bundle.EMPTY))
                 .add(SessionCommand(PlaybackStore.CMD_SET_SLEEP_TIMER, Bundle.EMPTY))
+                .add(SessionCommand(PlaybackStore.CMD_SET_SLEEP_END_OF_TRACK, Bundle.EMPTY))
                 .add(SessionCommand(PlaybackStore.CMD_SET_SKIP_SILENCE, Bundle.EMPTY))
                 .add(SessionCommand(PlaybackStore.CMD_SET_CROSSFADE, Bundle.EMPTY))
                 .add(SessionCommand(PlaybackStore.CMD_SET_AUDIO_OFFLOAD, Bundle.EMPTY))
+                .add(SessionCommand(PlaybackStore.CMD_APPLY_AUDIO_FX, Bundle.EMPTY))
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(sessionCommands)
@@ -728,6 +767,10 @@ class MusicPlaybackService : MediaLibraryService() {
                     val minutes = args.getInt(PlaybackStore.EXTRA_MINUTES, 0)
                     setSleepTimer(if (minutes > 0) minutes else null)
                 }
+                PlaybackStore.CMD_SET_SLEEP_END_OF_TRACK -> {
+                    val enabled = args.getBoolean(PlaybackStore.EXTRA_ENABLED, false)
+                    setSleepTimerEndOfTrack(enabled)
+                }
                 PlaybackStore.CMD_SET_SKIP_SILENCE -> {
                     val enabled = args.getBoolean(PlaybackStore.EXTRA_ENABLED, false)
                     exoPlayer?.skipSilenceEnabled = enabled
@@ -742,6 +785,11 @@ class MusicPlaybackService : MediaLibraryService() {
                     val enabled = args.getBoolean(PlaybackStore.EXTRA_ENABLED, false)
                     exoPlayer?.let { applyAudioOffload(it, enabled) }
                     standbyPlayer?.let { applyAudioOffload(it, enabled) }
+                }
+                PlaybackStore.CMD_APPLY_AUDIO_FX -> {
+                    exoPlayer?.audioSessionId?.let { sid ->
+                        audioFxController.apply(sid, audioFxStore.settings.value)
+                    }
                 }
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
@@ -1255,7 +1303,17 @@ class MusicPlaybackService : MediaLibraryService() {
     private fun playNext(autoAdvance: Boolean) {
         cancelCrossfade()
         val state = PlaybackStore.state.value
-        if (autoAdvance && state.isRepeatOne && state.currentTrack != null) {
+        if (autoAdvance && state.sleepTimerEndOfTrack) {
+            exoPlayer?.apply {
+                pause()
+                volume = 1f
+            }
+            PlaybackStore.update {
+                it.copy(sleepTimerEndOfTrack = false, sleepTimerRemainingSec = null)
+            }
+            return
+        }
+        if (autoAdvance && state.repeatMode == RepeatMode.ONE && state.currentTrack != null) {
             exoPlayer?.apply {
                 seekTo(0L)
                 play()
@@ -1286,21 +1344,37 @@ class MusicPlaybackService : MediaLibraryService() {
         }
     }
 
+    private fun setSleepTimerEndOfTrack(enabled: Boolean) {
+        sleepTimerJob?.cancel()
+        exoPlayer?.volume = 1f
+        PlaybackStore.update {
+            it.copy(sleepTimerRemainingSec = null, sleepTimerEndOfTrack = enabled)
+        }
+    }
+
     private fun setSleepTimer(minutes: Int?) {
         sleepTimerJob?.cancel()
+        exoPlayer?.volume = 1f
         if (minutes == null || minutes <= 0) {
-            PlaybackStore.update { it.copy(sleepTimerRemainingSec = null) }
+            PlaybackStore.update {
+                it.copy(sleepTimerRemainingSec = null, sleepTimerEndOfTrack = false)
+            }
             return
         }
+        PlaybackStore.update { it.copy(sleepTimerEndOfTrack = false) }
         sleepTimerJob = serviceScope.launch {
             var remaining = minutes * 60
             while (remaining > 0) {
                 PlaybackStore.update { it.copy(sleepTimerRemainingSec = remaining) }
+                if (remaining <= SleepTimerMath.FADE_OUT_WINDOW_SEC) {
+                    exoPlayer?.volume = SleepTimerMath.volumeForRemainingSeconds(remaining)
+                }
                 delay(1000L)
                 remaining--
             }
             exoPlayer?.pause()
-            PlaybackStore.update { it.copy(sleepTimerRemainingSec = null) }
+            exoPlayer?.volume = 1f
+            PlaybackStore.update { it.copy(sleepTimerRemainingSec = null, sleepTimerEndOfTrack = false) }
         }
     }
 
@@ -1311,6 +1385,11 @@ class MusicPlaybackService : MediaLibraryService() {
     override fun onTaskRemoved(rootIntent: Intent?) {
         persistCurrentQueue()
         val player = exoPlayer
+        if (settingsStore.settings.value.stopOnTaskRemoved) {
+            player?.pause()
+            stopSelf()
+            return
+        }
         if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
             stopSelf()
         }
@@ -1320,6 +1399,11 @@ class MusicPlaybackService : MediaLibraryService() {
         persistCurrentQueue()
         resetSponsorBlock()
         cancelCrossfade()
+        runCatching {
+            (getSystemService(Context.AUDIO_SERVICE) as? AudioManager)
+                ?.unregisterAudioDeviceCallback(btDeviceCallback)
+        }
+        audioFxController.release()
         monitorJob?.cancel()
         resolveJob?.cancel()
         prefetchJob?.cancel()

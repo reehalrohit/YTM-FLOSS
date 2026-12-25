@@ -164,6 +164,10 @@ class DownloadManager private constructor(context: Context) {
                     downloadedAtMs = System.currentTimeMillis()
                 )
                 libraryStore.saveDownload(entity)
+                val limitMb = SettingsStore.getInstance(appContext).settings.value.maxDownloadStorageMb
+                if (limitMb > 0) {
+                    enforceStorageCap(maxStorageMb = limitMb, protectedUrl = track.url)
+                }
                 withContext(Dispatchers.Main) {
                     onComplete(Result.success(entity))
                 }
@@ -266,6 +270,21 @@ class DownloadManager private constructor(context: Context) {
                 libraryStore.deleteDownload(url)
                 null
             }
+        }
+
+    suspend fun enforceStorageCap(maxStorageMb: Int, protectedUrl: String? = null): Int =
+        withContext(Dispatchers.IO) {
+            if (maxStorageMb <= 0) return@withContext 0
+            val all = libraryStore.getAllDownloadsOldestFirst()
+            val toEvict = DownloadEvictionPolicy.selectUrlsToEvict(all, maxStorageMb, protectedUrl)
+            toEvict.forEach { url ->
+                val existing = all.firstOrNull { it.url == url }
+                if (existing != null) {
+                    runCatching { File(existing.localPath).delete() }
+                }
+                libraryStore.deleteDownload(url)
+            }
+            toEvict.size
         }
 
     companion object {

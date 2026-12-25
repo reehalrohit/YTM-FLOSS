@@ -246,10 +246,38 @@ interface LibraryDao {
         }
     }
 
+    @Transaction
+    suspend fun deduplicatePlaylistTracks(playlistId: Long): Int {
+        val current = getPlaylistTracks(playlistId)
+        val seen = mutableSetOf<String>()
+        val kept = mutableListOf<PlaylistTrackEntity>()
+        val removed = mutableListOf<PlaylistTrackEntity>()
+        for (entry in current) {
+            val key = PlaylistTools.duplicateKey(entry.toTrackItem())
+            if (seen.add(key)) kept.add(entry) else removed.add(entry)
+        }
+        if (removed.isEmpty()) return 0
+        removed.forEach { deletePlaylistTrack(playlistId, it.url) }
+        kept.forEachIndexed { idx, entry ->
+            updatePlaylistTrackPosition(playlistId, entry.url, idx)
+        }
+        return removed.size
+    }
+
+    @Transaction
+    suspend fun reorderPlaylistTracks(playlistId: Long, orderedUrls: List<String>) {
+        orderedUrls.forEachIndexed { idx, url ->
+            updatePlaylistTrackPosition(playlistId, url, idx)
+        }
+    }
+
     // --- Downloads ---
 
     @Query("SELECT * FROM downloaded_tracks ORDER BY downloadedAtMs DESC")
     fun observeDownloads(): Flow<List<DownloadedTrackEntity>>
+
+    @Query("SELECT * FROM downloaded_tracks ORDER BY downloadedAtMs ASC")
+    suspend fun getAllDownloadsOldestFirst(): List<DownloadedTrackEntity>
 
     @Query("SELECT * FROM downloaded_tracks WHERE url = :url LIMIT 1")
     suspend fun getDownloadByUrl(url: String): DownloadedTrackEntity?

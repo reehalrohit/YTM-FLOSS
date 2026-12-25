@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="shortcut_search"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_menu_search"
+        android:shortcutShortLabel="@string/shortcut_search_short"
+        android:shortcutLongLabel="@string/shortcut_search_long">
+        <intent
+            android:action="io.github.reehalrohit.ytmfloss.SHORTCUT_SEARCH"
+            android:targetPackage="io.github.reehalrohit.ytmfloss"
+            android:targetClass="io.github.reehalrohit.ytmfloss.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="shortcut_liked"
+        android:enabled="true"
+        android:icon="@android:drawable/btn_star_big_on"
+        android:shortcutShortLabel="@string/shortcut_liked_short"
+        android:shortcutLongLabel="@string/shortcut_liked_long">
+        <intent
+            android:action="io.github.reehalrohit.ytmfloss.SHORTCUT_LIKED"
+            android:targetPackage="io.github.reehalrohit.ytmfloss"
+            android:targetClass="io.github.reehalrohit.ytmfloss.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="shortcut_downloads"
+        android:enabled="true"
+        android:icon="@android:drawable/stat_sys_download_done"
+        android:shortcutShortLabel="@string/shortcut_downloads_short"
+        android:shortcutLongLabel="@string/shortcut_downloads_long">
+        <intent
+            android:action="io.github.reehalrohit.ytmfloss.SHORTCUT_DOWNLOADS"
+            android:targetPackage="io.github.reehalrohit.ytmfloss"
+            android:targetClass="io.github.reehalrohit.ytmfloss.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="shortcut_resume"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_media_play"
+        android:shortcutShortLabel="@string/shortcut_resume_short"
+        android:shortcutLongLabel="@string/shortcut_resume_long">
+        <intent
+            android:action="io.github.reehalrohit.ytmfloss.SHORTCUT_RESUME"
+            android:targetPackage="io.github.reehalrohit.ytmfloss"
+            android:targetClass="io.github.reehalrohit.ytmfloss.MainActivity" />
+    </shortcut>
+</shortcuts>

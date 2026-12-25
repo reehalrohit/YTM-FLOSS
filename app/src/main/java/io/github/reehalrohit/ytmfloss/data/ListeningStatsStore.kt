@@ -13,7 +13,8 @@ data class TrackStat(
     val title: String,
     val artist: String,
     val playCount: Int,
-    val totalListenMs: Long
+    val totalListenMs: Long,
+    val lastPlayedAtMs: Long = 0L
 )
 
 data class ArtistStat(
@@ -39,7 +40,8 @@ object ListeningStatsCodec {
 
     fun recordPlay(
         existing: Map<String, TrackStat>,
-        track: TrackItem
+        track: TrackItem,
+        nowMs: Long = System.currentTimeMillis()
     ): Map<String, TrackStat> {
         if (track.url.isBlank()) return existing
         val estimatedListenMs = (track.durationSeconds.coerceAtLeast(0L) * 1000L)
@@ -50,7 +52,8 @@ object ListeningStatsCodec {
                 title = track.title.ifBlank { prev.title },
                 artist = track.artist.ifBlank { prev.artist },
                 playCount = prev.playCount + 1,
-                totalListenMs = prev.totalListenMs + estimatedListenMs
+                totalListenMs = prev.totalListenMs + estimatedListenMs,
+                lastPlayedAtMs = nowMs
             )
         } else {
             TrackStat(
@@ -58,7 +61,8 @@ object ListeningStatsCodec {
                 title = track.title,
                 artist = track.artist,
                 playCount = 1,
-                totalListenMs = estimatedListenMs
+                totalListenMs = estimatedListenMs,
+                lastPlayedAtMs = nowMs
             )
         }
         val next = existing.toMutableMap().apply { put(track.url, updated) }
@@ -107,6 +111,7 @@ object ListeningStatsCodec {
                     put("artist", t.artist)
                     put("playCount", t.playCount)
                     put("totalListenMs", t.totalListenMs)
+                    put("lastPlayedAtMs", t.lastPlayedAtMs)
                 }
             )
         }
@@ -130,7 +135,8 @@ object ListeningStatsCodec {
                             title = obj.optString("title", "Unknown Title").ifBlank { "Unknown Title" },
                             artist = obj.optString("artist", "Unknown Artist").ifBlank { "Unknown Artist" },
                             playCount = count,
-                            totalListenMs = obj.optLong("totalListenMs", 0L).coerceAtLeast(0L)
+                            totalListenMs = obj.optLong("totalListenMs", 0L).coerceAtLeast(0L),
+                            lastPlayedAtMs = obj.optLong("lastPlayedAtMs", 0L).coerceAtLeast(0L)
                         )
                     )
                 }
@@ -157,11 +163,15 @@ class ListeningStatsStore private constructor(context: Context) {
     private val _summary = MutableStateFlow(ListeningStatsCodec.summarize(rawMap))
     val summary: StateFlow<ListeningStatsSummary> = _summary.asStateFlow()
 
+    private val _rawStats = MutableStateFlow(rawMap)
+    val rawStats: StateFlow<Map<String, TrackStat>> = _rawStats.asStateFlow()
+
     @Synchronized
     fun recordPlay(track: TrackItem) {
         val updated = ListeningStatsCodec.recordPlay(rawMap, track)
         rawMap = updated
         prefs.edit { putString(KEY_STATS, ListeningStatsCodec.encode(updated)) }
+        _rawStats.value = updated
         _summary.value = ListeningStatsCodec.summarize(updated)
     }
 
@@ -169,6 +179,7 @@ class ListeningStatsStore private constructor(context: Context) {
     fun clear() {
         rawMap = emptyMap()
         prefs.edit { remove(KEY_STATS) }
+        _rawStats.value = emptyMap()
         _summary.value = ListeningStatsSummary()
     }
 
