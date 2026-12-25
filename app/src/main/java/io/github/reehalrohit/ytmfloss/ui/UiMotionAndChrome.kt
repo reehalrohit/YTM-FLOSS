@@ -40,46 +40,68 @@ fun PlayingEqualizerBars(
     modifier: Modifier = Modifier,
     height: Dp = 16.dp
 ) {
-    val barFractions = if (isPlaying) {
-        val transition = rememberInfiniteTransition(label = "eqBars")
-        val b1 by transition.animateFloat(
-            initialValue = 0.28f,
-            targetValue = 0.96f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 480, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "b1"
-        )
-        val b2 by transition.animateFloat(
-            initialValue = 0.92f,
-            targetValue = 0.30f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 390, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "b2"
-        )
-        val b3 by transition.animateFloat(
-            initialValue = 0.40f,
-            targetValue = 0.88f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 560, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "b3"
-        )
-        listOf(b1, b2, b3)
+    if (isPlaying) {
+        AnimatedEqBars(color = color, modifier = modifier, height = height)
     } else {
-        listOf(0.45f, 0.72f, 0.36f)
+        EqBarsRow(
+            fractions = listOf(0.45f, 0.72f, 0.36f),
+            color = color,
+            modifier = modifier,
+            height = height
+        )
     }
+}
 
+@Composable
+private fun AnimatedEqBars(
+    color: Color,
+    modifier: Modifier,
+    height: Dp
+) {
+    val transition = rememberInfiniteTransition(label = "eqBars")
+    val b1 by transition.animateFloat(
+        initialValue = 0.28f,
+        targetValue = 0.96f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 480, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "b1"
+    )
+    val b2 by transition.animateFloat(
+        initialValue = 0.92f,
+        targetValue = 0.30f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 390, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "b2"
+    )
+    val b3 by transition.animateFloat(
+        initialValue = 0.40f,
+        targetValue = 0.88f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 560, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "b3"
+    )
+    EqBarsRow(fractions = listOf(b1, b2, b3), color = color, modifier = modifier, height = height)
+}
+
+@Composable
+private fun EqBarsRow(
+    fractions: List<Float>,
+    color: Color,
+    modifier: Modifier,
+    height: Dp
+) {
     Row(
         modifier = modifier.height(height),
         horizontalArrangement = Arrangement.spacedBy(2.5.dp),
         verticalAlignment = Alignment.Bottom
     ) {
-        barFractions.forEach { frac ->
+        fractions.forEach { frac ->
             Box(
                 modifier = Modifier
                     .width(3.dp)

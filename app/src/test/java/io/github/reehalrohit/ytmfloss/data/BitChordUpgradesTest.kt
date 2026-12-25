@@ -22,9 +22,10 @@ class BitChordUpgradesTest {
             YouTubeThumbnailFallback.resolveFallback("https://i.ytimg.com/vi_webp/dQw4w9WgXcQ/sddefault.webp?sqp=123")
         )
         assertEquals(
-            "https://img.youtube.com/vi/dQw4w9WgXcQ/hqdefault.jpg".let { null },
+            "https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg",
             YouTubeThumbnailFallback.resolveFallback("https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg")
         )
+        assertNull(YouTubeThumbnailFallback.resolveFallback("https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg"))
         assertNull(YouTubeThumbnailFallback.resolveFallback("https://example.com/cover.jpg"))
     }
 

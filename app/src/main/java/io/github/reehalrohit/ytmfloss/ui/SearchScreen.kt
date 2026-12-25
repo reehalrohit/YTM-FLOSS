@@ -290,10 +290,16 @@ fun SearchScreen(
                 }
             } else {
                 LazyColumn(modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom = 20.dp)) {
-                    items(state.searchResults, key = { "sr_${it.url}" }) { track ->
+                    items(
+                        items = state.searchResults,
+                        key = { "sr_${it.url}" },
+                        contentType = { "track_row" }
+                    ) { track ->
+                        val isCurrent = state.currentTrack?.url == track.url
                         TrackListRow(
                             track = track,
-                            isCurrent = state.currentTrack?.url == track.url,
+                            isCurrent = isCurrent,
+                            isPlaying = isCurrent && state.isPlaying,
                             isLiked = state.likedUrls.contains(track.url),
                             isDownloaded = state.downloadedUrls.contains(track.url),
                             downloadProgress = state.downloadingProgress[track.url],

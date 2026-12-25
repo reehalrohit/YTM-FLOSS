@@ -1,6 +1,7 @@
 package io.github.reehalrohit.ytmfloss.data
 
 import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.schabi.newpipe.extractor.downloader.Downloader
@@ -11,8 +12,14 @@ import java.util.concurrent.TimeUnit
 
 class OkHttpDownloader private constructor() : Downloader() {
 
+    private val sharedDispatcher = Dispatcher().apply {
+        maxRequests = 48
+        maxRequestsPerHost = 12
+    }
+
     val sharedClient: OkHttpClient = OkHttpClient.Builder()
-        .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
+        .dispatcher(sharedDispatcher)
+        .connectionPool(ConnectionPool(12, 5, TimeUnit.MINUTES))
         .retryOnConnectionFailure(true)
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)

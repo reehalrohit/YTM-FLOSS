@@ -675,11 +675,22 @@ class YtMusicRepository {
         )
     }
 
+    private fun pickCardThumbnail(thumbnails: List<org.schabi.newpipe.extractor.Image>): String? {
+        if (thumbnails.isEmpty()) return null
+        // Prefer crisp medium-res art (~320–640px) for list rows & square cards instead of huge 1280px+ images
+        val preferred = thumbnails
+            .filter { it.width in 300..640 && !it.url.isNullOrBlank() }
+            .maxByOrNull { it.width }
+        return preferred?.url
+            ?: thumbnails.filter { it.width > 0 && !it.url.isNullOrBlank() }.minByOrNull { it.width }?.url
+            ?: thumbnails.maxByOrNull { it.width }?.url
+    }
+
     private fun StreamInfoItem.toTrackItem(): TrackItem = TrackItem(
         title = name.orEmpty().ifBlank { "Unknown Title" },
         artist = uploaderName.orEmpty().ifBlank { "Unknown Artist" },
         url = url,
-        thumbnailUrl = thumbnails.maxByOrNull { it.width }?.url,
+        thumbnailUrl = pickCardThumbnail(thumbnails),
         durationSeconds = duration,
         viewCount = viewCount,
         uploaderUrl = uploaderUrl?.ifBlank { null }
@@ -688,7 +699,7 @@ class YtMusicRepository {
     private fun ChannelInfoItem.toArtistItem(): ArtistItem = ArtistItem(
         name = name.orEmpty().ifBlank { "Unknown Artist" },
         url = url,
-        avatarUrl = thumbnails.maxByOrNull { it.width }?.url,
+        avatarUrl = pickCardThumbnail(thumbnails),
         subscriberCount = subscriberCount,
         description = description.orEmpty().trim()
     )
@@ -696,7 +707,7 @@ class YtMusicRepository {
     private fun PlaylistInfoItem.toAlbumItem(): AlbumItem = AlbumItem(
         title = name.orEmpty().ifBlank { "Untitled" },
         url = url,
-        thumbnailUrl = thumbnails.maxByOrNull { it.width }?.url,
+        thumbnailUrl = pickCardThumbnail(thumbnails),
         uploaderName = uploaderName.orEmpty(),
         streamCount = streamCount
     )
