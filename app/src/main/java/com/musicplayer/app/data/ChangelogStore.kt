@@ -16,8 +16,20 @@ object ChangelogData {
 
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
-            versionLabel = "v1.4.0",
+            versionLabel = "v1.5.0",
             tagLabel = "Latest",
+            changes = listOf(
+                "Changed default package ID (applicationId) to io.github.reehalrohit.ytmfloss (installs side-by-side with older com.musicplayer.app builds; export a JSON backup first).",
+                "Added periodic 12h background update checks, update notifications, throttled launch/resume pop-up, Skip version option, and Settings toggle.",
+                "Added independent Tempo (0.5x-2.0x) and Pitch (0.5x-1.5x) sliders with semitone readout and Reset.",
+                "Added opt-in Audio Offload (battery saver) and Hide Explicit Tracks filter for search and autoplay.",
+                "Added per-track lyrics timing offset (-0.5s/+0.5s), custom lyrics editor & .lrc import, KuGou fallback, and on-device romanization (Devanagari, Gurmukhi, Hangul).",
+                "Added Spotify & Apple Music link resolution into YouTube Music search and M3U/M3U8/CSV playlist import.",
+                "Added Quick Settings tile and alternate Classic, AMOLED, and Minimal app icons."
+            )
+        ),
+        ChangelogRelease(
+            versionLabel = "v1.4.0",
             changes = listOf(
                 "Added in-app GitHub Releases update checker with SHA-256 verification and installer.",
                 "Added YouTube thumbnail 404 fallback (maxresdefault/sddefault -> hqdefault).",
