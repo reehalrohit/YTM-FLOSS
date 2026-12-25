@@ -36,7 +36,7 @@ import io.github.reehalrohit.ytmfloss.data.SupportPromptPolicy
 @Composable
 fun SupportDevelopmentDialog(
     onLater: () -> Unit,
-    onDontShowAgain: (() -> Unit)? = null
+    isReminder: Boolean = false
 ) {
     val context = LocalContext.current
     val upiId = SupportPromptPolicy.UPI_ID
@@ -151,24 +151,12 @@ fun SupportDevelopmentDialog(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Donate via UPI App", fontWeight = FontWeight.Bold)
                 }
-                if (onDontShowAgain != null) {
-                    TextButton(
-                        onClick = onDontShowAgain,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = "Don't show again",
-                            color = YtmSubtext,
-                            fontSize = 12.sp
-                        )
-                    }
-                }
             }
         },
         confirmButton = {
             TextButton(onClick = onLater) {
                 Text(
-                    text = if (onDontShowAgain != null) "Maybe later" else "Close",
+                    text = if (isReminder) "Maybe later" else "Close",
                     color = Color.White
                 )
             }

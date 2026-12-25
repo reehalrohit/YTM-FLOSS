@@ -617,52 +617,155 @@ fun DesktopUpdateDialog(
     update: DesktopUpdateInfo,
     accent: Color,
     surface: Color,
-    onSkip: (String) -> Unit,
-    onDismiss: () -> Unit
+    isChecking: Boolean = false,
+    statusMessage: String? = null,
+    onCheckAgain: () -> Unit = {}
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = surface,
-        title = { Text("Update Available: ${update.tagName}", color = Color.White, fontWeight = FontWeight.Bold) },
-        text = {
-            Column(Modifier.widthIn(min = 420.dp).heightIn(max = 320.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Current version: ${DesktopUpdateChecker.CURRENT_VERSION} → New: ${update.version}", color = accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                if (update.notes.isNotBlank()) {
-                    LazyColumn(Modifier.weight(1f, fill = false)) {
+    val isWindows = remember {
+        System.getProperty("os.name").orEmpty().lowercase(Locale.ROOT).contains("win")
+    }
+    val primaryUrl = if (isWindows && update.windowsInstallerUrl != null) {
+        update.windowsInstallerUrl
+    } else {
+        update.releaseUrl
+    }
+    val primaryLabel = if (isWindows && update.windowsInstallerUrl != null) {
+        "Download Update (.exe)"
+    } else {
+        "Download Latest Version"
+    }
+
+    // Full-window blocking overlay so the user cannot interact with the app until updated
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.90f))
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            color = surface,
+            shape = RoundedCornerShape(24.dp),
+            tonalElevation = 12.dp,
+            shadowElevation = 24.dp,
+            modifier = Modifier
+                .widthIn(min = 420.dp, max = 520.dp)
+                .padding(24.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(28.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(accent.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("↑", color = accent, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                }
+                Text(
+                    "Time for a quick update!",
+                    color = Color.White,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    "Please update YTM Floss to the latest version (v${update.version}) to keep using the app. We're always improving playback stability and fixing little bugs for you.",
+                    color = Color(0xFFCCCCDD),
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF14141C))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Current: v${DesktopUpdateChecker.CURRENT_VERSION}",
+                        color = Color(0xFF9E9EB0),
+                        fontSize = 12.sp
+                    )
+                    Text(
+                        "Required: v${update.version}",
+                        color = accent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 180.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF121218))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        "WHAT'S NEW",
+                        color = accent,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp
+                    )
+                    LazyColumn(Modifier.fillMaxWidth()) {
                         item {
-                            Text(update.notes.take(2000), color = Color(0xFFCCCCCC), fontSize = 12.sp)
+                            Text(
+                                update.notes.ifBlank { "Stability improvements and minor bug fixes." }.take(2000),
+                                color = Color(0xFFDDDDDD),
+                                fontSize = 12.sp,
+                                lineHeight = 17.sp
+                            )
                         }
                     }
                 }
-            }
-        },
-        confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (update.windowsInstallerUrl != null) {
-                    Button(
-                        onClick = {
-                            openExternal(update.windowsInstallerUrl)
-                            onDismiss()
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = accent)
-                    ) { Text("Download .exe") }
+                if (!statusMessage.isNullOrBlank()) {
+                    Text(
+                        statusMessage,
+                        color = Color(0xFFFFB74D),
+                        fontSize = 12.sp
+                    )
                 }
-                OutlinedButton(onClick = {
-                    openExternal(update.releaseUrl)
-                    onDismiss()
-                }) { Text("Open Release") }
-            }
-        },
-        dismissButton = {
-            Row {
-                TextButton(onClick = {
-                    onSkip(update.version)
-                    onDismiss()
-                }) { Text("Skip Version") }
-                TextButton(onClick = onDismiss) { Text("Later") }
+                Button(
+                    onClick = { openExternal(primaryUrl) },
+                    colors = ButtonDefaults.buttonColors(containerColor = accent),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().height(44.dp)
+                ) {
+                    Text(primaryLabel, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    TextButton(onClick = { openExternal(update.releaseUrl) }) {
+                        Text("Open Release Page", color = Color(0xFFBBBBCC), fontSize = 12.sp)
+                    }
+                    TextButton(
+                        onClick = onCheckAgain,
+                        enabled = !isChecking
+                    ) {
+                        Text(
+                            if (isChecking) "Checking..." else "Check Again",
+                            color = Color(0xFFBBBBCC),
+                            fontSize = 12.sp
+                        )
+                    }
+                }
             }
         }
-    )
+    }
 }
 
 @Composable
@@ -672,9 +775,8 @@ fun DesktopChangelogDialog(
     onDismiss: () -> Unit
 ) {
     val notes = listOf(
-        "Desktop v1.8.2 — Support Development (UPI)" to listOf(
-            "Added daily (24h) Support Development pop-up with Donate via UPI (reehalrohit-1@oksbi) and one-tap Copy UPI ID",
-            "Added Support (UPI) button inside About with Maybe later (24h snooze) and Don't show again persistence"
+        "Desktop v1.8.2" to listOf(
+            "Stability improvements and minor bug fixes."
         ),
         "Desktop v1.8.1 — Obsidian Glass UI" to listOf(
             "Ambient workspace accent glow (auto-disabled in AMOLED and Battery Saver mode)",
@@ -832,11 +934,9 @@ object DesktopSupportPolicy {
     const val SNOOZE_MS = 24L * 60L * 60L * 1000L
 
     fun shouldShow(
-        dismissedForever: Boolean,
         lastShownMs: Long,
         nowMs: Long = System.currentTimeMillis()
     ): Boolean {
-        if (dismissedForever) return false
         if (lastShownMs <= 0L) return true
         return (nowMs - lastShownMs) >= SNOOZE_MS
     }
@@ -848,7 +948,7 @@ fun DesktopSupportDialog(
     surface: Color,
     onCopy: () -> Unit,
     onLater: () -> Unit,
-    onDontShowAgain: (() -> Unit)? = null
+    isReminder: Boolean = false
 ) {
     AlertDialog(
         onDismissRequest = onLater,
@@ -919,16 +1019,11 @@ fun DesktopSupportDialog(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                     ) { Text("Copy UPI ID", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                 }
-                if (onDontShowAgain != null) {
-                    TextButton(onClick = onDontShowAgain) {
-                        Text("Don't show again", color = Color(0xFF9E9EB0), fontSize = 12.sp)
-                    }
-                }
             }
         },
         confirmButton = {
             TextButton(onClick = onLater) {
-                Text(if (onDontShowAgain != null) "Maybe later" else "Close", color = Color.White)
+                Text(if (isReminder) "Maybe later" else "Close", color = Color.White)
             }
         }
     )

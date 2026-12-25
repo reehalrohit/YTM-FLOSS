@@ -21,6 +21,8 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -127,9 +129,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (SettingsStore.getInstance(this).settings.value.autoCheckUpdates &&
-            AppUpdateChecker.shouldAutoCheckNow(this)
-        ) {
+        if (AppUpdateChecker.shouldAutoCheckNow(this)) {
             lifecycleScope.launch {
                 AppUpdateChecker.checkForUpdate(applicationContext, manual = false)
             }
@@ -236,11 +236,10 @@ fun YtmApp(
     val scrobbleStatus by scrobbleManager.status.collectAsStateWithLifecycle()
     val availableUpdate by AppUpdateChecker.availableUpdate.collectAsStateWithLifecycle()
     val updateDownloadState by AppUpdateChecker.downloadState.collectAsStateWithLifecycle()
+    val isCheckingUpdate by AppUpdateChecker.isChecking.collectAsStateWithLifecycle()
 
-    LaunchedEffect(state.settings.autoCheckUpdates) {
-        if (state.settings.autoCheckUpdates && AppUpdateChecker.shouldAutoCheckNow(context)) {
-            AppUpdateChecker.checkForUpdate(context, manual = false)
-        }
+    LaunchedEffect(Unit) {
+        AppUpdateChecker.checkForUpdate(context, manual = false)
     }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
@@ -690,9 +689,23 @@ fun YtmApp(
     }
 
     availableUpdate?.let { info ->
+        LaunchedEffect(info.version) {
+            if (state.isPlaying) vm.togglePlayPause()
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.90f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
+        )
         UpdateAvailableDialog(
             info = info,
             downloadState = updateDownloadState,
+            isChecking = isCheckingUpdate,
             onDownload = { AppUpdateChecker.startDownload(context, info) },
             onCancelDownload = { AppUpdateChecker.cancelDownload() },
             onInstall = {
@@ -704,12 +717,26 @@ fun YtmApp(
                     }
                 }
             },
-            onDismiss = { AppUpdateChecker.dismissUpdate() },
-            onSkipVersion = { AppUpdateChecker.skipVersion(context, info.version) }
+            onRetryCheck = {
+                scope.launch {
+                    val result = AppUpdateChecker.checkForUpdate(context, manual = true)
+                    result.onSuccess { latest ->
+                        if (latest != null) {
+                            Toast.makeText(context, "Update v${latest.version} is required to continue", Toast.LENGTH_SHORT).show()
+                        }
+                    }.onFailure { err ->
+                        Toast.makeText(
+                            context,
+                            err.message ?: "Could not reach GitHub. Please connect and update.",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }
         )
     }
 
-    if (showChangelogDialog) {
+    if (showChangelogDialog && availableUpdate == null) {
         ChangelogDialog(
             onDismiss = {
                 ChangelogStore.markSeen(context, versionInfo.versionCode)
@@ -734,10 +761,7 @@ fun YtmApp(
                 SupportPromptStore.markSnoozed(context)
                 showSupportDialog = false
             },
-            onDontShowAgain = {
-                SupportPromptStore.markDismissedForever(context)
-                showSupportDialog = false
-            }
+            isReminder = true
         )
     }
 

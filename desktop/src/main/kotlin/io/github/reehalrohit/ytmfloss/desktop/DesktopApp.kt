@@ -450,13 +450,11 @@ fun YtmFlossDesktopApp(
             showChangelogDialog = true
             updateLibrary { it.copy(lastSeenVersion = DesktopUpdateChecker.CURRENT_VERSION) }
         }
-        // Background update check (paused when Battery Saver is active & ecoPauseDecorations is enabled)
-        if (library.settings.autoCheckUpdates && !(ecoActive && library.settings.ecoPauseDecorations)) {
-            launch {
-                val found = DesktopUpdateChecker.checkLatest()
-                if (found != null && found.version != library.settings.skippedUpdateVersion) {
-                    availableUpdate = found
-                }
+        // Always check once on launch for mandatory updates (never blocks offline/on error)
+        launch {
+            val found = DesktopUpdateChecker.checkLatest()
+            if (found != null) {
+                availableUpdate = found
             }
         }
     }
@@ -1345,25 +1343,18 @@ fun YtmFlossDesktopApp(
                 onDismiss = { showScrobblingDialog = false }
             )
         }
-        if (showCrashDialog) {
+        if (showCrashDialog && availableUpdate == null) {
             DesktopCrashReportsDialog(accent = accentColor, surface = surfaceColor, onDismiss = { showCrashDialog = false })
         }
-        availableUpdate?.let { upd ->
-            DesktopUpdateDialog(
-                update = upd,
-                accent = accentColor,
-                surface = surfaceColor,
-                onSkip = { v -> updateLibrary { it.copy(settings = it.settings.copy(skippedUpdateVersion = v)) } },
-                onDismiss = { availableUpdate = null }
-            )
-        }
-        if (showChangelogDialog) {
+        if (showChangelogDialog && availableUpdate == null) {
             DesktopChangelogDialog(accent = accentColor, surface = surfaceColor, onDismiss = { showChangelogDialog = false })
         }
         LaunchedEffect(showChangelogDialog, availableUpdate) {
-            if (!supportAutoChecked && !showChangelogDialog && availableUpdate == null) {
+            if (availableUpdate != null) {
+                audioPlayer.pause()
+            } else if (!supportAutoChecked && !showChangelogDialog) {
                 supportAutoChecked = true
-                if (DesktopSupportPolicy.shouldShow(library.supportPromptDismissed, library.supportPromptLastShownMs)) {
+                if (DesktopSupportPolicy.shouldShow(library.supportPromptLastShownMs)) {
                     showSupportDialog = true
                 }
             }
@@ -1377,18 +1368,10 @@ fun YtmFlossDesktopApp(
                     updateLibrary { it.copy(supportPromptLastShownMs = System.currentTimeMillis()) }
                     showSupportDialog = false
                 },
-                onDontShowAgain = {
-                    updateLibrary {
-                        it.copy(
-                            supportPromptDismissed = true,
-                            supportPromptLastShownMs = System.currentTimeMillis()
-                        )
-                    }
-                    showSupportDialog = false
-                }
+                isReminder = true
             )
         }
-        if (showStorageLimitDialog) {
+        if (showStorageLimitDialog && availableUpdate == null) {
             DesktopStorageLimitDialog(
                 currentMb = library.settings.maxDownloadStorageMb,
                 accent = accentColor,
@@ -1398,6 +1381,31 @@ fun YtmFlossDesktopApp(
                     enforceStorageCap(currentTrack?.url)
                 },
                 onDismiss = { showStorageLimitDialog = false }
+            )
+        }
+        availableUpdate?.let { upd ->
+            var updateStatusMsg by remember(upd.version) { mutableStateOf<String?>(null) }
+            DesktopUpdateDialog(
+                update = upd,
+                accent = accentColor,
+                surface = surfaceColor,
+                isChecking = isCheckingUpdate,
+                statusMessage = updateStatusMsg,
+                onCheckAgain = {
+                    isCheckingUpdate = true
+                    updateStatusMsg = null
+                    scope.launch {
+                        val found = DesktopUpdateChecker.checkLatest()
+                        isCheckingUpdate = false
+                        if (found != null) {
+                            availableUpdate = found
+                            updateStatusMsg = "Please install v${found.version} and restart YTM Floss to continue."
+                        } else {
+                            // Do not unlock on offline/error; only the updated binary passes CURRENT_VERSION
+                            updateStatusMsg = "Still waiting for v${upd.version}. Install the update and restart the app."
+                        }
+                    }
+                }
             )
         }
     }
