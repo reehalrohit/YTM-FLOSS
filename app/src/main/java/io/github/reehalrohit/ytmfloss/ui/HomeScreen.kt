@@ -107,7 +107,22 @@ fun HomeScreen(
                     ) {
                         Icon(Icons.Rounded.MusicNote, null, tint = Color.White, modifier = Modifier.size(21.dp))
                     }
+                    val greeting = remember {
+                        when (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)) {
+                            in 5..11 -> "Good morning"
+                            in 12..16 -> "Good afternoon"
+                            in 17..21 -> "Good evening"
+                            else -> "Late night vibes"
+                        }
+                    }
                     Column(modifier = Modifier.weight(1f).padding(start = 2.dp)) {
+                        Text(
+                            text = greeting,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = YtmAccent.copy(alpha = 0.9f),
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.6.sp
+                        )
                         Text(
                             text = stringResource(R.string.app_name),
                             style = MaterialTheme.typography.titleLarge,
@@ -279,19 +294,62 @@ fun HomeScreen(
                 }
 
                 if (state.recentTracks.isNotEmpty()) {
-                    item(contentType = "carousel") {
+                    item(contentType = "speed_dial_grid") {
+                        val quickTiles = state.recentTracks.take(6)
                         SectionHeader(stringResource(R.string.home_keep_listening), stringResource(R.string.home_speed_dial))
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            items(
-                                items = state.recentTracks.take(10),
-                                key = { "rec_hist_${it.url}" },
-                                contentType = { "chart_card" }
-                            ) { track ->
-                                ChartSquareCard(track = track, rank = null) {
-                                    vm.playTrack(track, state.recentTracks)
+                            quickTiles.chunked(2).forEach { pair ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    pair.forEach { track ->
+                                        val isCurrent = state.currentTrack?.url == track.url
+                                        Row(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(58.dp)
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(
+                                                    if (isCurrent) YtmAccent.copy(alpha = 0.22f)
+                                                    else Color.White.copy(alpha = 0.06f)
+                                                )
+                                                .clickable(role = Role.Button) {
+                                                    vm.playTrack(track, state.recentTracks)
+                                                },
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            ArtworkBox(
+                                                model = track.thumbnailUrl,
+                                                contentDescription = track.title,
+                                                modifier = Modifier
+                                                    .size(58.dp)
+                                                    .clip(RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp))
+                                            )
+                                            Column(
+                                                modifier = Modifier.weight(1f).padding(horizontal = 9.dp)
+                                            ) {
+                                                Text(
+                                                    text = track.title,
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                                                    color = if (isCurrent) YtmAccent else Color.White,
+                                                    maxLines = 2,
+                                                    lineHeight = 14.sp,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            if (isCurrent) {
+                                                Box(modifier = Modifier.padding(end = 8.dp)) {
+                                                    PlayingEqualizerBars(isPlaying = state.isPlaying, color = YtmAccent, height = 14.dp)
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                                 }
                             }
                         }
@@ -471,6 +529,27 @@ fun HomeScreen(
                             ) { index, track ->
                                 ChartSquareCard(track = track, rank = index + 1) {
                                     vm.playTrack(track, state.globalCharts)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (state.audiusTrending.isNotEmpty()) {
+                    item(contentType = "carousel") {
+                        Spacer(modifier = Modifier.height(20.dp))
+                        SectionHeader("Open Music", "Trending on Audius")
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            items(
+                                items = state.audiusTrending,
+                                key = { "aud_${it.url}" },
+                                contentType = { "chart_card" }
+                            ) { track ->
+                                ChartSquareCard(track = track, rank = null) {
+                                    vm.playTrack(track, state.audiusTrending)
                                 }
                             }
                         }

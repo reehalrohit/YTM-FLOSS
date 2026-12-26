@@ -418,6 +418,15 @@ class YtMusicRepository {
             playbackCache.get(cacheKey)?.let { return@withContext it }
         }
 
+        // Direct open-catalog playback for Audius tracks
+        if (MultiSourceResolver.isAudiusUrl(track.url)) {
+            val audius = MultiSourceResolver.resolveAudiusForTrack(track)
+                ?: throw IllegalStateException("Could not load Audius stream")
+            val resolved = MultiSourceResolver.toResolvedPlayback(track, audius)
+            playbackCache.put(cacheKey, resolved)
+            return@withContext resolved
+        }
+
         val triedUrls = mutableSetOf(track.url)
         var primaryError: Throwable? = null
 
@@ -488,7 +497,33 @@ class YtMusicRepository {
             }
         }
 
-        // Tier 3: Alternate upload search fallback when the original ID is UNPLAYABLE / blocked
+        // Tier 3: Piped public federated instances fallback (zero PO-token issues)
+        if (!videoId.isNullOrBlank()) {
+            val viaPiped = MultiSourceResolver.resolveViaPiped(
+                videoId = videoId,
+                quality = audioQuality,
+                excludeStreamUrls = excludeStreamUrls
+            )
+            if (viaPiped != null) {
+                val resolved = MultiSourceResolver.toResolvedPlayback(track, viaPiped)
+                playbackCache.put(cacheKey, resolved)
+                return@withContext resolved
+            }
+
+            // Tier 4: Invidious public federated instances fallback
+            val viaInvidious = MultiSourceResolver.resolveViaInvidious(
+                videoId = videoId,
+                quality = audioQuality,
+                excludeStreamUrls = excludeStreamUrls
+            )
+            if (viaInvidious != null) {
+                val resolved = MultiSourceResolver.toResolvedPlayback(track, viaInvidious)
+                playbackCache.put(cacheKey, resolved)
+                return@withContext resolved
+            }
+        }
+
+        // Tier 5: Alternate YouTube upload search fallback when the original ID is UNPLAYABLE / blocked
         val alternate = resolveViaAlternateUpload(
             track = track,
             audioQuality = audioQuality,
@@ -499,6 +534,14 @@ class YtMusicRepository {
         if (alternate != null) {
             playbackCache.put(cacheKey, alternate)
             return@withContext alternate
+        }
+
+        // Tier 6: Audius Open Audio Protocol match fallback
+        val viaAudius = MultiSourceResolver.resolveAudiusForTrack(track)
+        if (viaAudius != null) {
+            val resolved = MultiSourceResolver.toResolvedPlayback(track, viaAudius)
+            playbackCache.put(cacheKey, resolved)
+            return@withContext resolved
         }
 
         throw mapReadableError(primaryError ?: IllegalStateException("No playable audio stream found"))
