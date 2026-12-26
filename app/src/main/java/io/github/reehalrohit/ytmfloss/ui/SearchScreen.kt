@@ -1,9 +1,11 @@
 package io.github.reehalrohit.ytmfloss.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -15,6 +17,7 @@ import androidx.compose.material.icons.rounded.NorthWest
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonOff
 import androidx.compose.material.icons.rounded.PersonSearch
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material3.FilterChip
@@ -83,7 +86,10 @@ fun SearchScreen(
         )
         Spacer(modifier = Modifier.height(12.dp))
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             FilterChip(
                 selected = state.searchFilter == 0,
                 onClick = { vm.selectSearchFilter(0) },
@@ -122,6 +128,26 @@ fun SearchScreen(
                     selected = state.searchFilter == 1,
                     borderColor = YtmHairline,
                     selectedBorderColor = Color.White
+                )
+            )
+            FilterChip(
+                selected = state.searchFilter == 2,
+                onClick = { vm.selectSearchFilter(2) },
+                label = { Text("Audius Open", fontWeight = if (state.searchFilter == 2) FontWeight.Bold else FontWeight.Medium) },
+                leadingIcon = { Icon(Icons.Rounded.Public, null, modifier = Modifier.size(16.dp)) },
+                shape = RoundedCornerShape(12.dp),
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = Color(0xFFCC0FE0),
+                    selectedLabelColor = Color.White,
+                    selectedLeadingIconColor = Color.White,
+                    containerColor = Color.White.copy(alpha = 0.07f),
+                    labelColor = Color.White
+                ),
+                border = FilterChipDefaults.filterChipBorder(
+                    enabled = true,
+                    selected = state.searchFilter == 2,
+                    borderColor = YtmHairline,
+                    selectedBorderColor = Color(0xFFCC0FE0)
                 )
             )
         }

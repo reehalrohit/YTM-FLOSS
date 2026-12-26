@@ -75,6 +75,7 @@ data class PlayerUiState(
     val moodTracks: List<TrackItem> = emptyList(),
     val recommendations: List<TrackItem> = emptyList(),
     val recommendationSeedTitle: String? = null,
+    val audiusTrending: List<TrackItem> = emptyList(),
 
     val settings: AppSettings = AppSettings(),
     val accountState: AccountState = AccountState(),
@@ -95,7 +96,7 @@ data class PlayerUiState(
     val listeningStats: ListeningStatsSummary = ListeningStatsSummary(),
 
     val query: String = "",
-    val searchFilter: Int = 0, // 0 = Songs, 1 = Artists
+    val searchFilter: Int = 0, // 0 = Songs (YT), 1 = Artists, 2 = Audius Open
     val searchHistory: List<String> = emptyList(),
     val searchSuggestions: List<String> = emptyList(),
     val showSuggestions: Boolean = false,
@@ -493,6 +494,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             }
             try {
                 val region = settingsStore.settings.value.region
+                launch(kotlinx.coroutines.Dispatchers.IO) {
+                    val trending = runCatching {
+                        io.github.reehalrohit.ytmfloss.data.MultiSourceResolver.fetchAudiusTrending(12)
+                    }.getOrDefault(emptyList())
+                    if (trending.isNotEmpty()) {
+                        _uiState.update { it.copy(audiusTrending = trending) }
+                    }
+                }
                 val feed = repository.loadHomeFeed(region, forceRefresh = isRefresh)
                 _uiState.update {
                     it.copy(
@@ -660,16 +669,30 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
             try {
-                if (filter == 1) {
-                    val artists = repository.searchArtists(q)
-                    _uiState.update { it.copy(artistResults = artists, isSearching = false) }
-                } else {
-                    val tracks = ContentFilter.filterTracks(
-                        repository.searchSongs(q),
-                        hideExplicit = settingsStore.settings.value.hideExplicit,
-                        skipAiSongs = settingsStore.settings.value.skipAiSongs
-                    )
-                    _uiState.update { it.copy(searchResults = tracks, isSearching = false) }
+                when (filter) {
+                    1 -> {
+                        val artists = repository.searchArtists(q)
+                        _uiState.update { it.copy(artistResults = artists, isSearching = false) }
+                    }
+                    2 -> {
+                        val audius = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            io.github.reehalrohit.ytmfloss.data.MultiSourceResolver.searchAudiusTracks(q)
+                        }
+                        val tracks = ContentFilter.filterTracks(
+                            audius,
+                            hideExplicit = settingsStore.settings.value.hideExplicit,
+                            skipAiSongs = settingsStore.settings.value.skipAiSongs
+                        )
+                        _uiState.update { it.copy(searchResults = tracks, isSearching = false) }
+                    }
+                    else -> {
+                        val tracks = ContentFilter.filterTracks(
+                            repository.searchSongs(q),
+                            hideExplicit = settingsStore.settings.value.hideExplicit,
+                            skipAiSongs = settingsStore.settings.value.skipAiSongs
+                        )
+                        _uiState.update { it.copy(searchResults = tracks, isSearching = false) }
+                    }
                 }
             } catch (ce: CancellationException) {
                 throw ce

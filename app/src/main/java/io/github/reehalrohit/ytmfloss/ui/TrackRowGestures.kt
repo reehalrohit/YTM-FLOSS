@@ -3,6 +3,7 @@ package io.github.reehalrohit.ytmfloss.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
@@ -11,13 +12,18 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 /**
  * Wraps a track row so users can swipe right for "Play Next" or swipe left for "Add to Queue"
- * without permanently dismissing the row from the list.
+ * with subtle haptic confirmation and rounded glass reveal styling.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -30,16 +36,23 @@ fun SwipeableTrackRow(
         content()
         return
     }
+    val haptics = LocalHapticFeedback.current
     val dismissState = rememberSwipeToDismissBoxState(
         confirmValueChange = { value ->
             when (value) {
-                SwipeToDismissBoxValue.StartToEnd -> onPlayNext?.invoke()
-                SwipeToDismissBoxValue.EndToStart -> onAddToQueue?.invoke()
+                SwipeToDismissBoxValue.StartToEnd -> {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onPlayNext?.invoke()
+                }
+                SwipeToDismissBoxValue.EndToStart -> {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onAddToQueue?.invoke()
+                }
                 SwipeToDismissBoxValue.Settled -> Unit
             }
-            false // bounce back after triggering queue action
+            false // bounce back smoothly after triggering queue action
         },
-        positionalThreshold = { totalDistance -> totalDistance * 0.28f }
+        positionalThreshold = { totalDistance -> totalDistance * 0.24f }
     )
     SwipeToDismissBox(
         state = dismissState,
@@ -47,10 +60,16 @@ fun SwipeableTrackRow(
         enableDismissFromEndToStart = onAddToQueue != null,
         backgroundContent = {
             val direction = dismissState.dismissDirection
-            val bgColor = when (direction) {
-                SwipeToDismissBoxValue.StartToEnd -> YtmAccent.copy(alpha = 0.28f)
-                SwipeToDismissBoxValue.EndToStart -> Color.White.copy(alpha = 0.14f)
-                SwipeToDismissBoxValue.Settled -> Color.Transparent
+            val bgBrush = when (direction) {
+                SwipeToDismissBoxValue.StartToEnd -> Brush.horizontalGradient(
+                    listOf(YtmAccent.copy(alpha = 0.40f), YtmAccent.copy(alpha = 0.14f))
+                )
+                SwipeToDismissBoxValue.EndToStart -> Brush.horizontalGradient(
+                    listOf(Color.White.copy(alpha = 0.06f), Color.White.copy(alpha = 0.22f))
+                )
+                SwipeToDismissBoxValue.Settled -> Brush.horizontalGradient(
+                    listOf(Color.Transparent, Color.Transparent)
+                )
             }
             val alignment = when (direction) {
                 SwipeToDismissBoxValue.StartToEnd -> Alignment.CenterStart
@@ -59,18 +78,20 @@ fun SwipeableTrackRow(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(bgColor)
-                    .padding(horizontal = 20.dp),
+                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(bgBrush)
+                    .padding(horizontal = 18.dp),
                 contentAlignment = alignment
             ) {
                 if (direction == SwipeToDismissBoxValue.StartToEnd) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, contentDescription = null, tint = Color.White)
-                        Text("Play Next", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                        Text("Play Next", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     }
                 } else if (direction == SwipeToDismissBoxValue.EndToStart) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Queue", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                        Text("Add to Queue", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                         Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = null, tint = Color.White)
                     }
                 }

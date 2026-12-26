@@ -3,18 +3,24 @@ package io.github.reehalrohit.ytmfloss.ui
 import android.content.Intent
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -29,9 +35,12 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -521,12 +530,23 @@ fun FullScreenPlayer(
     var showStatsForNerds by remember { mutableStateOf(false) }
     var showEditLyricsDialog by remember { mutableStateOf(false) }
     var showSpeedDialog by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
-    val animatedOffsetY by animateFloatAsState(targetValue = dragOffsetY, label = "dismissOffset")
+    var artDragX by remember { mutableFloatStateOf(0f) }
+    val animatedOffsetY by animateFloatAsState(
+        targetValue = dragOffsetY,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+        label = "dismissOffset"
+    )
+    val animatedArtX by animateFloatAsState(
+        targetValue = artDragX.coerceIn(-220f, 220f),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "artSwipeX"
+    )
 
     val isLiked = state.likedUrls.contains(track.url)
     val playCorner by animateDpAsState(
-        targetValue = if (state.isPlaying) 20.dp else 32.dp,
+        targetValue = if (state.isPlaying) 20.dp else 34.dp,
         label = "playCorner"
     )
     val artworkUrl = state.currentDetails?.thumbnailUrl ?: track.thumbnailUrl
@@ -565,8 +585,19 @@ fun FullScreenPlayer(
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (supportsNativeBlur) Modifier.blur(32.dp) else Modifier)
-                .alpha(if (supportsNativeBlur) 0.36f else 0.14f)
+                .then(if (supportsNativeBlur) Modifier.blur(36.dp) else Modifier)
+                .alpha(if (supportsNativeBlur) 0.40f else 0.16f)
+        )
+        // Layered radial + vertical ambient mesh glow
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.radialGradient(
+                        0f to accentColor.copy(alpha = 0.28f),
+                        0.75f to Color.Transparent
+                    )
+                )
         )
         Box(
             modifier = Modifier
@@ -574,8 +605,8 @@ fun FullScreenPlayer(
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            accentColor.copy(alpha = if (supportsNativeBlur) 0.22f else 0.18f),
-                            YtmBg.copy(alpha = if (supportsNativeBlur) 0.80f else 0.90f),
+                            accentColor.copy(alpha = if (supportsNativeBlur) 0.18f else 0.14f),
+                            YtmBg.copy(alpha = if (supportsNativeBlur) 0.78f else 0.88f),
                             YtmBg
                         )
                     )
@@ -590,10 +621,10 @@ fun FullScreenPlayer(
         ) {
             val isCompactHeight = maxHeight < 680.dp
             val artworkSize = when {
-                maxHeight < 580.dp -> 124.dp
-                maxHeight < 680.dp -> 160.dp
-                maxHeight < 760.dp -> 192.dp
-                else -> 216.dp
+                maxHeight < 580.dp -> 132.dp
+                maxHeight < 680.dp -> 170.dp
+                maxHeight < 760.dp -> 208.dp
+                else -> 236.dp
             }
 
             Column(modifier = Modifier.fillMaxSize()) {
@@ -604,7 +635,7 @@ fun FullScreenPlayer(
                         .pointerInput(Unit) {
                             detectVerticalDragGestures(
                                 onDragEnd = {
-                                    if (dragOffsetY > 180f) {
+                                    if (dragOffsetY > 170f) {
                                         vm.collapsePlayer()
                                     }
                                     dragOffsetY = 0f
@@ -619,54 +650,75 @@ fun FullScreenPlayer(
                 ) {
                     Box(
                         modifier = Modifier
-                            .padding(top = 6.dp)
-                            .width(36.dp)
+                            .padding(top = 8.dp)
+                            .width(40.dp)
                             .height(4.dp)
                             .clip(RoundedCornerShape(2.dp))
-                            .background(Color.White.copy(alpha = 0.28f))
+                            .background(Color.White.copy(alpha = 0.30f))
                             .align(Alignment.CenterHorizontally)
                     )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(onClick = vm::collapsePlayer) {
-                            Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowDown,
-                                contentDescription = stringResource(R.string.player_minimize),
-                                modifier = Modifier.size(30.dp)
-                            )
+                        GlassCircleBadge(size = 38.dp) {
+                            IconButton(onClick = vm::collapsePlayer, modifier = Modifier.size(38.dp)) {
+                                Icon(
+                                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                                    contentDescription = stringResource(R.string.player_minimize),
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            }
                         }
                         Column(
                             modifier = Modifier.weight(1f),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                text = stringResource(R.string.player_now_playing),
+                                text = stringResource(R.string.player_now_playing).uppercase(),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = YtmSubtext,
-                                letterSpacing = 1.sp
+                                letterSpacing = 1.2.sp,
+                                fontWeight = FontWeight.SemiBold
                             )
                             state.currentDetails?.let { details ->
-                                Text(
-                                    text = "${details.audioBitrateKbps} kbps • ${details.audioFormat}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = accentColor
-                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(accentColor.copy(alpha = 0.16f))
+                                        .border(0.75.dp, accentColor.copy(alpha = 0.38f), RoundedCornerShape(50))
+                                        .clickable(role = Role.Button) { showStatsForNerds = true }
+                                        .padding(horizontal = 10.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = "${details.audioBitrateKbps} kbps • ${details.audioFormat}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
-                        IconButton(onClick = {
-                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, "${track.title} - ${track.artist}\n${track.url}")
+                        GlassCircleBadge(size = 38.dp) {
+                            IconButton(
+                                onClick = {
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, "${track.title} - ${track.artist}\n${track.url}")
+                                    }
+                                    context.startActivity(
+                                        Intent.createChooser(shareIntent, context.getString(R.string.share_song_title))
+                                    )
+                                },
+                                modifier = Modifier.size(38.dp)
+                            ) {
+                                Icon(Icons.Rounded.Share, contentDescription = stringResource(R.string.action_share), modifier = Modifier.size(18.dp))
                             }
-                            context.startActivity(
-                                Intent.createChooser(shareIntent, context.getString(R.string.share_song_title))
-                            )
-                        }) {
-                            Icon(Icons.Rounded.Share, contentDescription = stringResource(R.string.action_share))
                         }
                     }
                 }
@@ -685,11 +737,63 @@ fun FullScreenPlayer(
                         .padding(horizontal = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
+                    // Swipeable Album Art: Left=Next, Right=Prev, Down=Collapse, Double-Tap=Like
                     Box(
                         modifier = Modifier
                             .size(artworkSize)
-                            .clip(RoundedCornerShape(24.dp))
+                            .pointerInput(track.url) {
+                                detectTapGestures(
+                                    onDoubleTap = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        vm.toggleLike(track)
+                                    }
+                                )
+                            }
+                            .pointerInput(state.queue.size) {
+                                detectHorizontalDragGestures(
+                                    onDragStart = { artDragX = 0f },
+                                    onDragCancel = { artDragX = 0f },
+                                    onHorizontalDrag = { _, dragAmount -> artDragX += dragAmount },
+                                    onDragEnd = {
+                                        when {
+                                            artDragX < -105f -> {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                vm.playNext()
+                                            }
+                                            artDragX > 105f -> {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                vm.playPrevious()
+                                            }
+                                        }
+                                        artDragX = 0f
+                                    }
+                                )
+                            }
+                            .pointerInput(Unit) {
+                                detectVerticalDragGestures(
+                                    onDragEnd = {
+                                        if (dragOffsetY > 170f) vm.collapsePlayer()
+                                        dragOffsetY = 0f
+                                    },
+                                    onDragCancel = { dragOffsetY = 0f },
+                                    onVerticalDrag = { _, dragAmount ->
+                                        if (dragAmount > 0f || dragOffsetY > 0f) {
+                                            dragOffsetY = (dragOffsetY + dragAmount).coerceAtLeast(0f)
+                                        }
+                                    }
+                                )
+                            }
+                            .graphicsLayer {
+                                translationX = animatedArtX * 0.55f
+                                rotationZ = (animatedArtX / 220f) * 5.5f
+                                alpha = (1f - (kotlin.math.abs(animatedArtX) / 420f)).coerceIn(0.62f, 1f)
+                                val scale = if (state.isPlaying) 1f else 0.94f
+                                scaleX = scale
+                                scaleY = scale
+                            }
+                            .clip(RoundedCornerShape(26.dp))
+                            .border(1.dp, accentColor.copy(alpha = 0.28f), RoundedCornerShape(26.dp))
                             .background(YtmSurfaceElevated)
                     ) {
                         ArtworkBox(
@@ -700,16 +804,30 @@ fun FullScreenPlayer(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .clip(RoundedCornerShape(24.dp))
-                                .then(
-                                    Modifier.background(
-                                        Brush.verticalGradient(
-                                            0.75f to Color.Transparent,
-                                            1f to accentColor.copy(alpha = 0.14f)
-                                        )
+                                .background(
+                                    Brush.verticalGradient(
+                                        0.72f to Color.Transparent,
+                                        1f to accentColor.copy(alpha = 0.16f)
                                     )
                                 )
                         )
+                        if (kotlin.math.abs(artDragX) > 40f) {
+                            Box(
+                                modifier = Modifier
+                                    .align(if (artDragX < 0) Alignment.CenterEnd else Alignment.CenterStart)
+                                    .padding(12.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(Color.Black.copy(alpha = 0.72f))
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = if (artDragX < 0) "Next →" else "← Prev",
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                     }
                     Spacer(modifier = Modifier.height(if (isCompactHeight) 10.dp else 14.dp))
 
@@ -851,30 +969,42 @@ fun FullScreenPlayer(
                                 tint = if (state.isShuffleEnabled) accentColor else YtmSubtext
                             )
                         }
-                        IconButton(onClick = vm::playPrevious) {
-                            Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", modifier = Modifier.size(34.dp))
+                        GlassCircleBadge(size = 48.dp) {
+                            IconButton(onClick = vm::playPrevious, modifier = Modifier.size(48.dp)) {
+                                Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", modifier = Modifier.size(28.dp))
+                            }
                         }
                         Box(
                             modifier = Modifier
-                                .size(64.dp)
-                                .clip(RoundedCornerShape(playCorner))
-                                .background(Color.White)
-                                .clickable(role = Role.Button, onClick = vm::togglePlayPause),
+                                .size(74.dp)
+                                .clip(RoundedCornerShape(playCorner + 4.dp))
+                                .background(accentColor.copy(alpha = if (state.isPlaying) 0.24f else 0.14f)),
                             contentAlignment = Alignment.Center
                         ) {
-                            if (state.isBuffering) {
-                                CircularProgressIndicator(modifier = Modifier.size(26.dp), color = Color.Black, strokeWidth = 3.dp)
-                            } else {
-                                Icon(
-                                    imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = if (state.isPlaying) "Pause" else "Play",
-                                    tint = Color.Black,
-                                    modifier = Modifier.size(34.dp)
-                                )
+                            Box(
+                                modifier = Modifier
+                                    .size(64.dp)
+                                    .clip(RoundedCornerShape(playCorner))
+                                    .background(Color.White)
+                                    .clickable(role = Role.Button, onClick = vm::togglePlayPause),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (state.isBuffering) {
+                                    CircularProgressIndicator(modifier = Modifier.size(26.dp), color = Color.Black, strokeWidth = 3.dp)
+                                } else {
+                                    Icon(
+                                        imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                        contentDescription = if (state.isPlaying) "Pause" else "Play",
+                                        tint = Color.Black,
+                                        modifier = Modifier.size(34.dp)
+                                    )
+                                }
                             }
                         }
-                        IconButton(onClick = vm::playNext) {
-                            Icon(Icons.Rounded.SkipNext, contentDescription = "Next", modifier = Modifier.size(34.dp))
+                        GlassCircleBadge(size = 48.dp) {
+                            IconButton(onClick = vm::playNext, modifier = Modifier.size(48.dp)) {
+                                Icon(Icons.Rounded.SkipNext, contentDescription = "Next", modifier = Modifier.size(28.dp))
+                            }
                         }
                         IconButton(onClick = vm::cycleRepeatMode) {
                             Icon(
@@ -892,10 +1022,12 @@ fun FullScreenPlayer(
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                // 3 Lower Tabs: UP NEXT | LYRICS | DETAILS
+                // 3 Lower Tabs: UP NEXT | LYRICS | DETAILS (swipeable header bar!)
+                var tabDragX by remember { mutableFloatStateOf(0f) }
                 Surface(
                     color = YtmSurface.copy(alpha = 0.94f),
-                    shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+                    shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                    border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.08f)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
@@ -905,6 +1037,23 @@ fun FullScreenPlayer(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .pointerInput(selectedSection) {
+                                    detectHorizontalDragGestures(
+                                        onDragStart = { tabDragX = 0f },
+                                        onDragCancel = { tabDragX = 0f },
+                                        onHorizontalDrag = { _, dragAmount -> tabDragX += dragAmount },
+                                        onDragEnd = {
+                                            if (tabDragX < -70f && selectedSection < 2) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                selectedSection += 1
+                                            } else if (tabDragX > 70f && selectedSection > 0) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                selectedSection -= 1
+                                            }
+                                            tabDragX = 0f
+                                        }
+                                    )
+                                }
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
