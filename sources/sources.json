@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-26T02:50:00Z",
+  "updatedAt": "2026-12-26T09:29:13Z",
   "newPipeExtractorVersion": "v0.27.1",
   "pipedInstances": [
     "https://api.piped.private.coffee",
@@ -8,10 +8,7 @@
     "https://pipedapi.adminforge.de"
   ],
   "invidiousInstances": [
-    "https://yt.chocolatemoo53.com",
-    "https://inv.nadeko.net",
-    "https://invidious.nerdvpn.de",
-    "https://invidious.tiekoetter.com"
+    "https://yt.chocolatemoo53.com"
   ],
   "audiusApiBase": "https://api.audius.co/v1"
 }
