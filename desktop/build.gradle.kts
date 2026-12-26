@@ -7,7 +7,7 @@ plugins {
     id("org.jetbrains.compose")
 }
 
-val desktopVersion = "1.9.1"
+val desktopVersion = "1.9.2"
 val javafxVersion = "21.0.7"
 val osName = System.getProperty("os.name").lowercase()
 val osArch = System.getProperty("os.arch").lowercase()

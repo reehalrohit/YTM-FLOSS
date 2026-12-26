@@ -1,0 +1,123 @@
+name: Auto-Update Music Sources
+
+on:
+  schedule:
+    # Check daily at 03:00 UTC (08:30 IST)
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+    inputs:
+      force_release:
+        description: "Force a new patch release even if only minor source lists changed"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: auto-update-sources
+  cancel-in-progress: false
+
+jobs:
+  check-and-update:
+    name: Check & update sources
+    runs-on: ubuntu-latest
+    outputs:
+      should_release: ${{ steps.run.outputs.should_release }}
+      release_tag: ${{ steps.commit.outputs.release_tag }}
+
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Set up Python 3
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run source updater & verify Gradle compatibility
+        id: run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE_RELEASE: ${{ github.event.inputs.force_release == 'true' && '--force-release' || '' }}
+        run: |
+          python3 scripts/update-sources.py --verify-gradle --bump-release $FORCE_RELEASE
+
+      - name: Write job summary
+        if: always()
+        env:
+          CHANGED: ${{ steps.run.outputs.changed }}
+          SHOULD_RELEASE: ${{ steps.run.outputs.should_release }}
+          NEW_VERSION: ${{ steps.run.outputs.new_version }}
+          SUMMARY: ${{ steps.run.outputs.summary }}
+          EXTRACTOR_NOTE: ${{ steps.run.outputs.extractor_note }}
+        run: |
+          {
+            echo "### Auto-Update Music Sources"
+            echo "- **Changed**: \`${CHANGED:-false}\`"
+            echo "- **Release needed**: \`${SHOULD_RELEASE:-false}\`"
+            [ -n "$NEW_VERSION" ] && echo "- **New version**: \`v${NEW_VERSION}\`"
+            echo "- **Extractor check**: ${EXTRACTOR_NOTE:-n/a}"
+            echo "- **Summary**: ${SUMMARY:-n/a}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Commit, push, and tag when updated
+        id: commit
+        if: steps.run.outputs.changed == 'true'
+        env:
+          SHOULD_RELEASE: ${{ steps.run.outputs.should_release }}
+          NEW_VERSION: ${{ steps.run.outputs.new_version }}
+          SUMMARY: ${{ steps.run.outputs.summary }}
+        run: |
+          if git diff --quiet; then
+            echo "No tracked file diffs to commit."
+            echo "release_tag=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if [ "$SHOULD_RELEASE" = "true" ] && [ -n "$NEW_VERSION" ]; then
+            TAG="v${NEW_VERSION}"
+            git commit -m "chore(sources): auto-update music sources & release ${TAG}"
+            git tag "$TAG"
+            git push origin main
+            git push origin "$TAG"
+            echo "release_tag=$TAG" >> "$GITHUB_OUTPUT"
+          else
+            git commit -m "chore(sources): refresh live music source endpoints"
+            git push origin main
+            echo "release_tag=" >> "$GITHUB_OUTPUT"
+          fi
+
+  release-android:
+    name: Release Android APK (auto)
+    needs: check-and-update
+    if: needs.check-and-update.outputs.should_release == 'true' && needs.check-and-update.outputs.release_tag != ''
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.check-and-update.outputs.release_tag }}
+    secrets: inherit
+
+  release-desktop:
+    name: Release Desktop (PC) (auto)
+    needs: [ check-and-update, release-android ]
+    if: needs.check-and-update.outputs.should_release == 'true' && needs.check-and-update.outputs.release_tag != ''
+    uses: ./.github/workflows/release-desktop.yml
+    with:
+      tag: ${{ needs.check-and-update.outputs.release_tag }}
+      platforms: all
+    secrets: inherit
