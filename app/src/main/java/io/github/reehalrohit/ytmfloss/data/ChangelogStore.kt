@@ -16,8 +16,16 @@ object ChangelogData {
 
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
-            versionLabel = "v1.9.1",
+            versionLabel = "v1.9.2",
             tagLabel = "Latest",
+            changes = listOf(
+                "Live music source auto-refresh: app fetches healthy Piped, Invidious, and Audius endpoints from sources/sources.json with 6-hour caching and safe offline fallbacks.",
+                "Updated bundled Invidious fallback instances (added yt.chocolatemoo53.com and invidious.tiekoetter.com; removed stale privacyredirect entry).",
+                "Added daily automated source-updater & safe NewPipeExtractor compatibility checker that publishes signed releases automatically when needed."
+            )
+        ),
+        ChangelogRelease(
+            versionLabel = "v1.9.1",
             changes = listOf(
                 "Multi-source fallback chain (Piped, Invidious, Audius Open) and direct Audius discovery & playback.",
                 "Home UI upgrade: time-of-day greeting header, 2-column Speed Dial quick-play grid, and Open Music (Audius Trending) carousel.",

@@ -19,20 +19,98 @@ import java.util.concurrent.TimeUnit
 object MultiSourceResolver {
 
     val PIPED_INSTANCES = listOf(
+        "https://api.piped.private.coffee",
         "https://pipedapi.kavin.rocks",
-        "https://pipedapi.adminforge.de",
-        "https://api.piped.private.coffee"
+        "https://pipedapi.adminforge.de"
     )
 
     val INVIDIOUS_INSTANCES = listOf(
+        "https://yt.chocolatemoo53.com",
         "https://inv.nadeko.net",
         "https://invidious.nerdvpn.de",
-        "https://invidious.privacyredirect.com"
+        "https://invidious.tiekoetter.com"
     )
 
     const val AUDIUS_API_BASE = "https://api.audius.co/v1"
     const val AUDIUS_APP_NAME = "YTMFloss"
     const val AUDIUS_SCHEME = "audius://"
+    const val REMOTE_SOURCES_URL =
+        "https://raw.githubusercontent.com/reehalrohit/YTM-FLOSS/main/sources/sources.json"
+    private const val REMOTE_REFRESH_TTL_MS = 6L * 60L * 60L * 1000L
+
+    @Volatile
+    private var activePipedInstances: List<String> = PIPED_INSTANCES
+
+    @Volatile
+    private var activeInvidiousInstances: List<String> = INVIDIOUS_INSTANCES
+
+    @Volatile
+    private var activeAudiusApiBase: String = AUDIUS_API_BASE
+
+    @Volatile
+    private var lastRemoteRefreshMs: Long = 0L
+
+    data class RemoteSourcesConfig(
+        val pipedInstances: List<String>,
+        val invidiousInstances: List<String>,
+        val audiusApiBase: String?
+    )
+
+    fun currentPipedInstances(): List<String> = activePipedInstances
+    fun currentInvidiousInstances(): List<String> = activeInvidiousInstances
+    fun currentAudiusApiBase(): String = activeAudiusApiBase
+
+    /**
+     * Refreshes healthy Piped, Invidious, and Audius endpoints from the repository's
+     * auto-updated `sources/sources.json` registry (cached for 6 hours).
+     */
+    fun refreshRemoteSourcesIfStale(force: Boolean = false): Boolean {
+        val now = System.currentTimeMillis()
+        if (!force && lastRemoteRefreshMs > 0L && (now - lastRemoteRefreshMs) < REMOTE_REFRESH_TTL_MS) {
+            return false
+        }
+        val body = tryFetchJson(REMOTE_SOURCES_URL) ?: return false
+        val parsed = parseRemoteSourcesConfig(body) ?: return false
+        if (parsed.pipedInstances.isNotEmpty()) {
+            activePipedInstances = parsed.pipedInstances
+        }
+        if (parsed.invidiousInstances.isNotEmpty()) {
+            activeInvidiousInstances = parsed.invidiousInstances
+        }
+        if (!parsed.audiusApiBase.isNullOrBlank()) {
+            activeAudiusApiBase = parsed.audiusApiBase
+        }
+        lastRemoteRefreshMs = now
+        return true
+    }
+
+    internal fun parseRemoteSourcesConfig(jsonBody: String): RemoteSourcesConfig? = runCatching {
+        val root = JSONObject(jsonBody)
+        val piped = extractHttpsUrlList(root.optJSONArray("pipedInstances"))
+        val invidious = extractHttpsUrlList(root.optJSONArray("invidiousInstances"))
+        val audius = root.optString("audiusApiBase", "")
+            .trim()
+            .trimEnd('/')
+            .takeIf { it.startsWith("https://", ignoreCase = true) && it.toHttpUrlOrNull() != null }
+        if (piped.isEmpty() && invidious.isEmpty() && audius == null) return@runCatching null
+        RemoteSourcesConfig(
+            pipedInstances = piped,
+            invidiousInstances = invidious,
+            audiusApiBase = audius
+        )
+    }.getOrNull()
+
+    private fun extractHttpsUrlList(arr: JSONArray?): List<String> {
+        if (arr == null) return emptyList()
+        return buildList(arr.length()) {
+            for (i in 0 until arr.length()) {
+                val url = arr.optString(i, "").trim().trimEnd('/')
+                if (url.startsWith("https://", ignoreCase = true) && url.toHttpUrlOrNull() != null) {
+                    if (url !in this) add(url)
+                }
+            }
+        }
+    }
 
     private val client: OkHttpClient by lazy {
         OkHttpDownloader.getInstance().sharedClient.newBuilder()
@@ -60,7 +138,7 @@ object MultiSourceResolver {
         if (isAudiusUrl(url)) url.removePrefix(AUDIUS_SCHEME).trim().takeIf { it.isNotEmpty() } else null
 
     fun audiusStreamUrl(trackId: String): String =
-        "$AUDIUS_API_BASE/tracks/$trackId/stream?app_name=$AUDIUS_APP_NAME"
+        "$activeAudiusApiBase/tracks/$trackId/stream?app_name=$AUDIUS_APP_NAME"
 
     /**
      * Resolves a YouTube video ID via public federated Piped instances.
@@ -69,7 +147,7 @@ object MultiSourceResolver {
         videoId: String,
         quality: AudioQuality,
         excludeStreamUrls: Set<String> = emptySet(),
-        instances: List<String> = PIPED_INSTANCES
+        instances: List<String> = activePipedInstances
     ): SourceStreamResult? {
         if (videoId.isBlank()) return null
         for (base in instances) {
@@ -89,7 +167,7 @@ object MultiSourceResolver {
         videoId: String,
         quality: AudioQuality,
         excludeStreamUrls: Set<String> = emptySet(),
-        instances: List<String> = INVIDIOUS_INSTANCES
+        instances: List<String> = activeInvidiousInstances
     ): SourceStreamResult? {
         if (videoId.isBlank()) return null
         for (base in instances) {
@@ -139,7 +217,7 @@ object MultiSourceResolver {
     fun searchAudiusTracks(query: String, limit: Int = 20): List<TrackItem> {
         val clean = query.trim()
         if (clean.isEmpty()) return emptyList()
-        val url = "$AUDIUS_API_BASE/tracks/search".toHttpUrlOrNull()?.newBuilder()
+        val url = "$activeAudiusApiBase/tracks/search".toHttpUrlOrNull()?.newBuilder()
             ?.addQueryParameter("query", clean)
             ?.addQueryParameter("app_name", AUDIUS_APP_NAME)
             ?.build()
@@ -150,7 +228,7 @@ object MultiSourceResolver {
     }
 
     fun fetchAudiusTrending(limit: Int = 15): List<TrackItem> {
-        val url = "$AUDIUS_API_BASE/tracks/trending".toHttpUrlOrNull()?.newBuilder()
+        val url = "$activeAudiusApiBase/tracks/trending".toHttpUrlOrNull()?.newBuilder()
             ?.addQueryParameter("app_name", AUDIUS_APP_NAME)
             ?.addQueryParameter("time", "week")
             ?.build()

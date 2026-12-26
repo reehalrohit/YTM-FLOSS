@@ -96,4 +96,38 @@ class MultiSourceResolverTest {
         assertFalse(MultiSourceResolver.isGoodMatch(target, badDuration))
         assertFalse(MultiSourceResolver.isGoodMatch(target, badArtist))
     }
+
+    @Test
+    fun parsesRemoteSourcesConfigAndFiltersInvalidUrls() {
+        val json = """
+            {
+              "schemaVersion": 1,
+              "pipedInstances": [
+                "https://api.piped.private.coffee/",
+                "http://insecure.example.com",
+                "https://api.piped.private.coffee"
+              ],
+              "invidiousInstances": [
+                "https://yt.chocolatemoo53.com",
+                "not-a-url"
+              ],
+              "audiusApiBase": "https://api.audius.co/v1/"
+            }
+        """.trimIndent()
+
+        val parsed = MultiSourceResolver.parseRemoteSourcesConfig(json)
+        assertNotNull(parsed)
+        assertEquals(listOf("https://api.piped.private.coffee"), parsed!!.pipedInstances)
+        assertEquals(listOf("https://yt.chocolatemoo53.com"), parsed.invidiousInstances)
+        assertEquals("https://api.audius.co/v1", parsed.audiusApiBase)
+    }
+
+    @Test
+    fun rejectsEmptyOrInvalidRemoteSourcesConfig() {
+        assertEquals(null, MultiSourceResolver.parseRemoteSourcesConfig("{}"))
+        assertEquals(
+            null,
+            MultiSourceResolver.parseRemoteSourcesConfig("""{"pipedInstances":["http://bad"],"audiusApiBase":""}""")
+        )
+    }
 }

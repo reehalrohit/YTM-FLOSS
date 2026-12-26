@@ -495,6 +495,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             try {
                 val region = settingsStore.settings.value.region
                 launch(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        io.github.reehalrohit.ytmfloss.data.MultiSourceResolver.refreshRemoteSourcesIfStale()
+                    }
                     val trending = runCatching {
                         io.github.reehalrohit.ytmfloss.data.MultiSourceResolver.fetchAudiusTrending(12)
                     }.getOrDefault(emptyList())
