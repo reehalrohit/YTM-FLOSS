@@ -16,8 +16,17 @@ object ChangelogData {
 
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
-            versionLabel = "v1.9.0",
+            versionLabel = "v1.9.1",
             tagLabel = "Latest",
+            changes = listOf(
+                "Multi-source fallback chain (Piped, Invidious, Audius Open) and direct Audius discovery & playback.",
+                "Home UI upgrade: time-of-day greeting header, 2-column Speed Dial quick-play grid, and Open Music (Audius Trending) carousel.",
+                "FullScreenPlayer & MiniPlayer upgrade: layered radial glow, source/bitrate pill, frosted transport controls, and halo play button.",
+                "Swipe gestures & haptics across MiniPlayer, swipeable tilted artwork (with double-tap like), player tab bar, and track rows."
+            )
+        ),
+        ChangelogRelease(
+            versionLabel = "v1.9.0",
             changes = listOf(
                 "DJ Mode: one-tap smart queue blending that avoids back-to-back same artist tracks.",
                 "On-device Daily Mixes carousel on Home (Daily Mix 1, Daily Mix 2, Fresh Blend).",

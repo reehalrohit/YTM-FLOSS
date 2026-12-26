@@ -61,7 +61,7 @@ object DesktopLinks {
 }
 
 object DesktopUpdateChecker {
-    const val CURRENT_VERSION = "1.9.0"
+    const val CURRENT_VERSION = "1.9.1"
 
     fun isNewer(remoteVersion: String, currentVersion: String): Boolean {
         val r = remoteVersion.removePrefix("desktop-v").removePrefix("v").split(".").map { it.toIntOrNull() ?: 0 }

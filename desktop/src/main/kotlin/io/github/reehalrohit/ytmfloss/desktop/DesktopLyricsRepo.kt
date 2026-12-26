@@ -31,7 +31,7 @@ object DesktopLyricsRepo {
         val q = URLEncoder.encode("$artist $title".trim(), "UTF-8")
         val req = Request.Builder()
             .url("https://lrclib.net/api/search?q=$q")
-            .header("User-Agent", "YTM-Floss-Desktop/1.9.0")
+            .header("User-Agent", "YTM-Floss-Desktop/1.9.1")
             .build()
         DesktopHttpClient.sharedClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return@use null
@@ -54,7 +54,7 @@ object DesktopLyricsRepo {
         val q = URLEncoder.encode("$artist $title".trim(), "UTF-8")
         val req = Request.Builder()
             .url("https://api-lyrics.simpmusic.org/v1/search?q=$q")
-            .header("User-Agent", "YTM-Floss-Desktop/1.9.0")
+            .header("User-Agent", "YTM-Floss-Desktop/1.9.1")
             .build()
         DesktopHttpClient.sharedClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return@use null
@@ -73,7 +73,7 @@ object DesktopLyricsRepo {
         val q = URLEncoder.encode("$artist - $title".trim(), "UTF-8")
         val searchReq = Request.Builder()
             .url("https://lyrics.kugou.com/search?ver=1&man=yes&client=pc&keyword=$q")
-            .header("User-Agent", "YTM-Floss-Desktop/1.9.0")
+            .header("User-Agent", "YTM-Floss-Desktop/1.9.1")
             .build()
         val candidate = DesktopHttpClient.sharedClient.newCall(searchReq).execute().use { resp ->
             if (!resp.isSuccessful) return@use null
@@ -86,7 +86,7 @@ object DesktopLyricsRepo {
 
         val dlReq = Request.Builder()
             .url("https://lyrics.kugou.com/download?ver=1&client=pc&id=${candidate.first}&accesskey=${candidate.second}&fmt=lrc&charset=utf8")
-            .header("User-Agent", "YTM-Floss-Desktop/1.9.0")
+            .header("User-Agent", "YTM-Floss-Desktop/1.9.1")
             .build()
         DesktopHttpClient.sharedClient.newCall(dlReq).execute().use { resp ->
             if (!resp.isSuccessful) return@use null
@@ -104,7 +104,7 @@ object DesktopLyricsRepo {
         val encTitle = URLEncoder.encode(title, "UTF-8").replace("+", "%20")
         val req = Request.Builder()
             .url("https://api.lyrics.ovh/v1/$encArtist/$encTitle")
-            .header("User-Agent", "YTM-Floss-Desktop/1.9.0")
+            .header("User-Agent", "YTM-Floss-Desktop/1.9.1")
             .build()
         DesktopHttpClient.sharedClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return@use null
