@@ -16,7 +16,7 @@ object ChangelogData {
 
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
-            versionLabel = "v1.9.10",
+            versionLabel = "v1.9.11",
             tagLabel = "Latest",
             changes = listOf(
                 "Redesigned Android full-screen player with unified Audio/Video top bar, larger dynamic artwork with crossfade, and double-tap heart burst animation.",
@@ -24,7 +24,13 @@ object ChangelogData {
                 "Added true fullscreen landscape video overlay with auto-hiding controls and -10s/+10s seek.",
                 "Added queue upgrades: playing equalizer bars on active queue row, Save queue as playlist, and Clear upcoming.",
                 "Upgraded Android Equalizer to 10 canonical bands (32Hz–16kHz) matching Desktop with automatic migration from legacy 5-band settings.",
-                "Added Audio/Video playback toggle and embedded video playback on Desktop v1.9.10."
+                "Added Audio/Video playback toggle and embedded video playback on Desktop v1.9.11."
+            )
+        ),
+        ChangelogRelease(
+            versionLabel = "v1.9.10",
+            changes = listOf(
+                "Refreshed Invidious fallback instances (1 configured)."
             )
         ),
         ChangelogRelease(
