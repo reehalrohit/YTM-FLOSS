@@ -1,13 +1,17 @@
 name: Auto-Update Music Sources
 
 on:
+  push:
+    branches: [ "main" ]
+    paths:
+      - "sources/sources.json"
   schedule:
     # Check daily at 03:00 UTC (08:30 IST)
     - cron: "0 3 * * *"
   workflow_dispatch:
     inputs:
       force_release:
-        description: "Force a new patch release even if only minor source lists changed"
+        description: "Force a new patch release even if no sources changed"
         required: false
         default: false
         type: boolean
@@ -23,6 +27,7 @@ jobs:
   check-and-update:
     name: Check & update sources
     runs-on: ubuntu-latest
+    if: github.event_name != 'push' || !contains(github.event.head_commit.message, 'chore(sources):')
     outputs:
       should_release: ${{ steps.run.outputs.should_release }}
       release_tag: ${{ steps.commit.outputs.release_tag }}
@@ -34,30 +39,52 @@ jobs:
           ref: main
           fetch-depth: 0
 
+      - name: Check whether manual push already bumped version
+        id: gate
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            if git show --name-only --pretty="" HEAD | grep -qx "app/build.gradle.kts"; then
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              echo "Skipping: commit already modified app/build.gradle.kts."
+              exit 0
+            fi
+          fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+
       - name: Set up JDK 17
+        if: steps.gate.outputs.skip != 'true'
         uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 17
 
       - name: Set up Gradle
+        if: steps.gate.outputs.skip != 'true'
         uses: gradle/actions/setup-gradle@v6
 
       - name: Set up Python 3
+        if: steps.gate.outputs.skip != 'true'
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
       - name: Run source updater & verify Gradle compatibility
         id: run
+        if: steps.gate.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
           FORCE_RELEASE: ${{ github.event.inputs.force_release == 'true' && '--force-release' || '' }}
         run: |
-          python3 scripts/update-sources.py --verify-gradle --bump-release $FORCE_RELEASE
+          if [ "$EVENT_NAME" = "push" ]; then
+            python3 scripts/update-sources.py --sync-and-release --bump-release
+          else
+            python3 scripts/update-sources.py --verify-gradle --bump-release $FORCE_RELEASE
+          fi
 
       - name: Write job summary
-        if: always()
+        if: always() && steps.gate.outputs.skip != 'true'
         env:
           CHANGED: ${{ steps.run.outputs.changed }}
           SHOULD_RELEASE: ${{ steps.run.outputs.should_release }}
@@ -67,8 +94,9 @@ jobs:
         run: |
           {
             echo "### Auto-Update Music Sources"
+            echo "- **Trigger**: \`${{ github.event_name }}\`"
             echo "- **Changed**: \`${CHANGED:-false}\`"
-            echo "- **Release needed**: \`${SHOULD_RELEASE:-false}\`"
+            echo "- **Release triggered**: \`${SHOULD_RELEASE:-false}\`"
             [ -n "$NEW_VERSION" ] && echo "- **New version**: \`v${NEW_VERSION}\`"
             echo "- **Extractor check**: ${EXTRACTOR_NOTE:-n/a}"
             echo "- **Summary**: ${SUMMARY:-n/a}"
@@ -76,7 +104,7 @@ jobs:
 
       - name: Commit, push, and tag when updated
         id: commit
-        if: steps.run.outputs.changed == 'true'
+        if: steps.gate.outputs.skip != 'true' && steps.run.outputs.changed == 'true'
         env:
           SHOULD_RELEASE: ${{ steps.run.outputs.should_release }}
           NEW_VERSION: ${{ steps.run.outputs.new_version }}
@@ -92,7 +120,7 @@ jobs:
           git add -A
           if [ "$SHOULD_RELEASE" = "true" ] && [ -n "$NEW_VERSION" ]; then
             TAG="v${NEW_VERSION}"
-            git commit -m "chore(sources): auto-update music sources & release ${TAG}"
+            git commit -m "chore(sources): update music sources & release ${TAG}"
             git tag "$TAG"
             git push origin main
             git push origin "$TAG"

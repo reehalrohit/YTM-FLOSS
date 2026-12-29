@@ -461,7 +461,12 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true", help="Report changes without modifying files")
     parser.add_argument("--verify-gradle", action="store_true", help="Run Gradle unit tests after NewPipeExtractor bump")
     parser.add_argument("--bump-release", action="store_true", help="Bump Android/Desktop patch version when release is needed")
-    parser.add_argument("--force-release", action="store_true", help="Trigger version bump/release even for minor source updates")
+    parser.add_argument("--force-release", action="store_true", help="Trigger version bump/release even if no sources changed")
+    parser.add_argument(
+        "--sync-and-release",
+        action="store_true",
+        help="Sync MultiSourceResolver.kt from current sources/sources.json (without overwriting it) and bump a patch release",
+    )
     args = parser.parse_args()
 
     current = json.loads(SOURCES_JSON.read_text(encoding="utf-8"))
@@ -469,6 +474,42 @@ def main() -> int:
     old_inv: list[str] = list(current.get("invidiousInstances", []))
     old_audius: str = str(current.get("audiusApiBase", "https://api.audius.co/v1")).rstrip("/")
     old_np: str = read_current_newpipe_version()
+
+    if args.sync_and_release:
+        clean_piped = dedupe_https(old_piped)
+        clean_inv = dedupe_https(old_inv)
+        clean_audius = old_audius if old_audius.startswith("https://") else "https://api.audius.co/v1"
+        bullets = [
+            f"Synced updated music sources ({len(clean_piped)} Piped, {len(clean_inv)} Invidious, Audius Open) and released for all platforms."
+        ]
+        new_version = ""
+        if not args.dry_run:
+            update_kotlin_instance_lists(clean_piped, clean_inv, clean_audius)
+            if args.bump_release:
+                old_vc, old_ver = read_current_app_version()
+                new_vc = old_vc + 1
+                new_ver = bump_patch_version(old_ver)
+                apply_version_bump(old_vc, old_ver, new_vc, new_ver, bullets)
+                new_version = new_ver
+        summary = "; ".join(bullets)
+        print("mode=sync-and-release")
+        print(f"piped={clean_piped}")
+        print(f"invidious={clean_inv}")
+        print(f"audius={clean_audius}")
+        print("should_release=true")
+        if new_version:
+            print(f"new_version={new_version}")
+        print(f"summary={summary}")
+        write_github_outputs(
+            {
+                "changed": "true",
+                "should_release": "true",
+                "new_version": new_version,
+                "summary": summary,
+                "extractor_note": f"Manual source sync (NewPipeExtractor {old_np})",
+            }
+        )
+        return 0
 
     new_audius, audius_outage_switch = probe_audius(old_audius)
     new_piped, piped_live = probe_piped(old_piped)
@@ -504,13 +545,9 @@ def main() -> int:
     sources_changed = piped_changed or inv_changed or audius_changed
     any_changed = sources_changed or np_updated
 
-    # Release policy:
-    # - Always release when NewPipeExtractor upgrades cleanly (requires new APK/Desktop binary)
-    # - Always release when Audius gateway changed or all previously bundled Piped/Invidious instances are gone
-    # - Routine single-instance rotations only update sources/sources.json + main (live apps fetch it!)
-    piped_all_replaced = piped_live and piped_changed and not (set(old_piped) & set(new_piped))
-    inv_all_replaced = inv_live and inv_changed and not (set(old_inv) & set(new_inv))
-    should_release = args.force_release or np_updated or audius_outage_switch or piped_all_replaced or inv_all_replaced
+    # Always build and release a new version across all platforms whenever any source changes
+    # (or when force_release is explicitly requested).
+    should_release = any_changed or args.force_release
 
     bullets: list[str] = []
     if np_updated:
