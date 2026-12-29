@@ -23,6 +23,13 @@ enum class PlaybackMode(val label: String, val subtitle: String) {
     }
 }
 
+enum class ThemeCategory(val label: String) {
+    ALL("All"),
+    DARK("Dark"),
+    VIBRANT("Vibrant"),
+    SOFT("Soft")
+}
+
 enum class AppThemePreset(
     val label: String,
     val subtitle: String,
@@ -31,7 +38,8 @@ enum class AppThemePreset(
     val elevatedHex: Long,
     val accentHex: Long,
     val secondaryHex: Long,
-    val subtextHex: Long
+    val subtextHex: Long,
+    val category: ThemeCategory = ThemeCategory.DARK
 ) {
     OBSIDIAN(
         label = "Obsidian Glass",
@@ -41,7 +49,8 @@ enum class AppThemePreset(
         elevatedHex = 0xFF21212E,
         accentHex = 0xFFFF2E55,
         secondaryHex = 0xFFFF6B8A,
-        subtextHex = 0xFFA2A2B5
+        subtextHex = 0xFFA2A2B5,
+        category = ThemeCategory.DARK
     ),
     AMOLED(
         label = "AMOLED Black",
@@ -51,7 +60,74 @@ enum class AppThemePreset(
         elevatedHex = 0xFF16161A,
         accentHex = 0xFFFF2E55,
         secondaryHex = 0xFFFF6B8A,
-        subtextHex = 0xFFA2A2B5
+        subtextHex = 0xFFA2A2B5,
+        category = ThemeCategory.DARK
+    ),
+    MIDNIGHT_OCEAN(
+        label = "Midnight Ocean",
+        subtitle = "Deep navy & electric sky blue",
+        bgHex = 0xFF070D18,
+        surfaceHex = 0xFF0E1A2B,
+        elevatedHex = 0xFF16263E,
+        accentHex = 0xFF38BDF8,
+        secondaryHex = 0xFF7DD3FC,
+        subtextHex = 0xFFA8BDD6,
+        category = ThemeCategory.DARK
+    ),
+    EMERALD_FOREST(
+        label = "Emerald Forest",
+        subtitle = "Deep pine & crisp emerald mint",
+        bgHex = 0xFF07120E,
+        surfaceHex = 0xFF0E2119,
+        elevatedHex = 0xFF153126,
+        accentHex = 0xFF10B981,
+        secondaryHex = 0xFF6EE7B7,
+        subtextHex = 0xFFA7C9BC,
+        category = ThemeCategory.DARK
+    ),
+    NORD_SLATE(
+        label = "Nord Slate",
+        subtitle = "Arctic blue-grey & glacier ice",
+        bgHex = 0xFF0D1117,
+        surfaceHex = 0xFF161D27,
+        elevatedHex = 0xFF212B3A,
+        accentHex = 0xFF88C0D0,
+        secondaryHex = 0xFFB4D9E4,
+        subtextHex = 0xFFB0BDCC,
+        category = ThemeCategory.DARK
+    ),
+    SUNSET_AMBER(
+        label = "Sunset Amber",
+        subtitle = "Warm charcoal & golden amber",
+        bgHex = 0xFF150E08,
+        surfaceHex = 0xFF22170D,
+        elevatedHex = 0xFF322214,
+        accentHex = 0xFFF59E0B,
+        secondaryHex = 0xFFFCD34D,
+        subtextHex = 0xFFD7C2AA,
+        category = ThemeCategory.VIBRANT
+    ),
+    CYBER_CYAN(
+        label = "Cyber Cyan",
+        subtitle = "Obsidian teal & electric cyan",
+        bgHex = 0xFF061014,
+        surfaceHex = 0xFF0C1E26,
+        elevatedHex = 0xFF142E3A,
+        accentHex = 0xFF06B6D4,
+        secondaryHex = 0xFF67E8F9,
+        subtextHex = 0xFFA2C6D2,
+        category = ThemeCategory.VIBRANT
+    ),
+    ROYAL_GOLD(
+        label = "Royal Gold",
+        subtitle = "Rich ebony & champagne gold",
+        bgHex = 0xFF12100A,
+        surfaceHex = 0xFF1E1A10,
+        elevatedHex = 0xFF2C2618,
+        accentHex = 0xFFEAB308,
+        secondaryHex = 0xFFFDE047,
+        subtextHex = 0xFFD2C8AE,
+        category = ThemeCategory.VIBRANT
     ),
     SAKURA_BLOSSOM(
         label = "Sakura Blossom",
@@ -61,7 +137,8 @@ enum class AppThemePreset(
         elevatedHex = 0xFF331B2D,
         accentHex = 0xFFFF85B3,
         secondaryHex = 0xFFFFB7D5,
-        subtextHex = 0xFFD7B4C4
+        subtextHex = 0xFFD7B4C4,
+        category = ThemeCategory.SOFT
     ),
     ROSE_VELVET(
         label = "Rose Velvet",
@@ -71,7 +148,8 @@ enum class AppThemePreset(
         elevatedHex = 0xFF381F28,
         accentHex = 0xFFF472B6,
         secondaryHex = 0xFFFBCFE8,
-        subtextHex = 0xFFDFBBC8
+        subtextHex = 0xFFDFBBC8,
+        category = ThemeCategory.SOFT
     ),
     LAVENDER_DREAM(
         label = "Lavender Dream",
@@ -81,7 +159,8 @@ enum class AppThemePreset(
         elevatedHex = 0xFF2B1F3F,
         accentHex = 0xFFC084FC,
         secondaryHex = 0xFFE9D5FF,
-        subtextHex = 0xFFCABCE0
+        subtextHex = 0xFFCABCE0,
+        category = ThemeCategory.SOFT
     ),
     COTTON_CANDY(
         label = "Cotton Candy",
@@ -91,7 +170,8 @@ enum class AppThemePreset(
         elevatedHex = 0xFF2B2040,
         accentHex = 0xFFFF7EC8,
         secondaryHex = 0xFF67D2FF,
-        subtextHex = 0xFFD8C3DF
+        subtextHex = 0xFFD8C3DF,
+        category = ThemeCategory.VIBRANT
     ),
     SATIN_MAGENTA(
         label = "Satin Magenta",
@@ -101,7 +181,8 @@ enum class AppThemePreset(
         elevatedHex = 0xFF3E1A35,
         accentHex = 0xFFFF5CC8,
         secondaryHex = 0xFFFFA8DF,
-        subtextHex = 0xFFE5B8D8
+        subtextHex = 0xFFE5B8D8,
+        category = ThemeCategory.VIBRANT
     ),
     PLUM_ORCHID(
         label = "Plum Orchid",
@@ -111,7 +192,8 @@ enum class AppThemePreset(
         elevatedHex = 0xFF311C36,
         accentHex = 0xFFE879F9,
         secondaryHex = 0xFFF9A8D4,
-        subtextHex = 0xFFD8BFD9
+        subtextHex = 0xFFD8BFD9,
+        category = ThemeCategory.SOFT
     );
 
     companion object {
@@ -156,7 +238,8 @@ data class AppSettings(
     val playbackMode: PlaybackMode = PlaybackMode.AUDIO,
     val automixEnabled: Boolean = false,
     val lockScreenPlayerEnabled: Boolean = false,
-    val downloadQuality: AudioQuality = AudioQuality.HIGH
+    val downloadQuality: AudioQuality = AudioQuality.HIGH,
+    val customAccentHex: Long = 0L
 ) {
     val region: ChartRegion
         get() = SUPPORTED_REGIONS.firstOrNull { it.code == regionCode } ?: SUPPORTED_REGIONS.first()
@@ -299,6 +382,7 @@ class SettingsStore private constructor(context: Context) {
             raw = prefs.getString(KEY_THEME_PRESET, null),
             fallbackAmoled = amoledTheme
         )
+        val customAccentHex = prefs.getLong(KEY_CUSTOM_ACCENT_HEX, 0L)
         return AppSettings(
             regionCode = regionCode,
             audioQuality = audioQuality,
@@ -307,7 +391,7 @@ class SettingsStore private constructor(context: Context) {
             autoplayRelated = autoplay,
             dynamicColors = dynamicColors,
             skipSilence = skipSilence,
-            amoledTheme = themePreset == AppThemePreset.AMOLED,
+            amoledTheme = amoledTheme || themePreset == AppThemePreset.AMOLED,
             themePreset = themePreset,
             sponsorBlockEnabled = sponsorBlock,
             wifiOnlyDownloads = wifiOnly,
@@ -324,7 +408,8 @@ class SettingsStore private constructor(context: Context) {
             playbackMode = playbackMode,
             automixEnabled = automixEnabled,
             lockScreenPlayerEnabled = lockScreenPlayerEnabled,
-            downloadQuality = downloadQuality
+            downloadQuality = downloadQuality,
+            customAccentHex = customAccentHex
         )
     }
 
@@ -355,6 +440,7 @@ class SettingsStore private constructor(context: Context) {
             putBoolean(KEY_AUTOMIX_ENABLED, updated.automixEnabled)
             putBoolean(KEY_LOCK_SCREEN_PLAYER, updated.lockScreenPlayerEnabled)
             putString(KEY_DOWNLOAD_QUALITY, updated.downloadQuality.name)
+            putLong(KEY_CUSTOM_ACCENT_HEX, updated.customAccentHex)
         }
         _settings.value = updated
     }
@@ -390,21 +476,28 @@ class SettingsStore private constructor(context: Context) {
 
     fun setAmoledTheme(enabled: Boolean) {
         val current = _settings.value
-        val nextPreset = when {
-            enabled -> AppThemePreset.AMOLED
-            current.themePreset == AppThemePreset.AMOLED -> AppThemePreset.OBSIDIAN
-            else -> current.themePreset
+        // Preserve the user's chosen accent preset when toggling pure-black AMOLED overlay.
+        val nextPreset = if (!enabled && current.themePreset == AppThemePreset.AMOLED) {
+            AppThemePreset.OBSIDIAN
+        } else {
+            current.themePreset
         }
         persistAndEmit(current.copy(amoledTheme = enabled, themePreset = nextPreset))
     }
 
     fun setThemePreset(preset: AppThemePreset) {
-        persistAndEmit(
-            _settings.value.copy(
-                themePreset = preset,
-                amoledTheme = preset == AppThemePreset.AMOLED
-            )
-        )
+        val current = _settings.value
+        val nextAmoled = when {
+            preset == AppThemePreset.AMOLED -> true
+            current.themePreset == AppThemePreset.AMOLED -> false
+            else -> current.amoledTheme
+        }
+        persistAndEmit(current.copy(themePreset = preset, amoledTheme = nextAmoled))
+    }
+
+    fun setCustomAccentHex(argbHex: Long) {
+        val normalized = if ((argbHex and 0x00FFFFFFL) == 0L) 0L else (argbHex or 0xFF000000L)
+        persistAndEmit(_settings.value.copy(customAccentHex = normalized))
     }
 
     fun setSponsorBlockEnabled(enabled: Boolean) {
@@ -482,6 +575,7 @@ class SettingsStore private constructor(context: Context) {
         private const val KEY_SKIP_SILENCE = "skip_silence"
         private const val KEY_AMOLED_THEME = "amoled_theme"
         private const val KEY_THEME_PRESET = "theme_preset"
+        private const val KEY_CUSTOM_ACCENT_HEX = "custom_accent_hex"
         private const val KEY_SPONSOR_BLOCK = "sponsor_block_enabled"
         private const val KEY_WIFI_ONLY_DOWNLOADS = "wifi_only_downloads"
         private const val KEY_AUDIO_OFFLOAD = "audio_offload_enabled"

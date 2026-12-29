@@ -2,6 +2,7 @@ package io.github.reehalrohit.ytmfloss.desktop
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -89,15 +90,26 @@ fun YtmFlossDesktopApp(
     }
 
     val activeTheme = library.settings.effectiveThemePreset()
-    var dynamicAccentRgb by remember { mutableStateOf(0xFF0033) }
-    val accentColor = if (library.settings.dynamicColors && !(ecoActive && library.settings.ecoPauseDecorations)) {
-        rgbToComposeColor(dynamicAccentRgb)
-    } else Color(activeTheme.accentHex)
+    val activePalette = DesktopThemeHelper.resolve(
+        preset = activeTheme,
+        amoledOverlay = library.settings.amoledTheme,
+        customAccentHex = library.settings.customAccentHex
+    )
+    var dynamicAccentRgb by remember { mutableStateOf<Int?>(null) }
+    val useDynamicAccent = library.settings.dynamicColors &&
+        dynamicAccentRgb != null &&
+        !(ecoActive && library.settings.ecoPauseDecorations)
+    val activeAccentRgb = if (useDynamicAccent) {
+        dynamicAccentRgb!!
+    } else {
+        (activePalette.accentHex and 0x00FFFFFFL).toInt()
+    }
+    val accentColor = rgbToComposeColor(activeAccentRgb)
 
-    val bgColor = Color(activeTheme.bgHex)
-    val sidebarColor = Color(activeTheme.sidebarHex)
-    val surfaceColor = Color(activeTheme.surfaceHex)
-    val elevatedColor = Color(activeTheme.elevatedHex)
+    val bgColor = Color(activePalette.bgHex)
+    val sidebarColor = Color(activePalette.sidebarHex)
+    val surfaceColor = Color(activePalette.surfaceHex)
+    val elevatedColor = Color(activePalette.elevatedHex)
 
     var page by remember { mutableStateOf(DesktopPage.HOME) }
     var libraryTab by remember { mutableStateOf(0) } // 0=Liked, 1=History, 2=Playlists, 3=Downloads, 4=Local
@@ -983,7 +995,7 @@ fun YtmFlossDesktopApp(
                                 surfaceColor = surfaceColor,
                                 elevatedColor = elevatedColor,
                                 accentColor = accentColor,
-                                accentRgb = if (library.settings.dynamicColors) dynamicAccentRgb else 0xFF0033,
+                                accentRgb = activeAccentRgb,
                                 onCreatePlaylist = { showCreatePlaylist = true },
                                 onRenamePlaylist = { renamePlaylistTarget = it },
                                 onExportPlaylist = { exportPlaylistTarget = it },
@@ -1030,7 +1042,7 @@ fun YtmFlossDesktopApp(
                                 onSaveWrappedPng = {
                                     val f = chooseSaveFile("Save Mini Wrapped Card", "ytm-floss-wrapped.png", "PNG Image (*.png)", "png")
                                     if (f != null) {
-                                        val ok = DesktopShareCards.saveStatsCard(statsSummary, if (library.settings.dynamicColors) dynamicAccentRgb else 0xFF0033, f)
+                                        val ok = DesktopShareCards.saveStatsCard(statsSummary, activeAccentRgb, f)
                                         showMessage(if (ok) "Saved stats card to ${f.name}" else "Failed to save stats card")
                                     }
                                 },
@@ -1209,7 +1221,7 @@ fun YtmFlossDesktopApp(
                             val t = currentTrack ?: return@RightPanel
                             val f = chooseSaveFile("Save Lyric Quote Card", "ytm-floss-lyrics.png", "PNG Image (*.png)", "png")
                             if (f != null) {
-                                val ok = DesktopShareCards.saveLyricCard(t, lines, if (library.settings.dynamicColors) dynamicAccentRgb else 0xFF0033, f)
+                                val ok = DesktopShareCards.saveLyricCard(t, lines, activeAccentRgb, f)
                                 showMessage(if (ok) "Saved lyric card to ${f.name}" else "Failed to save lyric card")
                             }
                         },
@@ -2689,55 +2701,280 @@ private fun SettingsView(
         }
         item {
             SettingsCard("Appearance & Lyrics", surfaceColor) {
-                Text("Theme", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                val activePreset = settings.effectiveThemePreset()
+                var themeCategory by remember { mutableStateOf("All") }
+                var accentHexInput by remember(settings.customAccentHex) {
+                    mutableStateOf(
+                        if ((settings.customAccentHex and 0x00FFFFFFL) != 0L) {
+                            DesktopThemeHelper.formatHexColor(settings.customAccentHex)
+                        } else ""
+                    )
+                }
+                var accentHexError by remember { mutableStateOf(false) }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text("Theme Studio", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        val summary = buildString {
+                            append(activePreset.label)
+                            if (settings.amoledTheme && activePreset != DesktopThemePreset.AMOLED) append(" • AMOLED")
+                            if ((settings.customAccentHex and 0x00FFFFFFL) != 0L) {
+                                append(" • ")
+                                append(DesktopThemeHelper.formatHexColor(settings.customAccentHex))
+                            }
+                        }
+                        Text(summary, color = TextSecondary, fontSize = 11.sp)
+                    }
+                    TextButton(
+                        onClick = {
+                            onUpdate(
+                                settings.copy(
+                                    themePreset = DesktopThemePreset.OBSIDIAN,
+                                    amoledTheme = false,
+                                    customAccentHex = 0L
+                                )
+                            )
+                            accentHexError = false
+                        }
+                    ) {
+                        Text("Reset", color = TextSecondary, fontSize = 12.sp)
+                    }
+                }
+
+                // Category chips
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DesktopThemeHelper.CATEGORIES.forEach { cat ->
+                        val active = cat == themeCategory
+                        val count = if (cat == "All") DesktopThemePreset.entries.size
+                        else DesktopThemePreset.entries.count { it.category == cat }
+                        val accArgb = 0xFF000000L or
+                            (((accentColor.red * 255f).toLong() and 0xFFL) shl 16) or
+                            (((accentColor.green * 255f).toLong() and 0xFFL) shl 8) or
+                            ((accentColor.blue * 255f).toLong() and 0xFFL)
+                        val chipOnAccent = Color(DesktopThemeHelper.onColorHex(accArgb))
+                        Surface(
+                            color = if (active) accentColor else Color.White.copy(alpha = 0.08f),
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable { themeCategory = cat }
+                        ) {
+                            Text(
+                                text = "$cat ($count)",
+                                color = if (active) chipOnAccent else Color.White.copy(alpha = 0.85f),
+                                fontSize = 11.sp,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+
+                val shownPresets = remember(themeCategory) {
+                    if (themeCategory == "All") DesktopThemePreset.entries
+                    else DesktopThemePreset.entries.filter { it.category == themeCategory }
+                }
+
+                @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    shownPresets.forEach { preset ->
+                        val selected = preset == activePreset
+                        val resolved = DesktopThemeHelper.resolve(
+                            preset = preset,
+                            amoledOverlay = settings.amoledTheme,
+                            customAccentHex = if (selected) settings.customAccentHex else 0L
+                        )
+                        val pBg = Color(resolved.bgHex)
+                        val pSide = Color(resolved.sidebarHex)
+                        val pSurf = Color(resolved.surfaceHex)
+                        val pAcc = Color(resolved.accentHex)
+                        val pOnAcc = Color(resolved.onAccentHex)
+                        val pSec = Color(resolved.secondaryHex)
+
+                        Column(
+                            modifier = Modifier
+                                .width(156.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(pBg)
+                                .border(
+                                    width = if (selected) 2.dp else 1.dp,
+                                    color = if (selected) pAcc else Color.White.copy(alpha = 0.14f),
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .clickable {
+                                    val nextAmoled = when {
+                                        preset == DesktopThemePreset.AMOLED -> true
+                                        settings.themePreset == DesktopThemePreset.AMOLED -> false
+                                        else -> settings.amoledTheme
+                                    }
+                                    onUpdate(settings.copy(themePreset = preset, amoledTheme = nextAmoled))
+                                }
+                                .padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            // Mini Desktop window mockup (sidebar + content + accent bar)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(34.dp)
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(pSurf),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(modifier = Modifier.width(18.dp).fillMaxHeight().background(pSide))
+                                Row(
+                                    modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Box(Modifier.fillMaxWidth(0.85f).height(4.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.85f)))
+                                        Box(Modifier.fillMaxWidth(0.55f).height(3.dp).clip(RoundedCornerShape(50)).background(pSec.copy(alpha = 0.85f)))
+                                    }
+                                    Box(
+                                        modifier = Modifier.size(16.dp).clip(CircleShape).background(pAcc),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Rounded.PlayArrow, null, tint = pOnAcc, modifier = Modifier.size(11.dp))
+                                    }
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(preset.label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                    Text(preset.category, color = TextSecondary, fontSize = 9.sp)
+                                }
+                                if (selected) {
+                                    Box(
+                                        modifier = Modifier.size(16.dp).clip(CircleShape).background(pAcc),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Rounded.Check, null, tint = pOnAcc, modifier = Modifier.size(11.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Custom Accent Color dots + hex input
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Custom Accent", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    if ((settings.customAccentHex and 0x00FFFFFFL) != 0L) {
+                        Text(
+                            text = "Use preset default",
+                            color = accentColor,
+                            fontSize = 11.sp,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable {
+                                    onUpdate(settings.copy(customAccentHex = 0L))
+                                    accentHexError = false
+                                }
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
                 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
                 androidx.compose.foundation.layout.FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val activePreset = settings.effectiveThemePreset()
-                    DesktopThemePreset.entries.forEach { preset ->
-                        val selected = preset == activePreset
-                        FilterChip(
-                            selected = selected,
-                            onClick = {
-                                onUpdate(
-                                    settings.copy(
-                                        themePreset = preset,
-                                        amoledTheme = preset == DesktopThemePreset.AMOLED
-                                    )
+                    DesktopThemeHelper.CURATED_ACCENTS.forEach { dotHex ->
+                        val isSelected = (settings.customAccentHex and 0x00FFFFFFL) == (dotHex and 0x00FFFFFFL)
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(Color(dotHex))
+                                .border(
+                                    width = if (isSelected) 2.dp else 1.dp,
+                                    color = if (isSelected) Color.White else Color.White.copy(alpha = 0.25f),
+                                    shape = CircleShape
                                 )
-                            },
-                            label = { Text(preset.label, fontSize = 12.sp) },
-                            leadingIcon = {
-                                Row(horizontalArrangement = Arrangement.spacedBy((-4).dp)) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(12.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(preset.accentHex))
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .size(12.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(preset.secondaryHex))
-                                    )
-                                }
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = Color(preset.accentHex).copy(alpha = 0.25f),
-                                selectedLabelColor = Color.White
-                            )
-                        )
+                                .clickable {
+                                    onUpdate(settings.copy(customAccentHex = dotHex))
+                                    accentHexError = false
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isSelected) {
+                                Icon(
+                                    Icons.Rounded.Check,
+                                    null,
+                                    tint = Color(DesktopThemeHelper.onColorHex(dotHex)),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
                     }
                 }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = accentHexInput,
+                        onValueChange = {
+                            accentHexInput = it.take(9)
+                            accentHexError = false
+                        },
+                        placeholder = { Text("#38BDF8", fontSize = 12.sp) },
+                        isError = accentHexError,
+                        singleLine = true,
+                        modifier = Modifier.width(150.dp)
+                    )
+                    Button(
+                        onClick = {
+                            val parsed = DesktopThemeHelper.parseHexColor(accentHexInput)
+                            if (parsed != null) {
+                                onUpdate(settings.copy(customAccentHex = parsed))
+                                accentHexError = false
+                            } else {
+                                accentHexError = true
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = accentColor,
+                            contentColor = Color(
+                                DesktopThemeHelper.onColorHex(
+                                    0xFF000000L or
+                                        (((accentColor.red * 255f).toLong() and 0xFFL) shl 16) or
+                                        (((accentColor.green * 255f).toLong() and 0xFFL) shl 8) or
+                                        ((accentColor.blue * 255f).toLong() and 0xFFL)
+                                )
+                            )
+                        )
+                    ) {
+                        Text("Apply", fontSize = 12.sp)
+                    }
+                    if (accentHexError) {
+                        Text("Invalid hex (use #RRGGBB)", color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
+                    }
+                }
+
                 ToggleRow("Dynamic accent colors from album art", settings.dynamicColors) { onUpdate(settings.copy(dynamicColors = it)) }
-                ToggleRow("Pure Black AMOLED theme", settings.amoledTheme) { enabled ->
-                    val nextPreset = when {
-                        enabled -> DesktopThemePreset.AMOLED
-                        settings.themePreset == DesktopThemePreset.AMOLED -> DesktopThemePreset.OBSIDIAN
-                        else -> settings.themePreset
+                ToggleRow("AMOLED True Black overlay (keeps your accent)", settings.amoledTheme) { enabled ->
+                    val nextPreset = if (!enabled && settings.themePreset == DesktopThemePreset.AMOLED) {
+                        DesktopThemePreset.OBSIDIAN
+                    } else {
+                        settings.themePreset
                     }
                     onUpdate(settings.copy(amoledTheme = enabled, themePreset = nextPreset))
                 }

@@ -201,16 +201,23 @@ enum class DesktopThemePreset(
     val surfaceHex: Long,
     val elevatedHex: Long,
     val accentHex: Long,
-    val secondaryHex: Long
+    val secondaryHex: Long,
+    val category: String = "Dark"
 ) {
-    OBSIDIAN("Obsidian Glass", 0xFF0B0B0F, 0xFF121218, 0xFF181820, 0xFF22222C, 0xFFFF0033, 0xFFFF6B8A),
-    AMOLED("AMOLED Black", 0xFF000000, 0xFF050507, 0xFF0E0E12, 0xFF16161C, 0xFFFF0033, 0xFFFF6B8A),
-    SAKURA_BLOSSOM("Sakura Blossom", 0xFF170C14, 0xFF1E0F1A, 0xFF241320, 0xFF331B2D, 0xFFFF85B3, 0xFFFFB7D5),
-    ROSE_VELVET("Rose Velvet", 0xFF190D12, 0xFF211117, 0xFF28151C, 0xFF381F28, 0xFFF472B6, 0xFFFBCFE8),
-    LAVENDER_DREAM("Lavender Dream", 0xFF120D1B, 0xFF181123, 0xFF1D152B, 0xFF2B1F3F, 0xFFC084FC, 0xFFE9D5FF),
-    COTTON_CANDY("Cotton Candy", 0xFF120D1C, 0xFF181124, 0xFF1D152B, 0xFF2B2040, 0xFFFF7EC8, 0xFF67D2FF),
-    SATIN_MAGENTA("Satin Magenta", 0xFF1B0917, 0xFF230D1E, 0xFF2B1125, 0xFF3E1A35, 0xFFFF5CC8, 0xFFFFA8DF),
-    PLUM_ORCHID("Plum Orchid", 0xFF140B16, 0xFF1B0F1E, 0xFF221325, 0xFF311C36, 0xFFE879F9, 0xFFF9A8D4);
+    OBSIDIAN("Obsidian Glass", 0xFF0B0B0F, 0xFF121218, 0xFF181820, 0xFF22222C, 0xFFFF0033, 0xFFFF6B8A, "Dark"),
+    AMOLED("AMOLED Black", 0xFF000000, 0xFF050507, 0xFF0E0E12, 0xFF16161C, 0xFFFF0033, 0xFFFF6B8A, "Dark"),
+    MIDNIGHT_OCEAN("Midnight Ocean", 0xFF070D18, 0xFF0B1322, 0xFF0E1A2B, 0xFF16263E, 0xFF38BDF8, 0xFF7DD3FC, "Dark"),
+    EMERALD_FOREST("Emerald Forest", 0xFF07120E, 0xFF0B1A14, 0xFF0E2119, 0xFF153126, 0xFF10B981, 0xFF6EE7B7, "Dark"),
+    NORD_SLATE("Nord Slate", 0xFF0D1117, 0xFF121821, 0xFF161D27, 0xFF212B3A, 0xFF88C0D0, 0xFFB4D9E4, "Dark"),
+    SUNSET_AMBER("Sunset Amber", 0xFF150E08, 0xFF1C130B, 0xFF22170D, 0xFF322214, 0xFFF59E0B, 0xFFFCD34D, "Vibrant"),
+    CYBER_CYAN("Cyber Cyan", 0xFF061014, 0xFF09171E, 0xFF0C1E26, 0xFF142E3A, 0xFF06B6D4, 0xFF67E8F9, "Vibrant"),
+    ROYAL_GOLD("Royal Gold", 0xFF12100A, 0xFF18150D, 0xFF1E1A10, 0xFF2C2618, 0xFFEAB308, 0xFFFDE047, "Vibrant"),
+    SAKURA_BLOSSOM("Sakura Blossom", 0xFF170C14, 0xFF1E0F1A, 0xFF241320, 0xFF331B2D, 0xFFFF85B3, 0xFFFFB7D5, "Soft"),
+    ROSE_VELVET("Rose Velvet", 0xFF190D12, 0xFF211117, 0xFF28151C, 0xFF381F28, 0xFFF472B6, 0xFFFBCFE8, "Soft"),
+    LAVENDER_DREAM("Lavender Dream", 0xFF120D1B, 0xFF181123, 0xFF1D152B, 0xFF2B1F3F, 0xFFC084FC, 0xFFE9D5FF, "Soft"),
+    COTTON_CANDY("Cotton Candy", 0xFF120D1C, 0xFF181124, 0xFF1D152B, 0xFF2B2040, 0xFFFF7EC8, 0xFF67D2FF, "Vibrant"),
+    SATIN_MAGENTA("Satin Magenta", 0xFF1B0917, 0xFF230D1E, 0xFF2B1125, 0xFF3E1A35, 0xFFFF5CC8, 0xFFFFA8DF, "Vibrant"),
+    PLUM_ORCHID("Plum Orchid", 0xFF140B16, 0xFF1B0F1E, 0xFF221325, 0xFF311C36, 0xFFE879F9, 0xFFF9A8D4, "Soft");
 
     companion object {
         fun fromStored(raw: String?, fallbackAmoled: Boolean = false): DesktopThemePreset {
@@ -237,6 +244,7 @@ data class DesktopSettings(
     val dynamicColors: Boolean = true,
     val amoledTheme: Boolean = false,
     val themePreset: DesktopThemePreset = DesktopThemePreset.OBSIDIAN,
+    val customAccentHex: Long = 0L,
     val sponsorBlockEnabled: Boolean = false,
     val hideExplicit: Boolean = false,
     val romanizeLyrics: Boolean = false,

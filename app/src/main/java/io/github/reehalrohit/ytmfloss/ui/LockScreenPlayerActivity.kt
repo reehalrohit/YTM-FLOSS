@@ -116,7 +116,12 @@ class LockScreenPlayerActivity : ComponentActivity() {
 
         val settingsStore = SettingsStore.getInstance(this)
         val libraryStore = LibraryStore(this)
-        applyAppTheme(settingsStore.settings.value.effectiveThemePreset())
+        val initialSettings = settingsStore.settings.value
+        applyAppTheme(
+            preset = initialSettings.effectiveThemePreset(),
+            amoledOverlay = initialSettings.amoledTheme,
+            customAccentHex = initialSettings.customAccentHex
+        )
 
         setContent {
             MaterialTheme(colorScheme = activeColorScheme()) {
@@ -126,8 +131,12 @@ class LockScreenPlayerActivity : ComponentActivity() {
                 val likedTracks by libraryStore.likedTracksFlow.collectAsStateWithLifecycle(initialValue = emptyList())
                 val likedUrls = remember(likedTracks) { likedTracks.map { it.url }.toSet() }
 
-                LaunchedEffect(settings.themePreset, settings.amoledTheme) {
-                    applyAppTheme(settings.effectiveThemePreset())
+                LaunchedEffect(settings.themePreset, settings.amoledTheme, settings.customAccentHex) {
+                    applyAppTheme(
+                        preset = settings.effectiveThemePreset(),
+                        amoledOverlay = settings.amoledTheme,
+                        customAccentHex = settings.customAccentHex
+                    )
                 }
 
                 // Close cleanly if playback stops completely and there is no active track
