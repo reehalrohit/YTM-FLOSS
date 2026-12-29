@@ -155,7 +155,8 @@ data class AppSettings(
     val floatingLyricsEnabled: Boolean = false,
     val playbackMode: PlaybackMode = PlaybackMode.AUDIO,
     val automixEnabled: Boolean = false,
-    val lockScreenPlayerEnabled: Boolean = false
+    val lockScreenPlayerEnabled: Boolean = false,
+    val downloadQuality: AudioQuality = AudioQuality.HIGH
 ) {
     val region: ChartRegion
         get() = SUPPORTED_REGIONS.firstOrNull { it.code == regionCode } ?: SUPPORTED_REGIONS.first()
@@ -291,6 +292,9 @@ class SettingsStore private constructor(context: Context) {
         val playbackMode = PlaybackMode.fromStored(prefs.getString(KEY_PLAYBACK_MODE, null))
         val automixEnabled = prefs.getBoolean(KEY_AUTOMIX_ENABLED, false)
         val lockScreenPlayerEnabled = prefs.getBoolean(KEY_LOCK_SCREEN_PLAYER, false)
+        val downloadQuality = AudioQuality.entries.firstOrNull {
+            it.name == prefs.getString(KEY_DOWNLOAD_QUALITY, AudioQuality.HIGH.name)
+        } ?: AudioQuality.HIGH
         val themePreset = AppThemePreset.fromStored(
             raw = prefs.getString(KEY_THEME_PRESET, null),
             fallbackAmoled = amoledTheme
@@ -319,7 +323,8 @@ class SettingsStore private constructor(context: Context) {
             floatingLyricsEnabled = floatingLyrics,
             playbackMode = playbackMode,
             automixEnabled = automixEnabled,
-            lockScreenPlayerEnabled = lockScreenPlayerEnabled
+            lockScreenPlayerEnabled = lockScreenPlayerEnabled,
+            downloadQuality = downloadQuality
         )
     }
 
@@ -349,6 +354,7 @@ class SettingsStore private constructor(context: Context) {
             putString(KEY_PLAYBACK_MODE, updated.playbackMode.name)
             putBoolean(KEY_AUTOMIX_ENABLED, updated.automixEnabled)
             putBoolean(KEY_LOCK_SCREEN_PLAYER, updated.lockScreenPlayerEnabled)
+            putString(KEY_DOWNLOAD_QUALITY, updated.downloadQuality.name)
         }
         _settings.value = updated
     }
@@ -461,6 +467,10 @@ class SettingsStore private constructor(context: Context) {
         persistAndEmit(_settings.value.copy(lockScreenPlayerEnabled = enabled))
     }
 
+    fun setDownloadQuality(quality: AudioQuality) {
+        persistAndEmit(_settings.value.copy(downloadQuality = quality))
+    }
+
     companion object {
         private const val PREFS_NAME = "ytm_floss_settings"
         private const val KEY_REGION = "region_code"
@@ -487,6 +497,7 @@ class SettingsStore private constructor(context: Context) {
         private const val KEY_PLAYBACK_MODE = "playback_mode"
         private const val KEY_AUTOMIX_ENABLED = "automix_enabled"
         private const val KEY_LOCK_SCREEN_PLAYER = "lock_screen_player_enabled"
+        private const val KEY_DOWNLOAD_QUALITY = "download_quality"
 
         @Volatile
         private var instance: SettingsStore? = null

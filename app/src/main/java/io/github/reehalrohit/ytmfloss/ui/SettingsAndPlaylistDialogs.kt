@@ -55,6 +55,7 @@ fun SettingsSheet(
     onSelectRegion: (String) -> Unit,
     onSelectAudioQuality: (AudioQuality) -> Unit,
     onSelectMobileAudioQuality: (AudioQuality) -> Unit,
+    onSelectDownloadQuality: (AudioQuality) -> Unit = {},
     onSelectPlaybackMode: (PlaybackMode) -> Unit = {},
     onToggleAutomix: (Boolean) -> Unit = {},
     onChangeCrossfadeSeconds: (Int) -> Unit,
@@ -94,6 +95,7 @@ fun SettingsSheet(
     var showRegionPicker by remember { mutableStateOf(false) }
     var showQualityPicker by remember { mutableStateOf(false) }
     var showMobileQualityPicker by remember { mutableStateOf(false) }
+    var showDownloadQualityPicker by remember { mutableStateOf(false) }
     var showPlaybackModePicker by remember { mutableStateOf(false) }
     var showStorageLimitPicker by remember { mutableStateOf(false) }
     var showThemePicker by remember { mutableStateOf(false) }
@@ -145,6 +147,12 @@ fun SettingsSheet(
                 title = "Mobile Data Audio Quality",
                 subtitle = settings.mobileAudioQuality.label,
                 onClick = { showMobileQualityPicker = true }
+            )
+            SettingsRow(
+                icon = Icons.Rounded.Download,
+                title = "Download Audio Quality",
+                subtitle = "${settings.downloadQuality.label} • Used for offline saves",
+                onClick = { showDownloadQualityPicker = true }
             )
             SettingsRow(
                 icon = if (settings.playbackMode == PlaybackMode.VIDEO) Icons.Rounded.OndemandVideo else Icons.Rounded.MusicNote,
@@ -774,6 +782,48 @@ fun SettingsSheet(
             },
             confirmButton = {
                 TextButton(onClick = { showMobileQualityPicker = false }) {
+                    Text(stringResource(R.string.action_close), color = YtmSubtext)
+                }
+            }
+        )
+    }
+
+    if (showDownloadQualityPicker) {
+        AlertDialog(
+            onDismissRequest = { showDownloadQualityPicker = false },
+            containerColor = YtmSurfaceElevated,
+            title = { Text("Download Audio Quality", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AudioQuality.entries.forEach { quality ->
+                        val selected = quality == settings.downloadQuality
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) YtmAccent.copy(alpha = 0.25f) else YtmSurface)
+                                .clickable(role = Role.Button) {
+                                    onSelectDownloadQuality(quality)
+                                    showDownloadQualityPicker = false
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = quality.label,
+                                color = if (selected) YtmAccent else Color.White,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (selected) {
+                                Icon(Icons.Rounded.Check, null, tint = YtmAccent, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showDownloadQualityPicker = false }) {
                     Text(stringResource(R.string.action_close), color = YtmSubtext)
                 }
             }

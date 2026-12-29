@@ -104,6 +104,10 @@ class DesktopCoreTest {
         assertEquals(7, decoded.settings.crossfadeSeconds)
         assertEquals(9, DesktopAutomixMath.computeCrossfadeSeconds("Club Remix", 220_000L, "Dance Mix", 220_000L, 0, true))
         assertEquals(7, DesktopAutomixMath.computeCrossfadeSeconds("Track A", 220_000L, "Track B", 220_000L, 7, false))
+        assertEquals("Diljit - Lover.m4a", DesktopDownloadPolicy.sanitizeFileName("Diljit", "Lover", "m4a"))
+        assertTrue(DesktopDownloadPolicy.isRetryableHttpCode(503))
+        assertFalse(DesktopDownloadPolicy.isTransferComplete(50L, 200L))
+        assertTrue(DesktopDownloadPolicy.isTransferComplete(200L, 200L))
     }
 
     @Test

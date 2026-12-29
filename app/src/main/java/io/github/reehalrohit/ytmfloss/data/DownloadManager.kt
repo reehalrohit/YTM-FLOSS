@@ -1,13 +1,18 @@
 package io.github.reehalrohit.ytmfloss.data
 
+import android.content.ContentValues
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -32,22 +37,23 @@ class DownloadManager private constructor(context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val repository by lazy { YtMusicRepository() }
     private val libraryStore by lazy { LibraryStore(appContext) }
+    private val lyricsRepo by lazy { LyricsRepository() }
     private val downloadsDir: File = File(appContext.filesDir, "downloads").apply {
         mkdirs()
     }
 
-    init {
-        scope.launch {
-            runCatching {
-                downloadsDir.listFiles { f -> f.name.endsWith(".part") }?.forEach { it.delete() }
-            }
-        }
-    }
-
     private val activeJobs = mutableMapOf<String, Job>()
+    private val failedTrackItems = mutableMapOf<String, TrackItem>()
+
     private val _progress = MutableStateFlow<Map<String, Int>>(emptyMap())
     /** Map of trackUrl -> percentage (0..100), or -1 while resolving stream URL. */
     val progress: StateFlow<Map<String, Int>> = _progress.asStateFlow()
+
+    private val _activeTransfers = MutableStateFlow<Map<String, DownloadTransferInfo>>(emptyMap())
+    val activeTransfers: StateFlow<Map<String, DownloadTransferInfo>> = _activeTransfers.asStateFlow()
+
+    private val _failedDownloads = MutableStateFlow<List<DownloadTransferInfo>>(emptyList())
+    val failedDownloads: StateFlow<List<DownloadTransferInfo>> = _failedDownloads.asStateFlow()
 
     fun downloadTrack(
         track: TrackItem,
@@ -57,7 +63,11 @@ class DownloadManager private constructor(context: Context) {
         synchronized(activeJobs) {
             if (activeJobs.containsKey(track.url)) return
         }
+        clearFailed(track.url)
         _progress.update { it + (track.url to -1) }
+        _activeTransfers.update {
+            it + (track.url to DownloadTransferInfo(url = track.url, title = track.title, artist = track.artist, progressPct = -1))
+        }
 
         val job = scope.launch {
             try {
@@ -84,67 +94,122 @@ class DownloadManager private constructor(context: Context) {
                     val tempFile = File(downloadsDir, "$baseName.$ext.part")
                     val finalFile = File(downloadsDir, "$baseName.$ext")
                     val headers = InnerTubeStreamFallback.resolveStreamHeaders(candidate.url)
-                    val reqBuilder = Request.Builder()
-                        .url(candidate.url)
-                        .header("User-Agent", headers.userAgent)
-                    headers.origin?.let { reqBuilder.header("Origin", it) }
-                    headers.referer?.let { reqBuilder.header("Referer", it) }
 
-                    val attempt = runCatching {
-                        val bytesWritten = client.newCall(reqBuilder.build()).execute().use { response ->
-                            if (!response.isSuccessful) {
-                                throw IllegalStateException("Download failed (HTTP ${response.code})")
+                    var attemptIdx = 0
+                    while (attemptIdx <= DownloadTransferPolicy.MAX_RETRY_ATTEMPTS) {
+                        val attempt = runCatching {
+                            val existingBytes = if (tempFile.exists()) tempFile.length() else 0L
+                            val reqBuilder = Request.Builder()
+                                .url(candidate.url)
+                                .header("User-Agent", headers.userAgent)
+                            headers.origin?.let { reqBuilder.header("Origin", it) }
+                            headers.referer?.let { reqBuilder.header("Referer", it) }
+                            DownloadTransferPolicy.rangeHeaderFor(existingBytes)?.let { range ->
+                                reqBuilder.header("Range", range)
                             }
-                            val body = response.body ?: throw IllegalStateException("Empty download response")
-                            val total = body.contentLength()
-                            var downloaded = 0L
-                            var lastPct = -1
-                            var lastEmitMs = 0L
 
-                            FileOutputStream(tempFile).use { out ->
-                                body.byteStream().use { input ->
-                                    val buffer = ByteArray(16 * 1024)
-                                    while (true) {
-                                        val read = input.read(buffer)
-                                        if (read == -1) break
-                                        out.write(buffer, 0, read)
-                                        downloaded += read
-                                        if (total > 0L) {
-                                            val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
+                            client.newCall(reqBuilder.build()).execute().use { response ->
+                                if (response.code == 416) {
+                                    // Requested range not satisfiable — restart cleanly
+                                    tempFile.delete()
+                                    throw RetryableDownloadException("Range reset (HTTP 416)")
+                                }
+                                if (!response.isSuccessful) {
+                                    val msg = "Download failed (HTTP ${response.code})"
+                                    if (DownloadTransferPolicy.isRetryableHttpCode(response.code)) {
+                                        throw RetryableDownloadException(msg)
+                                    }
+                                    throw IllegalStateException(msg)
+                                }
+                                val body = response.body ?: throw IllegalStateException("Empty download response")
+                                val isPartial = response.code == 206 && existingBytes > 0L
+                                val contentLength = body.contentLength()
+                                val expectedTotal = when {
+                                    isPartial -> {
+                                        val crTotal = DownloadTransferPolicy.parseContentRangeTotal(response.header("Content-Range"))
+                                        if (crTotal > 0L) crTotal else if (contentLength > 0L) existingBytes + contentLength else -1L
+                                    }
+                                    else -> contentLength
+                                }
+
+                                var downloaded = if (isPartial) existingBytes else 0L
+                                var lastPct = if (expectedTotal > 0L) ((downloaded * 100L) / expectedTotal).toInt().coerceIn(0, 100) else -1
+                                var lastEmitMs = System.currentTimeMillis()
+                                var bytesWindowStart = downloaded
+                                var speedBps = 0L
+
+                                FileOutputStream(tempFile, isPartial).use { out ->
+                                    body.byteStream().use { input ->
+                                        val buffer = ByteArray(32 * 1024)
+                                        while (true) {
+                                            val read = input.read(buffer)
+                                            if (read == -1) break
+                                            out.write(buffer, 0, read)
+                                            downloaded += read
                                             val nowMs = System.currentTimeMillis()
-                                            if (pct == 100 || (pct != lastPct && (pct - lastPct >= 2 || nowMs - lastEmitMs >= 120L))) {
+                                            val elapsed = nowMs - lastEmitMs
+                                            val pct = if (expectedTotal > 0L) {
+                                                ((downloaded * 100L) / expectedTotal).toInt().coerceIn(0, 100)
+                                            } else -1
+                                            if (pct == 100 || elapsed >= 220L || (pct >= 0 && pct != lastPct && pct - lastPct >= 2)) {
+                                                if (elapsed >= 220L) {
+                                                    speedBps = (((downloaded - bytesWindowStart) * 1000L) / elapsed.coerceAtLeast(1L)).coerceAtLeast(0L)
+                                                    bytesWindowStart = downloaded
+                                                    lastEmitMs = nowMs
+                                                }
                                                 lastPct = pct
-                                                lastEmitMs = nowMs
-                                                _progress.update { it + (track.url to pct) }
+                                                if (pct >= 0) {
+                                                    _progress.update { it + (track.url to pct) }
+                                                }
+                                                _activeTransfers.update {
+                                                    it + (track.url to DownloadTransferInfo(
+                                                        url = track.url,
+                                                        title = track.title,
+                                                        artist = track.artist,
+                                                        progressPct = pct,
+                                                        downloadedBytes = downloaded,
+                                                        totalBytes = expectedTotal,
+                                                        speedBytesPerSec = speedBps
+                                                    ))
+                                                }
                                             }
                                         }
+                                        out.flush()
                                     }
-                                    out.flush()
                                 }
+
+                                if (!DownloadTransferPolicy.isTransferComplete(downloaded, expectedTotal)) {
+                                    throw RetryableDownloadException("Incomplete download (${formatBytes(downloaded)} / ${formatBytes(expectedTotal)})")
+                                }
+                                if (finalFile.exists()) finalFile.delete()
+                                if (!tempFile.renameTo(finalFile)) {
+                                    tempFile.copyTo(finalFile, overwrite = true)
+                                    tempFile.delete()
+                                }
+                                finalFile
                             }
-                            downloaded
                         }
 
-                        if (bytesWritten <= 0L) {
-                            tempFile.delete()
-                            throw IllegalStateException("Downloaded file was empty")
+                        attempt.getOrNull()?.let { file ->
+                            savedFile = file
+                            savedCandidate = candidate
                         }
-                        if (finalFile.exists()) finalFile.delete()
-                        if (!tempFile.renameTo(finalFile)) {
-                            tempFile.copyTo(finalFile, overwrite = true)
-                            tempFile.delete()
+                        if (savedFile != null) break
+
+                        val err = attempt.exceptionOrNull()
+                        if (err is CancellationException) throw err
+                        lastError = err
+                        val canRetry = err is RetryableDownloadException || err is java.io.IOException
+                        if (canRetry && attemptIdx < DownloadTransferPolicy.MAX_RETRY_ATTEMPTS) {
+                            delay(DownloadTransferPolicy.retryBackoffMs(attemptIdx))
+                            attemptIdx++
+                        } else {
+                            break
                         }
-                        finalFile
-                    }
-                    attempt.getOrNull()?.let { file ->
-                        savedFile = file
-                        savedCandidate = candidate
                     }
                     if (savedFile != null) break
+                    // Keep .part only if this candidate could resume on retry; drop before switching format
                     tempFile.delete()
-                    val err = attempt.exceptionOrNull()
-                    if (err is CancellationException) throw err
-                    lastError = err
                 }
 
                 val finalFile = savedFile ?: throw (lastError ?: IllegalStateException("Download failed"))
@@ -164,6 +229,10 @@ class DownloadManager private constructor(context: Context) {
                     downloadedAtMs = System.currentTimeMillis()
                 )
                 libraryStore.saveDownload(entity)
+
+                // Best-effort offline lyrics caching alongside audio so synced lyrics work offline
+                cacheOfflineLyrics(track.url, entity.title, entity.artist)
+
                 val limitMb = SettingsStore.getInstance(appContext).settings.value.maxDownloadStorageMb
                 if (limitMb > 0) {
                     enforceStorageCap(maxStorageMb = limitMb, protectedUrl = track.url)
@@ -172,25 +241,55 @@ class DownloadManager private constructor(context: Context) {
                     onComplete(Result.success(entity))
                 }
             } catch (ce: CancellationException) {
-                val baseName = sha256Hex(track.url).take(24)
-                downloadsDir.listFiles { f -> f.name.startsWith(baseName) && f.name.endsWith(".part") }
-                    ?.forEach { it.delete() }
                 throw ce
             } catch (err: Throwable) {
-                val baseName = sha256Hex(track.url).take(24)
-                downloadsDir.listFiles { f -> f.name.startsWith(baseName) && f.name.endsWith(".part") }
-                    ?.forEach { it.delete() }
+                synchronized(failedTrackItems) { failedTrackItems[track.url] = track }
+                val failInfo = DownloadTransferInfo(
+                    url = track.url,
+                    title = track.title,
+                    artist = track.artist,
+                    errorMessage = err.message ?: "Download failed"
+                )
+                _failedDownloads.update { list -> list.filterNot { it.url == track.url } + failInfo }
                 withContext(Dispatchers.Main) {
                     onComplete(Result.failure(err))
                 }
             } finally {
                 synchronized(activeJobs) { activeJobs.remove(track.url) }
                 _progress.update { it - track.url }
+                _activeTransfers.update { it - track.url }
             }
         }
 
         synchronized(activeJobs) { activeJobs[track.url] = job }
     }
+
+    private suspend fun cacheOfflineLyrics(trackUrl: String, title: String, artist: String) {
+        runCatching {
+            val lrcFile = File(downloadsDir, "${sha256Hex(trackUrl).take(24)}.lrc")
+            if (lrcFile.exists() && lrcFile.length() > 0L) return
+            val fetched = lyricsRepo.fetchLyrics(title, artist)
+            val content = when {
+                fetched.syncedLines.isNotEmpty() -> fetched.syncedLines.joinToString("\n") { line ->
+                    val totalSec = line.timeMs / 1000L
+                    val min = totalSec / 60L
+                    val sec = totalSec % 60L
+                    val cs = (line.timeMs % 1000L) / 10L
+                    String.format(Locale.US, "[%02d:%02d.%02d]%s", min, sec, cs, line.text)
+                }
+                !fetched.plainLyrics.isNullOrBlank() -> fetched.plainLyrics
+                else -> ""
+            }
+            if (content.isNotBlank()) {
+                lrcFile.writeText(content)
+            }
+        }
+    }
+
+    fun readOfflineLyrics(trackUrl: String): String? = runCatching {
+        val lrcFile = File(downloadsDir, "${sha256Hex(trackUrl).take(24)}.lrc")
+        if (lrcFile.exists() && lrcFile.length() > 0L) lrcFile.readText() else null
+    }.getOrNull()
 
     fun isOnUnmeteredNetwork(): Boolean {
         val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -220,7 +319,8 @@ class DownloadManager private constructor(context: Context) {
             return
         }
 
-        val semaphore = Semaphore(MAX_CONCURRENT_BATCH)
+        val concurrency = DownloadTransferPolicy.batchConcurrency(isOnUnmeteredNetwork())
+        val semaphore = Semaphore(concurrency)
         val okCount = AtomicInteger(0)
         val failCount = AtomicInteger(0)
 
@@ -244,19 +344,111 @@ class DownloadManager private constructor(context: Context) {
         }
     }
 
+    fun retryFailed(url: String, quality: AudioQuality, onComplete: (Result<DownloadedTrackEntity>) -> Unit = {}) {
+        val track = synchronized(failedTrackItems) { failedTrackItems[url] } ?: return
+        clearFailed(url)
+        downloadTrack(track, quality, onComplete)
+    }
+
+    fun retryAllFailed(quality: AudioQuality, onBatchComplete: (succeeded: Int, failed: Int, total: Int) -> Unit) {
+        val tracks = synchronized(failedTrackItems) { failedTrackItems.values.toList() }
+        if (tracks.isEmpty()) {
+            onBatchComplete(0, 0, 0)
+            return
+        }
+        clearAllFailed()
+        downloadBatch(tracks, quality, emptySet(), onBatchComplete)
+    }
+
+    fun clearFailed(url: String) {
+        synchronized(failedTrackItems) { failedTrackItems.remove(url) }
+        _failedDownloads.update { list -> list.filterNot { it.url == url } }
+    }
+
+    fun clearAllFailed() {
+        synchronized(failedTrackItems) { failedTrackItems.clear() }
+        _failedDownloads.value = emptyList()
+    }
+
     fun cancelDownload(url: String) {
         val job = synchronized(activeJobs) { activeJobs.remove(url) }
         job?.cancel()
         _progress.update { it - url }
+        _activeTransfers.update { it - url }
+    }
+
+    fun cancelAllDownloads() {
+        val jobs = synchronized(activeJobs) {
+            val copy = activeJobs.values.toList()
+            activeJobs.clear()
+            copy
+        }
+        jobs.forEach { it.cancel() }
+        _progress.value = emptyMap()
+        _activeTransfers.value = emptyMap()
     }
 
     suspend fun removeDownload(url: String) = withContext(Dispatchers.IO) {
         cancelDownload(url)
+        clearFailed(url)
         val existing = libraryStore.getDownloadByUrl(url)
         if (existing != null) {
             runCatching { File(existing.localPath).delete() }
         }
+        val baseName = sha256Hex(url).take(24)
+        downloadsDir.listFiles { f -> f.name.startsWith(baseName) }?.forEach { it.delete() }
         libraryStore.deleteDownload(url)
+    }
+
+    /**
+     * Exports a downloaded track into the public Music/YTM-Floss folder with a clean filename
+     * ("Artist - Title.ext") using MediaStore on API 29+ (no storage permission required).
+     */
+    suspend fun exportToPublicMusic(entity: DownloadedTrackEntity): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val source = File(entity.localPath)
+            require(source.exists() && source.length() > 0L) { "Local file missing" }
+            val ext = source.extension.ifBlank { extensionForAudioFormat(entity.audioFormat.substringBefore(" •")) }
+            val displayName = DownloadTransferPolicy.sanitizeFileName(entity.artist, entity.title, ext)
+            val mime = when (ext.lowercase(Locale.US)) {
+                "mp3" -> "audio/mpeg"
+                "webm" -> "audio/webm"
+                "ogg" -> "audio/ogg"
+                else -> "audio/mp4"
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Audio.Media.DISPLAY_NAME, displayName)
+                    put(MediaStore.Audio.Media.MIME_TYPE, mime)
+                    put(MediaStore.Audio.Media.ARTIST, entity.artist)
+                    put(MediaStore.Audio.Media.TITLE, entity.title)
+                    put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/YTM-Floss")
+                    put(MediaStore.Audio.Media.IS_PENDING, 1)
+                }
+                val resolver = appContext.contentResolver
+                val uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: error("Could not create MediaStore entry")
+                try {
+                    resolver.openOutputStream(uri)?.use { out ->
+                        source.inputStream().use { input -> input.copyTo(out) }
+                    } ?: error("Could not open export stream")
+                    values.clear()
+                    values.put(MediaStore.Audio.Media.IS_PENDING, 0)
+                    resolver.update(uri, values, null, null)
+                } catch (t: Throwable) {
+                    runCatching { resolver.delete(uri, null, null) }
+                    throw t
+                }
+                "Music/YTM-Floss/$displayName"
+            } else {
+                val targetDir = File(appContext.getExternalFilesDir(Environment.DIRECTORY_MUSIC), "YTM-Floss").apply {
+                    mkdirs()
+                }
+                val targetFile = File(targetDir, displayName)
+                source.copyTo(targetFile, overwrite = true)
+                targetFile.absolutePath
+            }
+        }
     }
 
     suspend fun getPlayableLocalEntity(url: String): DownloadedTrackEntity? =
@@ -266,7 +458,6 @@ class DownloadManager private constructor(context: Context) {
             if (file.exists() && file.length() > 0L) {
                 entity
             } else {
-                // Clean up stale DB row if file was deleted externally
                 libraryStore.deleteDownload(url)
                 null
             }
@@ -282,14 +473,16 @@ class DownloadManager private constructor(context: Context) {
                 if (existing != null) {
                     runCatching { File(existing.localPath).delete() }
                 }
+                val baseName = sha256Hex(url).take(24)
+                runCatching { File(downloadsDir, "$baseName.lrc").delete() }
                 libraryStore.deleteDownload(url)
             }
             toEvict.size
         }
 
-    companion object {
-        private const val MAX_CONCURRENT_BATCH = 2
+    private class RetryableDownloadException(message: String) : IllegalStateException(message)
 
+    companion object {
         @Volatile
         private var instance: DownloadManager? = null
 
