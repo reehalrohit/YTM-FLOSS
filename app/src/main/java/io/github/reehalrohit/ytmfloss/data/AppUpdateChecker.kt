@@ -106,6 +106,33 @@ object UpdateVersionCodec {
         )
     }
 
+    fun encodeRequiredUpdate(info: UpdateInfo): String = JSONObject().apply {
+        put("version", normalizeVersion(info.version))
+        put("releaseUrl", info.releaseUrl)
+        if (!info.apkUrl.isNullOrBlank()) put("apkUrl", info.apkUrl)
+        if (!info.apkSha256.isNullOrBlank()) put("apkSha256", info.apkSha256)
+        put("apkSizeBytes", info.apkSizeBytes)
+        put("notes", info.notes)
+    }.toString()
+
+    fun decodeRequiredUpdate(rawJson: String?, currentVersion: String): UpdateInfo? {
+        if (rawJson.isNullOrBlank()) return null
+        return runCatching {
+            val obj = JSONObject(rawJson)
+            val version = normalizeVersion(obj.optString("version", ""))
+            if (version.isEmpty() || !isNewer(version, currentVersion)) return@runCatching null
+            UpdateInfo(
+                version = version,
+                releaseUrl = obj.optString("releaseUrl", "")
+                    .ifBlank { "https://github.com/reehalrohit/YTM-FLOSS/releases/tag/v$version" },
+                apkUrl = obj.optString("apkUrl", "").takeIf { it.isNotBlank() },
+                apkSha256 = obj.optString("apkSha256", "").takeIf { it.isNotBlank() },
+                apkSizeBytes = obj.optLong("apkSizeBytes", 0L).coerceAtLeast(0L),
+                notes = obj.optString("notes", "")
+            )
+        }.getOrNull()
+    }
+
     fun sha256Hex(file: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
@@ -161,6 +188,7 @@ object AppUpdateChecker {
     private const val KEY_LAST_CHECKED_MS = "last_checked_ms"
     private const val KEY_SKIPPED_VERSION = "skipped_version"
     private const val KEY_LAST_NOTIFIED_VERSION = "last_notified_version"
+    private const val KEY_REQUIRED_UPDATE_JSON = "required_update_json"
 
     private val client: OkHttpClient by lazy {
         OkHttpDownloader.getInstance().sharedClient.newBuilder()
@@ -188,6 +216,22 @@ object AppUpdateChecker {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
     }.getOrDefault("0.0.0").ifBlank { "0.0.0" }
 
+    fun hydratePersistedUpdate(context: Context): UpdateInfo? {
+        val p = prefs(context)
+        val raw = p.getString(KEY_REQUIRED_UPDATE_JSON, null)
+        val currentVersion = getCurrentVersionName(context)
+        val persisted = UpdateVersionCodec.decodeRequiredUpdate(raw, currentVersion)
+        if (persisted == null && raw != null) {
+            p.edit().remove(KEY_REQUIRED_UPDATE_JSON).apply()
+        } else if (persisted != null) {
+            val active = _availableUpdate.value
+            if (active == null || UpdateVersionCodec.isNewer(persisted.version, active.version)) {
+                _availableUpdate.value = persisted
+            }
+        }
+        return _availableUpdate.value
+    }
+
     fun shouldAutoCheckNow(context: Context): Boolean =
         UpdateNoticePolicy.shouldAutoCheck(
             lastCheckedMs = prefs(context).getLong(KEY_LAST_CHECKED_MS, 0L),
@@ -213,6 +257,7 @@ object AppUpdateChecker {
     }
 
     suspend fun checkForUpdate(context: Context, manual: Boolean = false): Result<UpdateInfo?> = withContext(Dispatchers.IO) {
+        hydratePersistedUpdate(context)
         if (_isChecking.value) return@withContext Result.success(_availableUpdate.value)
         _isChecking.value = true
         try {
@@ -231,11 +276,16 @@ object AppUpdateChecker {
             p.edit().putLong(KEY_LAST_CHECKED_MS, System.currentTimeMillis()).apply()
             val currentVersion = getCurrentVersionName(context)
             val parsed = UpdateVersionCodec.parseLatestRelease(body, currentVersion)
-            // Updates are mandatory once detected, so ignore any previously skipped version
-            val shown = parsed
-            _availableUpdate.value = shown
-            if (shown == null) _downloadState.value = UpdateDownloadState.Idle
-            Result.success(shown)
+            // Updates are mandatory once detected: persist across offline restarts until installed
+            if (parsed != null) {
+                p.edit().putString(KEY_REQUIRED_UPDATE_JSON, UpdateVersionCodec.encodeRequiredUpdate(parsed)).apply()
+                _availableUpdate.value = parsed
+            } else {
+                p.edit().remove(KEY_REQUIRED_UPDATE_JSON).apply()
+                _availableUpdate.value = null
+                _downloadState.value = UpdateDownloadState.Idle
+            }
+            Result.success(parsed)
         } catch (ce: CancellationException) {
             throw ce
         } catch (err: Throwable) {

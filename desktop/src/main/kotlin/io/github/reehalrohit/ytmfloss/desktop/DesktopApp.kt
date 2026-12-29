@@ -122,7 +122,7 @@ fun YtmFlossDesktopApp(
     var showSupportDialog by remember { mutableStateOf(false) }
     var supportAutoChecked by remember { mutableStateOf(false) }
     var showStorageLimitDialog by remember { mutableStateOf(false) }
-    var availableUpdate by remember { mutableStateOf<DesktopUpdateInfo?>(null) }
+    var availableUpdate by remember { mutableStateOf<DesktopUpdateInfo?>(DesktopUpdateChecker.loadPersistedRequiredUpdate()) }
     var isCheckingUpdate by remember { mutableStateOf(false) }
 
     // Home feed
@@ -413,6 +413,7 @@ fun YtmFlossDesktopApp(
         localTracks = DesktopLocalAudio.scanFolder(library.settings.localMusicFolder)
         registerSaveOnClose { persistQueueSnapshot() }
         registerShortcuts { sc ->
+            if (availableUpdate != null) return@registerShortcuts
             when (sc) {
                 DesktopShortcut.PLAY_PAUSE -> {
                     val t = currentTrack
@@ -451,10 +452,9 @@ fun YtmFlossDesktopApp(
             showChangelogDialog = true
             updateLibrary { it.copy(lastSeenVersion = DesktopUpdateChecker.CURRENT_VERSION) }
         }
-        // Always check once on launch for mandatory updates (never blocks offline/on error)
+        // Always check once on launch for mandatory updates; keep any persisted required update if offline
         launch {
-            val found = DesktopUpdateChecker.checkLatest()
-            if (found != null) {
+            DesktopUpdateChecker.checkLatestResult().onSuccess { found ->
                 availableUpdate = found
             }
         }
@@ -1036,12 +1036,15 @@ fun YtmFlossDesktopApp(
                                 onCheckUpdates = {
                                     isCheckingUpdate = true
                                     scope.launch {
-                                        val found = DesktopUpdateChecker.checkLatest()
+                                        val result = DesktopUpdateChecker.checkLatestResult()
                                         isCheckingUpdate = false
-                                        if (found != null) {
+                                        result.onSuccess { found ->
                                             availableUpdate = found
-                                        } else {
-                                            showMessage("You're on the latest desktop version (${DesktopUpdateChecker.CURRENT_VERSION}).")
+                                            if (found == null) {
+                                                showMessage("You're on the latest desktop version (${DesktopUpdateChecker.CURRENT_VERSION}).")
+                                            }
+                                        }.onFailure { err ->
+                                            showMessage(err.message ?: "Could not check for updates.")
                                         }
                                     }
                                 },
@@ -1350,6 +1353,11 @@ fun YtmFlossDesktopApp(
         if (showChangelogDialog && availableUpdate == null) {
             DesktopChangelogDialog(accent = accentColor, surface = surfaceColor, onDismiss = { showChangelogDialog = false })
         }
+        LaunchedEffect(availableUpdate, playback.isPlaying) {
+            if (availableUpdate != null && playback.isPlaying) {
+                audioPlayer.pause()
+            }
+        }
         LaunchedEffect(showChangelogDialog, availableUpdate) {
             if (availableUpdate != null) {
                 audioPlayer.pause()
@@ -1396,12 +1404,14 @@ fun YtmFlossDesktopApp(
                     isCheckingUpdate = true
                     updateStatusMsg = null
                     scope.launch {
-                        val found = DesktopUpdateChecker.checkLatest()
+                        val result = DesktopUpdateChecker.checkLatestResult()
                         isCheckingUpdate = false
-                        if (found != null) {
+                        result.onSuccess { found ->
                             availableUpdate = found
-                            updateStatusMsg = "Please install v${found.version} and restart YTM Floss to continue."
-                        } else {
+                            if (found != null) {
+                                updateStatusMsg = "Please install v${found.version} and restart YTM Floss to continue."
+                            }
+                        }.onFailure {
                             // Do not unlock on offline/error; only the updated binary passes CURRENT_VERSION
                             updateStatusMsg = "Still waiting for v${upd.version}. Install the update and restart the app."
                         }

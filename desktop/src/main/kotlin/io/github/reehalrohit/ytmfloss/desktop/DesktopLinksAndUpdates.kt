@@ -61,7 +61,8 @@ object DesktopLinks {
 }
 
 object DesktopUpdateChecker {
-    const val CURRENT_VERSION = "1.9.4"
+    const val CURRENT_VERSION = "1.9.5"
+    private val requiredUpdateFile = File(System.getProperty("user.home"), ".ytm-floss/required-update.json")
 
     fun isNewer(remoteVersion: String, currentVersion: String): Boolean {
         val r = remoteVersion.removePrefix("desktop-v").removePrefix("v").split(".").map { it.toIntOrNull() ?: 0 }
@@ -75,46 +76,104 @@ object DesktopUpdateChecker {
         return false
     }
 
-    suspend fun checkLatest(currentVersion: String = CURRENT_VERSION): DesktopUpdateInfo? = withContext(Dispatchers.IO) {
-        runCatching {
-            val req = Request.Builder()
-                .url("https://api.github.com/repos/reehalrohit/YTM-FLOSS/releases?per_page=10")
-                .header("User-Agent", "YTM-Floss-Desktop/$currentVersion")
-                .header("Accept", "application/vnd.github+json")
-                .build()
-            DesktopHttpClient.sharedClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@use null
-                val arr = JSONArray(resp.body?.string() ?: return@use null)
-                for (i in 0 until arr.length()) {
-                    val obj = arr.optJSONObject(i) ?: continue
-                    if (obj.optBoolean("draft", false) || obj.optBoolean("prerelease", false)) continue
-                    val tag = obj.optString("tag_name", "")
-                    if (!isNewer(tag, currentVersion)) continue
-                    val assets = obj.optJSONArray("assets")
-                    var winUrl: String? = null
-                    if (assets != null) {
-                        for (j in 0 until assets.length()) {
-                            val a = assets.optJSONObject(j) ?: continue
-                            if (a.optString("name", "").endsWith(".exe", ignoreCase = true)) {
-                                winUrl = a.optString("browser_download_url", "").takeIf { it.isNotBlank() }
-                                break
-                            }
-                        }
-                    }
-                    if (winUrl != null || tag.startsWith("desktop-v")) {
-                        return@use DesktopUpdateInfo(
-                            version = tag.removePrefix("desktop-v").removePrefix("v"),
-                            tagName = tag,
-                            releaseUrl = obj.optString("html_url", "https://github.com/reehalrohit/YTM-FLOSS/releases"),
-                            notes = obj.optString("body", ""),
-                            windowsInstallerUrl = winUrl
-                        )
-                    }
-                }
-                null
-            }
+    fun encodeRequiredUpdate(info: DesktopUpdateInfo): String = JSONObject().apply {
+        put("version", info.version.removePrefix("desktop-v").removePrefix("v"))
+        put("tagName", info.tagName)
+        put("releaseUrl", info.releaseUrl)
+        put("notes", info.notes)
+        if (!info.windowsInstallerUrl.isNullOrBlank()) {
+            put("windowsInstallerUrl", info.windowsInstallerUrl)
+        }
+    }.toString(2)
+
+    fun decodeRequiredUpdate(rawJson: String?, currentVersion: String): DesktopUpdateInfo? {
+        if (rawJson.isNullOrBlank()) return null
+        return runCatching {
+            val obj = JSONObject(rawJson)
+            val version = obj.optString("version", "").removePrefix("desktop-v").removePrefix("v").trim()
+            if (version.isEmpty() || !isNewer(version, currentVersion)) return@runCatching null
+            DesktopUpdateInfo(
+                version = version,
+                tagName = obj.optString("tagName", "v$version").ifBlank { "v$version" },
+                releaseUrl = obj.optString("releaseUrl", "https://github.com/reehalrohit/YTM-FLOSS/releases/tag/v$version")
+                    .ifBlank { "https://github.com/reehalrohit/YTM-FLOSS/releases/tag/v$version" },
+                notes = obj.optString("notes", ""),
+                windowsInstallerUrl = obj.optString("windowsInstallerUrl", "").takeIf { it.isNotBlank() }
+            )
         }.getOrNull()
     }
+
+    fun loadPersistedRequiredUpdate(currentVersion: String = CURRENT_VERSION): DesktopUpdateInfo? = runCatching {
+        if (!requiredUpdateFile.isFile) return@runCatching null
+        val decoded = decodeRequiredUpdate(requiredUpdateFile.readText(Charsets.UTF_8), currentVersion)
+        if (decoded == null) {
+            runCatching { requiredUpdateFile.delete() }
+        }
+        decoded
+    }.getOrNull()
+
+    private fun savePersistedRequiredUpdate(info: DesktopUpdateInfo) {
+        runCatching {
+            requiredUpdateFile.parentFile?.mkdirs()
+            requiredUpdateFile.writeText(encodeRequiredUpdate(info), Charsets.UTF_8)
+        }
+    }
+
+    private fun clearPersistedRequiredUpdate() {
+        runCatching { if (requiredUpdateFile.exists()) requiredUpdateFile.delete() }
+    }
+
+    suspend fun checkLatestResult(currentVersion: String = CURRENT_VERSION): Result<DesktopUpdateInfo?> =
+        withContext(Dispatchers.IO) {
+            try {
+                val req = Request.Builder()
+                    .url("https://api.github.com/repos/reehalrohit/YTM-FLOSS/releases?per_page=10")
+                    .header("User-Agent", "YTM-Floss-Desktop/$currentVersion")
+                    .header("Accept", "application/vnd.github+json")
+                    .build()
+                DesktopHttpClient.sharedClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        return@withContext Result.failure(java.io.IOException("GitHub API returned HTTP ${resp.code}"))
+                    }
+                    val arr = JSONArray(resp.body?.string() ?: return@withContext Result.failure(java.io.IOException("Empty response")))
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        if (obj.optBoolean("draft", false) || obj.optBoolean("prerelease", false)) continue
+                        val tag = obj.optString("tag_name", "")
+                        if (!isNewer(tag, currentVersion)) continue
+                        val assets = obj.optJSONArray("assets")
+                        var winUrl: String? = null
+                        if (assets != null) {
+                            for (j in 0 until assets.length()) {
+                                val a = assets.optJSONObject(j) ?: continue
+                                if (a.optString("name", "").endsWith(".exe", ignoreCase = true)) {
+                                    winUrl = a.optString("browser_download_url", "").takeIf { it.isNotBlank() }
+                                    break
+                                }
+                            }
+                        }
+                        if (winUrl != null || tag.startsWith("desktop-v")) {
+                            val info = DesktopUpdateInfo(
+                                version = tag.removePrefix("desktop-v").removePrefix("v"),
+                                tagName = tag,
+                                releaseUrl = obj.optString("html_url", "https://github.com/reehalrohit/YTM-FLOSS/releases"),
+                                notes = obj.optString("body", ""),
+                                windowsInstallerUrl = winUrl
+                            )
+                            savePersistedRequiredUpdate(info)
+                            return@withContext Result.success(info)
+                        }
+                    }
+                    clearPersistedRequiredUpdate()
+                    Result.success(null)
+                }
+            } catch (err: Throwable) {
+                Result.failure(err)
+            }
+        }
+
+    suspend fun checkLatest(currentVersion: String = CURRENT_VERSION): DesktopUpdateInfo? =
+        checkLatestResult(currentVersion).getOrElse { loadPersistedRequiredUpdate(currentVersion) }
 }
 
 object DesktopCrashStore {

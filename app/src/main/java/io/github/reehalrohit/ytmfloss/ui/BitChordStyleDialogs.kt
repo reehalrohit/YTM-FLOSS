@@ -106,7 +106,7 @@ fun UpdateAvailableDialog(
         },
         title = {
             Text(
-                text = "Time for a quick update!",
+                text = "Mandatory Update Required",
                 fontWeight = FontWeight.ExtraBold,
                 color = Color.White
             )
@@ -120,7 +120,7 @@ fun UpdateAvailableDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Please update YTM Floss to the latest version (v${info.version}) to keep using the app. Updating keeps your music running smoothly with the latest fixes.",
+                    text = "App access is blocked until you update YTM Floss to v${info.version}. Updating is required to continue using the app.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color.White.copy(alpha = 0.90f)
                 )

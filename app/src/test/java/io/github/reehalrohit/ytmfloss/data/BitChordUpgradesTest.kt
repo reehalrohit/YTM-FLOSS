@@ -65,6 +65,16 @@ class BitChordUpgradesTest {
         assertEquals("abcdef1234", parsed.apkSha256)
         assertEquals(200L, parsed.apkSizeBytes)
         assertNull(UpdateVersionCodec.parseLatestRelease(json, "1.4.0"))
+
+        val encoded = UpdateVersionCodec.encodeRequiredUpdate(parsed)
+        val restored = UpdateVersionCodec.decodeRequiredUpdate(encoded, "1.3.0")
+        assertNotNull(restored)
+        assertEquals("1.4.0", restored!!.version)
+        assertEquals("https://example.com/signed.apk", restored.apkUrl)
+        assertEquals("abcdef1234", restored.apkSha256)
+        assertNull(UpdateVersionCodec.decodeRequiredUpdate(encoded, "1.4.0"))
+        assertNull(UpdateVersionCodec.decodeRequiredUpdate(encoded, "1.5.0"))
+        assertNull(UpdateVersionCodec.decodeRequiredUpdate("{bad json", "1.3.0"))
     }
 
     @Test
