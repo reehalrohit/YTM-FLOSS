@@ -16,8 +16,15 @@ object ChangelogData {
 
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
-            versionLabel = "v1.9.12",
+            versionLabel = "v1.9.13",
             tagLabel = "Latest",
+            changes = listOf(
+                "Fixed API 24 compatibility in Lock Screen Player (fixes missing v1.9.12 APK release so direct in-app updates work again).",
+                "Hardened the in-app updater to ignore partial releases without an APK asset instead of blocking Android users with Open Release."
+            )
+        ),
+        ChangelogRelease(
+            versionLabel = "v1.9.12",
             changes = listOf(
                 "Added Smart Automix (Android & Desktop): auto-tuned 3–9s DJ S-curve and equal-power blends with outro lead-in and automatic queue mixing.",
                 "Upgraded Android lock-screen & notification media controls with live Like, Shuffle, and Repeat custom action buttons.",

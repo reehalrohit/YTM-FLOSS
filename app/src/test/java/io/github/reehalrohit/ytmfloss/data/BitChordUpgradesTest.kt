@@ -75,6 +75,10 @@ class BitChordUpgradesTest {
         assertNull(UpdateVersionCodec.decodeRequiredUpdate(encoded, "1.4.0"))
         assertNull(UpdateVersionCodec.decodeRequiredUpdate(encoded, "1.5.0"))
         assertNull(UpdateVersionCodec.decodeRequiredUpdate("{bad json", "1.3.0"))
+
+        val noApkJson = """{"tag_name":"v1.5.0","html_url":"https://example.com/r","assets":[{"name":"app.exe","browser_download_url":"https://example.com/app.exe"}]}"""
+        assertNull(UpdateVersionCodec.parseLatestRelease(noApkJson, "1.3.0"))
+        assertNull(UpdateVersionCodec.decodeRequiredUpdate("""{"version":"1.5.0","releaseUrl":"https://example.com/r"}""", "1.3.0"))
     }
 
     @Test

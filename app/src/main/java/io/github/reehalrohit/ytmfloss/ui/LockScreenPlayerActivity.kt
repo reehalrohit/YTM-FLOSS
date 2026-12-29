@@ -10,6 +10,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -82,7 +83,7 @@ class LockScreenPlayerActivity : ComponentActivity() {
         controllerFuture = MediaController.Builder(this, token).buildAsync().also { future ->
             future.addListener(
                 { mediaController = runCatching { future.get() }.getOrNull() },
-                mainExecutor
+                ContextCompat.getMainExecutor(this)
             )
         }
 
