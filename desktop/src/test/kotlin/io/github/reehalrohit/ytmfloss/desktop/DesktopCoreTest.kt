@@ -232,6 +232,22 @@ class DesktopCoreTest {
         assertFalse(DesktopUpdateChecker.isNewer("desktop-v1.8.0", "1.8.0"))
         assertFalse(DesktopUpdateChecker.isNewer("v1.7.0", "1.8.0"))
 
+        val reqUpdate = DesktopUpdateInfo(
+            version = "1.9.5",
+            tagName = "v1.9.5",
+            releaseUrl = "https://github.com/reehalrohit/YTM-FLOSS/releases/tag/v1.9.5",
+            notes = "Mandatory update",
+            windowsInstallerUrl = "https://example.com/setup.exe"
+        )
+        val encodedReq = DesktopUpdateChecker.encodeRequiredUpdate(reqUpdate)
+        val decodedReq = DesktopUpdateChecker.decodeRequiredUpdate(encodedReq, "1.9.4")
+        assertNotNull(decodedReq)
+        assertEquals("1.9.5", decodedReq!!.version)
+        assertEquals("https://example.com/setup.exe", decodedReq.windowsInstallerUrl)
+        assertNull(DesktopUpdateChecker.decodeRequiredUpdate(encodedReq, "1.9.5"))
+        assertNull(DesktopUpdateChecker.decodeRequiredUpdate(encodedReq, "1.9.6"))
+        assertNull(DesktopUpdateChecker.decodeRequiredUpdate("{bad", "1.9.4"))
+
         val redacted = DesktopCrashStore.redact("err SAPISID=secret123; token=abcxyz password=mySecret99")
         assertFalse(redacted.contains("secret123"))
         assertFalse(redacted.contains("abcxyz"))

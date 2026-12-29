@@ -671,13 +671,13 @@ fun DesktopUpdateDialog(
                     Text("↑", color = accent, fontSize = 28.sp, fontWeight = FontWeight.Bold)
                 }
                 Text(
-                    "Time for a quick update!",
+                    "Mandatory Update Required",
                     color = Color.White,
                     fontSize = 22.sp,
                     fontWeight = FontWeight.ExtraBold
                 )
                 Text(
-                    "Please update YTM Floss to the latest version (v${update.version}) to keep using the app. We're always improving playback stability and fixing little bugs for you.",
+                    "App access is blocked until you update YTM Floss to v${update.version}. Updating is required to continue using the app.",
                     color = Color(0xFFCCCCDD),
                     fontSize = 13.sp,
                     lineHeight = 19.sp
@@ -775,6 +775,10 @@ fun DesktopChangelogDialog(
     onDismiss: () -> Unit
 ) {
     val notes = listOf(
+        "Desktop v1.9.5" to listOf(
+            "Mandatory update: app access requires v1.9.5 or newer.",
+            "Hardened mandatory update gate to persist required updates across offline restarts and block playback/shortcuts while outdated."
+        ),
         "Desktop v1.9.4" to listOf(
             "Stability improvements and minor bug fixes."
         ),

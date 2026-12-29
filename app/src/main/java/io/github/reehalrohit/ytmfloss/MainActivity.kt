@@ -177,13 +177,19 @@ fun YtmApp(
     val snackbarHostState = remember { SnackbarHostState() }
     val versionInfo = rememberAppVersionInfo()
 
-    LaunchedEffect(incomingDeepLink) {
+    val availableUpdate by AppUpdateChecker.availableUpdate.collectAsStateWithLifecycle()
+    val updateDownloadState by AppUpdateChecker.downloadState.collectAsStateWithLifecycle()
+    val isCheckingUpdate by AppUpdateChecker.isChecking.collectAsStateWithLifecycle()
+
+    LaunchedEffect(incomingDeepLink, availableUpdate) {
+        if (availableUpdate != null) return@LaunchedEffect
         val raw = incomingDeepLink ?: return@LaunchedEffect
         vm.handleDeepLink(raw)
         onDeepLinkConsumed()
     }
 
-    LaunchedEffect(incomingVoiceQuery) {
+    LaunchedEffect(incomingVoiceQuery, availableUpdate) {
+        if (availableUpdate != null) return@LaunchedEffect
         val query = incomingVoiceQuery?.trim()?.takeIf { it.isNotEmpty() } ?: return@LaunchedEffect
         vm.selectTab(1)
         vm.applySearchHistoryItem(query)
@@ -193,7 +199,8 @@ fun YtmApp(
     var requestedLibraryFilter by remember { mutableStateOf<Int?>(null) }
     var showEqualizerDialog by remember { mutableStateOf(false) }
 
-    LaunchedEffect(incomingShortcut) {
+    LaunchedEffect(incomingShortcut, availableUpdate) {
+        if (availableUpdate != null) return@LaunchedEffect
         val action = incomingShortcut ?: return@LaunchedEffect
         when (action) {
             "io.github.reehalrohit.ytmfloss.SHORTCUT_SEARCH" -> vm.selectTab(1)
@@ -234,11 +241,9 @@ fun YtmApp(
     var showAppIconDialog by remember { mutableStateOf(false) }
     val scrobbleManager = remember { ScrobbleManager.getInstance(context) }
     val scrobbleStatus by scrobbleManager.status.collectAsStateWithLifecycle()
-    val availableUpdate by AppUpdateChecker.availableUpdate.collectAsStateWithLifecycle()
-    val updateDownloadState by AppUpdateChecker.downloadState.collectAsStateWithLifecycle()
-    val isCheckingUpdate by AppUpdateChecker.isChecking.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
+        AppUpdateChecker.hydratePersistedUpdate(context)
         AppUpdateChecker.checkForUpdate(context, manual = false)
     }
 
@@ -707,8 +712,10 @@ fun YtmApp(
 
     availableUpdate?.let { info ->
         BackHandler(enabled = true) {}
-        LaunchedEffect(info.version) {
+        LaunchedEffect(info.version, state.isPlaying) {
             if (state.isPlaying) vm.togglePlayPause()
+        }
+        LaunchedEffect(info.version) {
             if (state.isPlayerExpanded) vm.collapsePlayer()
             showSettingsSheet = false
             showAccountSheet = false
