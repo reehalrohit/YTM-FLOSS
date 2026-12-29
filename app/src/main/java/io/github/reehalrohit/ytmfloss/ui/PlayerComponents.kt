@@ -2,6 +2,8 @@ package io.github.reehalrohit.ytmfloss.ui
 
 import android.content.Intent
 import android.os.Build
+import android.view.TextureView
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode as AnimRepeatMode
@@ -61,12 +63,14 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Precision
 import io.github.reehalrohit.ytmfloss.R
+import io.github.reehalrohit.ytmfloss.data.PlaybackMode
 import io.github.reehalrohit.ytmfloss.data.TrackItem
 import androidx.compose.ui.platform.LocalDensity
 import io.github.reehalrohit.ytmfloss.player.PlaybackPosition
 import io.github.reehalrohit.ytmfloss.player.PlayerUiState
 import io.github.reehalrohit.ytmfloss.player.PlayerViewModel
 import io.github.reehalrohit.ytmfloss.player.RepeatMode
+import io.github.reehalrohit.ytmfloss.player.VideoSurfaceHost
 import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -767,8 +771,13 @@ fun FullScreenPlayer(
                                         .clickable(role = Role.Button) { showStatsForNerds = true }
                                         .padding(horizontal = 10.dp, vertical = 2.dp)
                                 ) {
+                                    val pillText = if (state.isVideoPlaying) {
+                                        "VIDEO • ${details.videoQualityLabel ?: "MP4"} • ${details.audioBitrateKbps} kbps"
+                                    } else {
+                                        "${details.audioBitrateKbps} kbps • ${details.audioFormat}"
+                                    }
                                     Text(
-                                        text = "${details.audioBitrateKbps} kbps • ${details.audioFormat}",
+                                        text = pillText,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = Color.White,
                                         fontWeight = FontWeight.SemiBold,
@@ -795,9 +804,57 @@ fun FullScreenPlayer(
                             }
                         }
                     }
+                    // Audio / Video segmented switcher
+                    val currentMode = state.settings.playbackMode
+                    val canPlayVideo = state.currentDetails?.hasVideo == true
+                    Row(
+                        modifier = Modifier
+                            .padding(top = 2.dp, bottom = 2.dp)
+                            .align(Alignment.CenterHorizontally)
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .border(0.75.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(50))
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        PlaybackMode.entries.forEach { mode ->
+                            val selected = mode == currentMode
+                            val label = if (mode == PlaybackMode.VIDEO && currentMode == PlaybackMode.VIDEO && !canPlayVideo && state.currentDetails != null) {
+                                "Video (N/A)"
+                            } else {
+                                mode.label
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (selected) accentColor else Color.Transparent)
+                                    .clickable(role = Role.Button) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        vm.setPlaybackMode(mode)
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (mode == PlaybackMode.VIDEO) Icons.Rounded.OndemandVideo else Icons.Rounded.MusicNote,
+                                    contentDescription = null,
+                                    tint = if (selected) Color.White else YtmSubtext,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) Color.White else YtmSubtext
+                                )
+                            }
+                        }
+                    }
                 }
 
-                // Artwork & Controls
+                // Artwork / Video & Controls
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -812,10 +869,19 @@ fun FullScreenPlayer(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Spacer(modifier = Modifier.height(6.dp))
-                    // Swipeable Album Art: Left=Next, Right=Prev, Down=Collapse, Double-Tap=Like
+                    val videoAspect by VideoSurfaceHost.aspectRatio.collectAsStateWithLifecycle()
+                    val showVideoSurface = state.isVideoPlaying && state.settings.playbackMode == PlaybackMode.VIDEO
+                    val mediaModifier = if (showVideoSurface) {
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = artworkSize)
+                            .aspectRatio(videoAspect.coerceIn(0.8f, 2.2f))
+                    } else {
+                        Modifier.size(artworkSize)
+                    }
+                    // Swipeable Album Art / Video Surface: Left=Next, Right=Prev, Down=Collapse, Double-Tap=Like
                     Box(
-                        modifier = Modifier
-                            .size(artworkSize)
+                        modifier = mediaModifier
                             .pointerInput(track.url) {
                                 detectTapGestures(
                                     onDoubleTap = {
@@ -860,31 +926,79 @@ fun FullScreenPlayer(
                             }
                             .graphicsLayer {
                                 translationX = animatedArtX * 0.55f
-                                rotationZ = (animatedArtX / 220f) * 5.5f
+                                rotationZ = if (showVideoSurface) 0f else (animatedArtX / 220f) * 5.5f
                                 alpha = (1f - (kotlin.math.abs(animatedArtX) / 420f)).coerceIn(0.62f, 1f)
-                                val scale = if (state.isPlaying) 1f else 0.94f
+                                val scale = if (showVideoSurface || state.isPlaying) 1f else 0.94f
                                 scaleX = scale
                                 scaleY = scale
                             }
-                            .clip(RoundedCornerShape(26.dp))
-                            .border(1.dp, accentColor.copy(alpha = 0.28f), RoundedCornerShape(26.dp))
-                            .background(YtmSurfaceElevated)
+                            .clip(RoundedCornerShape(if (showVideoSurface) 18.dp else 26.dp))
+                            .border(
+                                1.dp,
+                                accentColor.copy(alpha = 0.28f),
+                                RoundedCornerShape(if (showVideoSurface) 18.dp else 26.dp)
+                            )
+                            .background(if (showVideoSurface) Color.Black else YtmSurfaceElevated)
                     ) {
-                        ArtworkBox(
-                            model = artworkUrl,
-                            contentDescription = track.title,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        0.72f to Color.Transparent,
-                                        1f to accentColor.copy(alpha = 0.16f)
-                                    )
+                        if (showVideoSurface) {
+                            var videoViewRef by remember { mutableStateOf<TextureView?>(null) }
+                            AndroidView(
+                                factory = { ctx ->
+                                    TextureView(ctx).also { tv ->
+                                        videoViewRef = tv
+                                        VideoSurfaceHost.attach(tv)
+                                    }
+                                },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            DisposableEffect(Unit) {
+                                onDispose {
+                                    videoViewRef?.let { VideoSurfaceHost.detach(it) }
+                                    videoViewRef = null
+                                }
+                            }
+                            if (state.isBuffering) {
+                                CircularProgressIndicator(
+                                    color = accentColor,
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .align(Alignment.Center)
                                 )
-                        )
+                            }
+                        } else {
+                            ArtworkBox(
+                                model = artworkUrl,
+                                contentDescription = track.title,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            0.72f to Color.Transparent,
+                                            1f to accentColor.copy(alpha = 0.16f)
+                                        )
+                                    )
+                            )
+                            if (state.settings.playbackMode == PlaybackMode.VIDEO && state.currentDetails != null && state.currentDetails?.hasVideo != true) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(10.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(Color.Black.copy(alpha = 0.72f))
+                                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = "Audio only",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
                         if (kotlin.math.abs(artDragX) > 40f) {
                             Box(
                                 modifier = Modifier

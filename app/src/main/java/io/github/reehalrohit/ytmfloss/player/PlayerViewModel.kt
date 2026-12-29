@@ -142,7 +142,8 @@ data class PlayerUiState(
     val pipelineStats: AudioPipelineStats = AudioPipelineStats(),
     val isPlayerExpanded: Boolean = false,
     val playerError: String? = null,
-    val userMessage: String? = null
+    val userMessage: String? = null,
+    val isVideoPlaying: Boolean = false
 ) {
     val isRepeatOne: Boolean get() = repeatMode == RepeatMode.ONE
 }
@@ -365,7 +366,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         sleepTimerEndOfTrack = playback.sleepTimerEndOfTrack,
                         audioSessionId = playback.audioSessionId,
                         pipelineStats = playback.pipelineStats,
-                        playerError = playback.playerError
+                        playerError = playback.playerError,
+                        isVideoPlaying = playback.isVideoPlaying
                     )
                 }
             }
@@ -1316,6 +1318,17 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             )
         } else {
             pendingAudioOffload = enabled
+        }
+    }
+
+    fun setPlaybackMode(mode: io.github.reehalrohit.ytmfloss.data.PlaybackMode) {
+        settingsStore.setPlaybackMode(mode)
+        PlaybackStore.update { it.copy(playbackMode = mode) }
+        if (mediaController != null) {
+            sendCustomCommand(
+                PlaybackStore.CMD_SET_PLAYBACK_MODE,
+                Bundle().apply { putString(PlaybackStore.EXTRA_PLAYBACK_MODE, mode.name) }
+            )
         }
     }
 

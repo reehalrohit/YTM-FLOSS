@@ -16,8 +16,16 @@ object ChangelogData {
 
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
-            versionLabel = "v1.9.7",
+            versionLabel = "v1.9.8",
             tagLabel = "Latest",
+            changes = listOf(
+                "Added Audio & Video playback toggle directly on the full-screen player.",
+                "Added default Playback Mode (Audio / Video) option in Settings (saved in backups).",
+                "Supports muxed MP4 and adaptive video+audio playback via TextureView with seamless position-preserving switching, automatic audio fallback on video error, and uninterrupted background audio."
+            )
+        ),
+        ChangelogRelease(
+            versionLabel = "v1.9.7",
             changes = listOf(
                 "Fixed HTTP 403 playback errors on Invidious fallback streams by preferring proxied local=true stream URLs over IP-locked direct URLs.",
                 "Fixed retry loop so HTTP 403 failures on Piped/Invidious/Audius skip the failing source and advance to alternate uploads.",

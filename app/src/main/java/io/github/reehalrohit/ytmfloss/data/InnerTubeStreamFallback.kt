@@ -30,7 +30,10 @@ sealed interface InnerTubePlayerOutcome {
         val audioFormat: String,
         val clientLabel: String,
         val userAgent: String,
-        val fallbackStreams: List<AudioStreamCandidate> = emptyList()
+        val fallbackStreams: List<AudioStreamCandidate> = emptyList(),
+        val videoStreamUrl: String? = null,
+        val videoQualityLabel: String? = null,
+        val videoIsMuxed: Boolean = true
     ) : InnerTubePlayerOutcome
 
     data class Redirected(val replacementVideoId: String) : InnerTubePlayerOutcome
@@ -385,6 +388,50 @@ object InnerTubeStreamFallback {
         val picked = orderedCandidates.first()
         val fallbacks = orderedCandidates.drop(1).take(3)
 
+        // Extract playable video stream (prefer muxed MP4 formats; fall back to video-only adaptive MP4)
+        val streamingData = root.optJSONObject("streamingData")
+        val videoCandidates = mutableListOf<VideoStreamCandidate>()
+        val muxedFormats = streamingData?.optJSONArray("formats")
+        if (muxedFormats != null) {
+            for (i in 0 until muxedFormats.length()) {
+                val fmt = muxedFormats.optJSONObject(i) ?: continue
+                val mime = fmt.optString("mimeType", "")
+                if (!mime.startsWith("video/", ignoreCase = true)) continue
+                val directUrl = fmt.optString("url", "")
+                if (directUrl.isBlank() || directUrl in excludeStreamUrls) continue
+                val height = fmt.optInt("height", 0)
+                val label = fmt.optString("qualityLabel", "").ifBlank { if (height > 0) "${height}p" else "Video" }
+                videoCandidates.add(
+                    VideoStreamCandidate(
+                        url = ensureCpnParam(directUrl),
+                        heightPx = height,
+                        resolutionLabel = label,
+                        isMuxed = true,
+                        isMp4 = mime.contains("mp4", ignoreCase = true)
+                    )
+                )
+            }
+        }
+        for (i in 0 until adaptive.length()) {
+            val fmt = adaptive.optJSONObject(i) ?: continue
+            val mime = fmt.optString("mimeType", "")
+            if (!mime.startsWith("video/", ignoreCase = true)) continue
+            val directUrl = fmt.optString("url", "")
+            if (directUrl.isBlank() || directUrl in excludeStreamUrls) continue
+            val height = fmt.optInt("height", 0)
+            val label = fmt.optString("qualityLabel", "").ifBlank { if (height > 0) "${height}p" else "Video" }
+            videoCandidates.add(
+                VideoStreamCandidate(
+                    url = ensureCpnParam(directUrl),
+                    heightPx = height,
+                    resolutionLabel = label,
+                    isMuxed = false,
+                    isMp4 = mime.contains("mp4", ignoreCase = true)
+                )
+            )
+        }
+        val pickedVideo = YtMusicRepository.pickBestVideoStream(videoCandidates, quality)
+
         val thumbs = details?.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
         var bestThumb: String? = null
         var bestWidth = -1
@@ -411,7 +458,10 @@ object InnerTubeStreamFallback {
             audioFormat = picked.formatName,
             clientLabel = clientLabel,
             userAgent = userAgent,
-            fallbackStreams = fallbacks
+            fallbackStreams = fallbacks,
+            videoStreamUrl = pickedVideo?.url,
+            videoQualityLabel = pickedVideo?.resolutionLabel,
+            videoIsMuxed = pickedVideo?.isMuxed ?: true
         )
     }
 }
