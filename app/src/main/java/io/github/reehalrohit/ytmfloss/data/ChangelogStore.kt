@@ -16,8 +16,18 @@ object ChangelogData {
 
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
-            versionLabel = "v1.9.11",
+            versionLabel = "v1.9.12",
             tagLabel = "Latest",
+            changes = listOf(
+                "Added Smart Automix (Android & Desktop): auto-tuned 3–9s DJ S-curve and equal-power blends with outro lead-in and automatic queue mixing.",
+                "Upgraded Android lock-screen & notification media controls with live Like, Shuffle, and Repeat custom action buttons.",
+                "Added opt-in full-screen Lock Screen Player with live clock, blurred artwork, synced lyric line preview, buffered seek bar, and quick unlock/open app.",
+                "Added Automix toggle in the Up Next queue header, Settings, and Desktop Settings (with manual Crossfade fallback slider).",
+                "Updated Settings EQ subtitle to reflect 10-band EQ parity and persisted new preferences in backups."
+            )
+        ),
+        ChangelogRelease(
+            versionLabel = "v1.9.11",
             changes = listOf(
                 "Redesigned Android full-screen player with unified Audio/Video top bar, larger dynamic artwork with crossfade, and double-tap heart burst animation.",
                 "Added expandable lower sheet (Up Next, Lyrics, Details) with compact mini-header, icon-backed action pills (Speed, EQ, Timer, Download, Floating Lyrics), compact error card, live buffered seek bar with tabular numerals, and active Shuffle/Repeat indicators.",

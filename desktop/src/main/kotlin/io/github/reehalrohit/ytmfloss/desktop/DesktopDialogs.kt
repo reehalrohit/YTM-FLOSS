@@ -775,6 +775,10 @@ fun DesktopChangelogDialog(
     onDismiss: () -> Unit
 ) {
     val notes = listOf(
+        "Desktop v1.9.12" to listOf(
+            "Added Smart Automix (auto-tuned 3–9s DJ S-curve transitions) and manual Crossfade slider (0–12s) in Settings.",
+            "Aligned version with Android v1.9.12 (Smart Automix, rich MediaSession lock-screen controls, and opt-in full-screen Lock Screen Player)."
+        ),
         "Desktop v1.9.11" to listOf(
             "Added Audio/Video playback toggle on the player bar and in Settings, with embedded MP4 video playback inside the Details panel.",
             "Aligned version with Android v1.9.11 (redesigned full-screen player, fullscreen landscape video, queue save/clear, and 10-band EQ parity).",

@@ -201,6 +201,25 @@ internal fun PlayerLowerSheet(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
+                                    TextButton(
+                                        onClick = { vm.setAutomixEnabled(!state.settings.automixEnabled) },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                        modifier = Modifier.height(30.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.GraphicEq,
+                                            null,
+                                            tint = if (state.settings.automixEnabled) accentColor else YtmSubtext,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            "Automix",
+                                            color = if (state.settings.automixEnabled) accentColor else YtmSubtext,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = if (state.settings.automixEnabled) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    }
                                     if (state.queue.size > 2) {
                                         TextButton(
                                             onClick = vm::applyDjMixQueue,

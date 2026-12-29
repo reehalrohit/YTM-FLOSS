@@ -97,6 +97,8 @@ object DesktopLibraryCodec {
             put("ecoLowerAudioQuality", s.ecoLowerAudioQuality)
             put("ecoPauseDecorations", s.ecoPauseDecorations)
             put("playbackMode", s.playbackMode.name)
+            put("automixEnabled", s.automixEnabled)
+            put("crossfadeSeconds", s.crossfadeSeconds.coerceIn(0, 12))
         })
     }.toString()
 
@@ -198,7 +200,9 @@ object DesktopLibraryCodec {
                     batterySaverMode = ecoMode,
                     ecoLowerAudioQuality = sObj.optBoolean("ecoLowerAudioQuality", true),
                     ecoPauseDecorations = sObj.optBoolean("ecoPauseDecorations", true),
-                    playbackMode = DesktopPlaybackMode.fromStored(sObj.optString("playbackMode", ""))
+                    playbackMode = DesktopPlaybackMode.fromStored(sObj.optString("playbackMode", "")),
+                    automixEnabled = sObj.optBoolean("automixEnabled", false),
+                    crossfadeSeconds = sObj.optInt("crossfadeSeconds", 0).coerceIn(0, 12)
                 )
             } else DesktopSettings()
 

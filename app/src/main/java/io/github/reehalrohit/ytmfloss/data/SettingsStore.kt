@@ -153,7 +153,9 @@ data class AppSettings(
     val maxDownloadStorageMb: Int = 0,
     val skipAiSongs: Boolean = false,
     val floatingLyricsEnabled: Boolean = false,
-    val playbackMode: PlaybackMode = PlaybackMode.AUDIO
+    val playbackMode: PlaybackMode = PlaybackMode.AUDIO,
+    val automixEnabled: Boolean = false,
+    val lockScreenPlayerEnabled: Boolean = false
 ) {
     val region: ChartRegion
         get() = SUPPORTED_REGIONS.firstOrNull { it.code == regionCode } ?: SUPPORTED_REGIONS.first()
@@ -287,6 +289,8 @@ class SettingsStore private constructor(context: Context) {
         val skipAiSongs = prefs.getBoolean(KEY_SKIP_AI_SONGS, false)
         val floatingLyrics = prefs.getBoolean(KEY_FLOATING_LYRICS, false)
         val playbackMode = PlaybackMode.fromStored(prefs.getString(KEY_PLAYBACK_MODE, null))
+        val automixEnabled = prefs.getBoolean(KEY_AUTOMIX_ENABLED, false)
+        val lockScreenPlayerEnabled = prefs.getBoolean(KEY_LOCK_SCREEN_PLAYER, false)
         val themePreset = AppThemePreset.fromStored(
             raw = prefs.getString(KEY_THEME_PRESET, null),
             fallbackAmoled = amoledTheme
@@ -313,7 +317,9 @@ class SettingsStore private constructor(context: Context) {
             maxDownloadStorageMb = maxDownloadStorageMb,
             skipAiSongs = skipAiSongs,
             floatingLyricsEnabled = floatingLyrics,
-            playbackMode = playbackMode
+            playbackMode = playbackMode,
+            automixEnabled = automixEnabled,
+            lockScreenPlayerEnabled = lockScreenPlayerEnabled
         )
     }
 
@@ -341,6 +347,8 @@ class SettingsStore private constructor(context: Context) {
             putBoolean(KEY_SKIP_AI_SONGS, updated.skipAiSongs)
             putBoolean(KEY_FLOATING_LYRICS, updated.floatingLyricsEnabled)
             putString(KEY_PLAYBACK_MODE, updated.playbackMode.name)
+            putBoolean(KEY_AUTOMIX_ENABLED, updated.automixEnabled)
+            putBoolean(KEY_LOCK_SCREEN_PLAYER, updated.lockScreenPlayerEnabled)
         }
         _settings.value = updated
     }
@@ -445,6 +453,14 @@ class SettingsStore private constructor(context: Context) {
         persistAndEmit(_settings.value.copy(playbackMode = mode))
     }
 
+    fun setAutomixEnabled(enabled: Boolean) {
+        persistAndEmit(_settings.value.copy(automixEnabled = enabled))
+    }
+
+    fun setLockScreenPlayerEnabled(enabled: Boolean) {
+        persistAndEmit(_settings.value.copy(lockScreenPlayerEnabled = enabled))
+    }
+
     companion object {
         private const val PREFS_NAME = "ytm_floss_settings"
         private const val KEY_REGION = "region_code"
@@ -469,6 +485,8 @@ class SettingsStore private constructor(context: Context) {
         private const val KEY_SKIP_AI_SONGS = "skip_ai_songs"
         private const val KEY_FLOATING_LYRICS = "floating_lyrics_enabled"
         private const val KEY_PLAYBACK_MODE = "playback_mode"
+        private const val KEY_AUTOMIX_ENABLED = "automix_enabled"
+        private const val KEY_LOCK_SCREEN_PLAYER = "lock_screen_player_enabled"
 
         @Volatile
         private var instance: SettingsStore? = null

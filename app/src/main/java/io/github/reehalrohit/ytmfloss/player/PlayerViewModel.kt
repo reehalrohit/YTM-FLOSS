@@ -1306,6 +1306,26 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun setAutomixEnabled(enabled: Boolean) {
+        settingsStore.setAutomixEnabled(enabled)
+        if (enabled) {
+            PlaybackStore.blendQueueDjMode()
+            persistQueueSnapshot()
+        }
+        if (mediaController != null) {
+            sendCustomCommand(
+                PlaybackStore.CMD_SET_AUTOMIX,
+                Bundle().apply { putBoolean(PlaybackStore.EXTRA_ENABLED, enabled) }
+            )
+        }
+        showMessage(if (enabled) "Automix enabled — smart DJ blends active" else "Automix disabled")
+    }
+
+    fun setLockScreenPlayerEnabled(enabled: Boolean) {
+        settingsStore.setLockScreenPlayerEnabled(enabled)
+        showMessage(if (enabled) "Lock Screen Player enabled" else "Lock Screen Player disabled")
+    }
+
     fun setAutoplayRelated(enabled: Boolean) {
         settingsStore.setAutoplayRelated(enabled)
     }
