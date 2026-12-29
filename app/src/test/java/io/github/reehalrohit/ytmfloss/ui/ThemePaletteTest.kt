@@ -96,6 +96,25 @@ class ThemePaletteTest {
     }
 
     @Test
+    fun fontFamilyEnumHasUniqueLabelsAndSafeFallback() {
+        val entries = io.github.reehalrohit.ytmfloss.data.AppFontFamily.entries
+        assertEquals(5, entries.size)
+        assertEquals(entries.size, entries.map { it.label }.toSet().size)
+        assertEquals(
+            io.github.reehalrohit.ytmfloss.data.AppFontFamily.INTER,
+            io.github.reehalrohit.ytmfloss.data.AppFontFamily.fromStored("inter")
+        )
+        assertEquals(
+            io.github.reehalrohit.ytmfloss.data.AppFontFamily.PLUS_JAKARTA,
+            io.github.reehalrohit.ytmfloss.data.AppFontFamily.fromStored("UNKNOWN_FONT")
+        )
+        assertEquals(
+            io.github.reehalrohit.ytmfloss.data.AppFontFamily.PLUS_JAKARTA,
+            io.github.reehalrohit.ytmfloss.data.AppFontFamily.fromStored(null)
+        )
+    }
+
+    @Test
     fun choosesHighContrastInkOnBrightAndDarkAccents() {
         assertEquals(0xFF0A0A0EL, ThemePaletteEngine.onColorHex(0xFFEAB308L))
         assertEquals(0xFF0A0A0EL, ThemePaletteEngine.onColorHex(0xFF38BDF8L))

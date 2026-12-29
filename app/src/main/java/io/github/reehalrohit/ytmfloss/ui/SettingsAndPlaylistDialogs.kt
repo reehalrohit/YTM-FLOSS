@@ -65,6 +65,7 @@ fun SettingsSheet(
     onToggleAmoledTheme: (Boolean) -> Unit,
     onSelectThemePreset: (AppThemePreset) -> Unit = {},
     onSelectCustomAccent: (Long) -> Unit = {},
+    onSelectFontFamily: (io.github.reehalrohit.ytmfloss.data.AppFontFamily) -> Unit = {},
     onToggleSponsorBlock: (Boolean) -> Unit,
     onToggleWifiOnlyDownloads: (Boolean) -> Unit,
     onToggleAudioOffload: (Boolean) -> Unit,
@@ -127,7 +128,7 @@ fun SettingsSheet(
                 text = stringResource(R.string.settings_title),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = YtmOnSurface,
                 modifier = Modifier.padding(bottom = 4.dp)
             )
 
@@ -179,7 +180,7 @@ fun SettingsSheet(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Crossfade", style = MaterialTheme.typography.bodyLarge, color = Color.White)
+                        Text("Crossfade", style = MaterialTheme.typography.bodyLarge, color = YtmOnSurface)
                         Text(
                             text = if (settings.crossfadeSeconds > 0) "${settings.crossfadeSeconds}s" else "Off",
                             style = MaterialTheme.typography.labelLarge,
@@ -242,7 +243,7 @@ fun SettingsSheet(
                 onCheckedChange = onToggleResumeOnBluetooth
             )
 
-            HorizontalDivider(color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 4.dp))
+            HorizontalDivider(color = YtmHairline, modifier = Modifier.padding(vertical = 4.dp))
 
             SettingsSwitchRow(
                 icon = Icons.Rounded.AutoAwesome,
@@ -253,9 +254,11 @@ fun SettingsSheet(
             )
             SettingsRow(
                 icon = Icons.Rounded.ColorLens,
-                title = "App Theme",
+                title = "Theme & Font Studio",
                 subtitle = buildString {
                     append(settings.effectiveThemePreset().label)
+                    append(" • ")
+                    append(settings.fontFamily.label)
                     if (settings.amoledTheme && settings.effectiveThemePreset() != AppThemePreset.AMOLED) {
                         append(" • AMOLED")
                     }
@@ -361,7 +364,7 @@ fun SettingsSheet(
                 }
             )
 
-            HorizontalDivider(color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 4.dp))
+            HorizontalDivider(color = YtmHairline, modifier = Modifier.padding(vertical = 4.dp))
 
             SettingsRow(
                 icon = Icons.Rounded.Upload,
@@ -382,7 +385,7 @@ fun SettingsSheet(
                 }
             )
 
-            HorizontalDivider(color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 4.dp))
+            HorizontalDivider(color = YtmHairline, modifier = Modifier.padding(vertical = 4.dp))
 
             SettingsRow(
                 icon = Icons.Rounded.CleaningServices,
@@ -484,9 +487,11 @@ fun SettingsSheet(
             currentPreset = settings.effectiveThemePreset(),
             amoledOverlay = settings.amoledTheme,
             customAccentHex = settings.customAccentHex,
+            currentFont = settings.fontFamily,
             onSelectPreset = onSelectThemePreset,
             onToggleAmoled = onToggleAmoledTheme,
             onSelectCustomAccent = onSelectCustomAccent,
+            onSelectFont = onSelectFontFamily,
             onDismiss = { showThemePicker = false }
         )
     }
@@ -517,7 +522,7 @@ fun SettingsSheet(
                         ) {
                             Text(
                                 text = region.label,
-                                color = if (selected) YtmAccent else Color.White,
+                                color = if (selected) YtmAccent else YtmOnSurface,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                                 modifier = Modifier.weight(1f)
                             )
@@ -572,7 +577,7 @@ fun SettingsSheet(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = mode.label,
-                                    color = if (selected) YtmAccent else Color.White,
+                                    color = if (selected) YtmAccent else YtmOnSurface,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                 )
                                 Text(
@@ -624,7 +629,7 @@ fun SettingsSheet(
                         ) {
                             Text(
                                 text = DownloadEvictionPolicy.formatLimitLabel(limitMb),
-                                color = if (selected) YtmAccent else Color.White,
+                                color = if (selected) YtmAccent else YtmOnSurface,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                                 modifier = Modifier.weight(1f)
                             )
@@ -666,7 +671,7 @@ fun SettingsSheet(
                         ) {
                             Text(
                                 text = quality.label,
-                                color = if (selected) YtmAccent else Color.White,
+                                color = if (selected) YtmAccent else YtmOnSurface,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                                 modifier = Modifier.weight(1f)
                             )
@@ -708,7 +713,7 @@ fun SettingsSheet(
                         ) {
                             Text(
                                 text = quality.label,
-                                color = if (selected) YtmAccent else Color.White,
+                                color = if (selected) YtmAccent else YtmOnSurface,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                                 modifier = Modifier.weight(1f)
                             )
@@ -750,7 +755,7 @@ fun SettingsSheet(
                         ) {
                             Text(
                                 text = quality.label,
-                                color = if (selected) YtmAccent else Color.White,
+                                color = if (selected) YtmAccent else YtmOnSurface,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                                 modifier = Modifier.weight(1f)
                             )
@@ -788,7 +793,7 @@ private fun SettingsRow(
         Icon(icon, contentDescription = null, tint = YtmSubtext, modifier = Modifier.size(22.dp))
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = Color.White)
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = YtmOnSurface)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = YtmSubtext)
         }
         Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = YtmSubtext)
@@ -814,7 +819,7 @@ private fun SettingsSwitchRow(
         Icon(icon, contentDescription = null, tint = YtmSubtext, modifier = Modifier.size(22.dp))
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = Color.White)
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = YtmOnSurface)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = YtmSubtext)
         }
         Spacer(modifier = Modifier.width(8.dp))
@@ -856,7 +861,7 @@ fun TrackActionsSheet(
                 text = track.title,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = YtmOnSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -868,7 +873,7 @@ fun TrackActionsSheet(
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(12.dp))
-            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+            HorizontalDivider(color = YtmHairline)
             Spacer(modifier = Modifier.height(6.dp))
 
             SheetActionItem(Icons.AutoMirrored.Rounded.PlaylistPlay, stringResource(R.string.action_play_next)) {
@@ -935,9 +940,9 @@ private fun SheetActionItem(
             .padding(horizontal = 8.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+        Icon(icon, contentDescription = null, tint = YtmOnSurface, modifier = Modifier.size(22.dp))
         Spacer(modifier = Modifier.width(14.dp))
-        Text(label, style = MaterialTheme.typography.bodyLarge, color = Color.White)
+        Text(label, style = MaterialTheme.typography.bodyLarge, color = YtmOnSurface)
     }
 }
 
@@ -1009,7 +1014,7 @@ fun AddToPlaylistDialog(
                             ) {
                                 Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = YtmSubtext, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(10.dp))
-                                Text(pl.name, color = Color.White, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(pl.name, color = YtmOnSurface, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text("${pl.trackCount}", color = YtmSubtext, style = MaterialTheme.typography.labelSmall)
                             }
                         }
@@ -1172,7 +1177,7 @@ private fun ExportFormatOption(
         Icon(icon, contentDescription = null, tint = YtmAccent, modifier = Modifier.size(22.dp))
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White)
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = YtmOnSurface)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = YtmSubtext)
         }
     }

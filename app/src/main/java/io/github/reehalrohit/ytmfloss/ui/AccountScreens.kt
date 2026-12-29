@@ -88,7 +88,7 @@ fun AccountSheet(
                         text = stringResource(R.string.account_signed_out_title),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        color = YtmOnSurface,
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(6.dp))
@@ -113,7 +113,7 @@ fun AccountSheet(
                         onClick = { showCookiePaste = true },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(stringResource(R.string.account_paste_cookie_button), color = Color.White)
+                        Text(stringResource(R.string.account_paste_cookie_button), color = YtmOnSurface)
                     }
                 }
             } else {
@@ -197,9 +197,9 @@ fun AccountSheet(
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(Icons.AutoMirrored.Rounded.Logout, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Icon(Icons.AutoMirrored.Rounded.Logout, null, tint = YtmOnSurface, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(stringResource(R.string.account_sign_out), color = Color.White)
+                    Text(stringResource(R.string.account_sign_out), color = YtmOnSurface)
                 }
             }
 

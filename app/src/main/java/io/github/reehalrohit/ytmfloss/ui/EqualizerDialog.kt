@@ -79,7 +79,7 @@ fun EqualizerDialog(
                     }
                 }
 
-                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                HorizontalDivider(color = YtmHairline)
 
                 AudioFxMath.BAND_LABELS.forEachIndexed { idx, label ->
                     val level = settings.bandsMb.getOrElse(idx) { 0 }
@@ -91,7 +91,7 @@ fun EqualizerDialog(
                         Text(
                             text = label,
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
+                            color = YtmOnSurface,
                             modifier = Modifier.width(42.dp)
                         )
                         Slider(
@@ -110,14 +110,14 @@ fun EqualizerDialog(
                     }
                 }
 
-                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                HorizontalDivider(color = YtmHairline)
 
                 Column {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("Bass Boost", style = MaterialTheme.typography.labelMedium, color = Color.White)
+                        Text("Bass Boost", style = MaterialTheme.typography.labelMedium, color = YtmOnSurface)
                         Text(
                             text = "${settings.bassBoostStrength / 10}%",
                             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
@@ -137,7 +137,7 @@ fun EqualizerDialog(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("Volume Normalization", style = MaterialTheme.typography.labelMedium, color = Color.White)
+                        Text("Volume Normalization", style = MaterialTheme.typography.labelMedium, color = YtmOnSurface)
                         Text(
                             text = AudioFxMath.formatDb(settings.loudnessGainMb),
                             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),

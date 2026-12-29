@@ -78,7 +78,7 @@ fun CrashReportsSheet(
                     text = stringResource(R.string.crash_reports_title),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    color = YtmOnSurface,
                     modifier = Modifier.weight(1f)
                 )
                 if (reports.isNotEmpty()) {
@@ -160,13 +160,13 @@ fun CrashReportsSheet(
                     Icon(
                         Icons.AutoMirrored.Rounded.OpenInNew,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = YtmOnSurface,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = stringResource(R.string.crash_reports_report_github),
-                        color = Color.White,
+                        color = YtmOnSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -223,7 +223,7 @@ fun CrashReportsSheet(
                                     text = report.summary,
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Medium,
-                                    color = Color.White,
+                                    color = YtmOnSurface,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -292,7 +292,7 @@ fun CrashReportsSheet(
                             fontFamily = FontFamily.Monospace,
                             fontSize = 11.sp,
                             lineHeight = 15.sp,
-                            color = Color.White.copy(alpha = 0.9f)
+                            color = YtmOnSurface.copy(alpha = 0.9f)
                         )
                     }
                     Row(
@@ -305,9 +305,9 @@ fun CrashReportsSheet(
                             },
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(Icons.Rounded.ContentCopy, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.ContentCopy, null, tint = YtmOnSurface, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text(stringResource(R.string.crash_reports_copy), color = Color.White)
+                            Text(stringResource(R.string.crash_reports_copy), color = YtmOnSurface)
                         }
                         Button(
                             onClick = {

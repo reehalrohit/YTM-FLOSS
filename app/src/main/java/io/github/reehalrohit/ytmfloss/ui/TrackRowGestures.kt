@@ -65,7 +65,7 @@ fun SwipeableTrackRow(
                     listOf(YtmAccent.copy(alpha = 0.40f), YtmAccent.copy(alpha = 0.14f))
                 )
                 SwipeToDismissBoxValue.EndToStart -> Brush.horizontalGradient(
-                    listOf(Color.White.copy(alpha = 0.06f), Color.White.copy(alpha = 0.22f))
+                    listOf(YtmChipBg, Color.White.copy(alpha = 0.22f))
                 )
                 SwipeToDismissBoxValue.Settled -> Brush.horizontalGradient(
                     listOf(Color.Transparent, Color.Transparent)
@@ -86,13 +86,13 @@ fun SwipeableTrackRow(
             ) {
                 if (direction == SwipeToDismissBoxValue.StartToEnd) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, contentDescription = null, tint = Color.White)
-                        Text("Play Next", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, contentDescription = null, tint = YtmOnSurface)
+                        Text("Play Next", color = YtmOnSurface, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     }
                 } else if (direction == SwipeToDismissBoxValue.EndToStart) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Add to Queue", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                        Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = null, tint = Color.White)
+                        Text("Add to Queue", color = YtmOnSurface, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = null, tint = YtmOnSurface)
                     }
                 }
             }

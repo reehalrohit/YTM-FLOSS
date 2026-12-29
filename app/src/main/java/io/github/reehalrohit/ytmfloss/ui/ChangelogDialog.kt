@@ -152,7 +152,7 @@ private fun ChangelogReleaseCard(release: ChangelogRelease) {
                 Text(
                     text = item,
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.9f)
+                    color = YtmOnSurface.copy(alpha = 0.9f)
                 )
             }
         }

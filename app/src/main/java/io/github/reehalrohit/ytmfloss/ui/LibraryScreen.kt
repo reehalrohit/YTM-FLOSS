@@ -254,11 +254,11 @@ fun LibraryScreen(
                         label = { Text(stringResource(R.string.library_liked_chip, state.likedTracks.size)) },
                         leadingIcon = { Icon(Icons.Rounded.Favorite, null, modifier = Modifier.size(16.dp)) },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color.White,
-                            selectedLabelColor = Color.Black,
+                            selectedContainerColor = YtmOnBg,
+                            selectedLabelColor = YtmBg,
                             selectedLeadingIconColor = YtmAccent,
                             containerColor = YtmSurfaceElevated,
-                            labelColor = Color.White
+                            labelColor = YtmOnBg
                         ),
                         border = null
                     )
@@ -270,10 +270,10 @@ fun LibraryScreen(
                         label = { Text(stringResource(R.string.library_history_chip, state.recentTracks.size)) },
                         leadingIcon = { Icon(Icons.Rounded.History, null, modifier = Modifier.size(16.dp)) },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color.White,
-                            selectedLabelColor = Color.Black,
+                            selectedContainerColor = YtmOnBg,
+                            selectedLabelColor = YtmBg,
                             containerColor = YtmSurfaceElevated,
-                            labelColor = Color.White
+                            labelColor = YtmOnBg
                         ),
                         border = null
                     )
@@ -285,10 +285,10 @@ fun LibraryScreen(
                         label = { Text(stringResource(R.string.library_playlists_chip, state.playlists.size)) },
                         leadingIcon = { Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, modifier = Modifier.size(16.dp)) },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color.White,
-                            selectedLabelColor = Color.Black,
+                            selectedContainerColor = YtmOnBg,
+                            selectedLabelColor = YtmBg,
                             containerColor = YtmSurfaceElevated,
-                            labelColor = Color.White
+                            labelColor = YtmOnBg
                         ),
                         border = null
                     )
@@ -300,11 +300,11 @@ fun LibraryScreen(
                         label = { Text(stringResource(R.string.library_downloads_chip, state.downloads.size)) },
                         leadingIcon = { Icon(Icons.Rounded.DownloadDone, null, modifier = Modifier.size(16.dp)) },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color.White,
-                            selectedLabelColor = Color.Black,
+                            selectedContainerColor = YtmOnBg,
+                            selectedLabelColor = YtmBg,
                             selectedLeadingIconColor = YtmAccent,
                             containerColor = YtmSurfaceElevated,
-                            labelColor = Color.White
+                            labelColor = YtmOnBg
                         ),
                         border = null
                     )
@@ -316,11 +316,11 @@ fun LibraryScreen(
                         label = { Text(stringResource(R.string.library_local_chip, state.localTracks.size)) },
                         leadingIcon = { Icon(Icons.Rounded.FolderOpen, null, modifier = Modifier.size(16.dp)) },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color.White,
-                            selectedLabelColor = Color.Black,
+                            selectedContainerColor = YtmOnBg,
+                            selectedLabelColor = YtmBg,
                             selectedLeadingIconColor = YtmAccent,
                             containerColor = YtmSurfaceElevated,
-                            labelColor = Color.White
+                            labelColor = YtmOnBg
                         ),
                         border = null
                     )
@@ -466,7 +466,7 @@ fun LibraryScreen(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Column(modifier = Modifier.weight(1f)) {
-                                                Text(item.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(item.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = YtmOnSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                 val meta = buildString {
                                                     if (item.progressPct < 0) append("Resolving stream…")
                                                     else {
@@ -484,13 +484,13 @@ fun LibraryScreen(
                                                     LinearProgressIndicator(
                                                         progress = { item.progressPct / 100f },
                                                         color = YtmAccent,
-                                                        trackColor = Color.White.copy(alpha = 0.14f),
+                                                        trackColor = YtmHairlineStrong,
                                                         modifier = Modifier.fillMaxWidth().height(3.dp)
                                                     )
                                                 } else {
                                                     LinearProgressIndicator(
                                                         color = YtmAccent,
-                                                        trackColor = Color.White.copy(alpha = 0.14f),
+                                                        trackColor = YtmHairlineStrong,
                                                         modifier = Modifier.fillMaxWidth().height(3.dp)
                                                     )
                                                 }
@@ -536,7 +536,7 @@ fun LibraryScreen(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Column(modifier = Modifier.weight(1f)) {
-                                                Text(item.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(item.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = YtmOnSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                 Text(item.errorMessage ?: "Download failed", style = MaterialTheme.typography.labelSmall, color = Color(0xFFFF9A9A), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             }
                                             IconButton(onClick = { vm.retryFailedDownload(item.url) }, modifier = Modifier.size(34.dp)) {
@@ -629,7 +629,7 @@ fun LibraryScreen(
                                             track.title,
                                             style = MaterialTheme.typography.bodyLarge,
                                             fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (isCurrent) YtmAccent else Color.White,
+                                            color = if (isCurrent) YtmAccent else YtmOnBg,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -677,9 +677,9 @@ fun LibraryScreen(
                                 )
                                 Spacer(modifier = Modifier.height(12.dp))
                                 OutlinedButton(onClick = { showCreatePlaylist = true }) {
-                                    Icon(Icons.Rounded.Add, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Rounded.Add, null, tint = YtmOnSurface, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text(stringResource(R.string.playlist_new_button), color = Color.White)
+                                    Text(stringResource(R.string.playlist_new_button), color = YtmOnSurface)
                                 }
                             }
                         }
@@ -717,7 +717,7 @@ fun LibraryScreen(
                                         }
                                         Spacer(modifier = Modifier.width(12.dp))
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(sp.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(sp.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = YtmOnSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             Text(sp.subtitle, style = MaterialTheme.typography.bodySmall, color = YtmSubtext, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
@@ -752,7 +752,7 @@ fun LibraryScreen(
                                         }
                                         Spacer(modifier = Modifier.width(12.dp))
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(pl.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(pl.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = YtmOnSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             Text(
                                                 pluralStringResource(R.plurals.playlist_track_count, pl.trackCount, pl.trackCount),
                                                 style = MaterialTheme.typography.bodySmall,
@@ -967,7 +967,7 @@ private fun ListeningStatsCard(
             }
         }
         if (stats.topTracks.isNotEmpty()) {
-            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+            HorizontalDivider(color = YtmHairline)
             Text(
                 text = stringResource(R.string.stats_top_tracks),
                 style = MaterialTheme.typography.labelSmall,
@@ -978,7 +978,7 @@ private fun ListeningStatsCard(
                 Text(
                     text = "${idx + 1}. ${t.title} — ${t.artist} (${t.playCount}×)",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.9f),
+                    color = YtmOnSurface.copy(alpha = 0.9f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -994,7 +994,7 @@ private fun ListeningStatsCard(
             Text(
                 text = stats.topArtists.joinToString(" • ") { "${it.artist} (${it.playCount}×)" },
                 style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.85f),
+                color = YtmOnSurface.copy(alpha = 0.85f),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1088,9 +1088,9 @@ private fun PlaylistDetailView(
                         onClick = onShuffleAll,
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                     ) {
-                        Icon(Icons.Rounded.Shuffle, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Shuffle, null, tint = YtmOnSurface, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text(stringResource(R.string.action_shuffle), color = Color.White)
+                        Text(stringResource(R.string.action_shuffle), color = YtmOnSurface)
                     }
                 }
                 item {
@@ -1098,9 +1098,9 @@ private fun PlaylistDetailView(
                         onClick = onDownloadAll,
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                     ) {
-                        Icon(Icons.Rounded.Download, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Download, null, tint = YtmOnSurface, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text(stringResource(R.string.action_download_all), color = Color.White)
+                        Text(stringResource(R.string.action_download_all), color = YtmOnSurface)
                     }
                 }
                 if (duplicateCount > 0) {
@@ -1160,7 +1160,7 @@ private fun PlaylistDetailView(
                                 track.title,
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isCurrent) YtmAccent else Color.White,
+                                color = if (isCurrent) YtmAccent else YtmOnBg,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -1208,10 +1208,10 @@ private fun SmartPlaylistDetailView(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = YtmOnSurface)
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text(smartPlaylist.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White)
+                Text(smartPlaylist.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = YtmOnSurface)
                 Text(smartPlaylist.subtitle, style = MaterialTheme.typography.bodySmall, color = YtmSubtext)
             }
         }
@@ -1228,9 +1228,9 @@ private fun SmartPlaylistDetailView(
                 Text(stringResource(R.string.action_play_all))
             }
             OutlinedButton(onClick = onShufflePlay) {
-                Icon(Icons.Rounded.Shuffle, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.Shuffle, null, tint = YtmOnSurface, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(stringResource(R.string.action_shuffle), color = Color.White)
+                Text(stringResource(R.string.action_shuffle), color = YtmOnSurface)
             }
             IconButton(onClick = onDownloadAll) {
                 Icon(Icons.Rounded.Download, contentDescription = stringResource(R.string.action_download_all), tint = YtmSubtext)

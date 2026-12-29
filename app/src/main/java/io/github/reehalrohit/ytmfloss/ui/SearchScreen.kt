@@ -67,15 +67,17 @@ fun SearchScreen(
             shape = RoundedCornerShape(28.dp),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = YtmSurfaceElevated,
-                unfocusedContainerColor = Color.White.copy(alpha = 0.06f),
+                unfocusedContainerColor = YtmChipBg,
                 focusedBorderColor = YtmAccent,
-                unfocusedBorderColor = YtmHairline
+                unfocusedBorderColor = YtmHairline,
+                focusedTextColor = YtmOnSurface,
+                unfocusedTextColor = YtmOnSurface
             ),
             leadingIcon = { Icon(Icons.Rounded.Search, null, tint = if (state.query.isNotEmpty()) YtmAccent else YtmSubtext) },
             trailingIcon = {
                 if (state.query.isNotEmpty()) {
                     IconButton(onClick = vm::clearQuery) {
-                        Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.action_clear))
+                        Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.action_clear), tint = YtmOnSurface)
                     }
                 }
             },
@@ -98,17 +100,17 @@ fun SearchScreen(
                 leadingIcon = { Icon(Icons.Rounded.MusicNote, null, modifier = Modifier.size(16.dp)) },
                 shape = RoundedCornerShape(12.dp),
                 colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = Color.White,
-                    selectedLabelColor = Color.Black,
+                    selectedContainerColor = YtmOnBg,
+                    selectedLabelColor = YtmBg,
                     selectedLeadingIconColor = YtmAccent,
-                    containerColor = Color.White.copy(alpha = 0.07f),
-                    labelColor = Color.White
+                    containerColor = YtmChipBg,
+                    labelColor = YtmOnBg
                 ),
                 border = FilterChipDefaults.filterChipBorder(
                     enabled = true,
                     selected = state.searchFilter == 0,
                     borderColor = YtmHairline,
-                    selectedBorderColor = Color.White
+                    selectedBorderColor = YtmOnBg
                 )
             )
             FilterChip(
@@ -118,17 +120,17 @@ fun SearchScreen(
                 leadingIcon = { Icon(Icons.Rounded.Person, null, modifier = Modifier.size(16.dp)) },
                 shape = RoundedCornerShape(12.dp),
                 colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = Color.White,
-                    selectedLabelColor = Color.Black,
+                    selectedContainerColor = YtmOnBg,
+                    selectedLabelColor = YtmBg,
                     selectedLeadingIconColor = YtmAccent,
-                    containerColor = Color.White.copy(alpha = 0.07f),
-                    labelColor = Color.White
+                    containerColor = YtmChipBg,
+                    labelColor = YtmOnBg
                 ),
                 border = FilterChipDefaults.filterChipBorder(
                     enabled = true,
                     selected = state.searchFilter == 1,
                     borderColor = YtmHairline,
-                    selectedBorderColor = Color.White
+                    selectedBorderColor = YtmOnBg
                 )
             )
             FilterChip(
@@ -141,8 +143,8 @@ fun SearchScreen(
                     selectedContainerColor = Color(0xFFCC0FE0),
                     selectedLabelColor = Color.White,
                     selectedLeadingIconColor = Color.White,
-                    containerColor = Color.White.copy(alpha = 0.07f),
-                    labelColor = Color.White
+                    containerColor = YtmChipBg,
+                    labelColor = YtmOnBg
                 ),
                 border = FilterChipDefaults.filterChipBorder(
                     enabled = true,
@@ -161,8 +163,8 @@ fun SearchScreen(
                     selectedContainerColor = YtmAccent,
                     selectedLabelColor = YtmOnAccent,
                     selectedLeadingIconColor = YtmOnAccent,
-                    containerColor = Color.White.copy(alpha = 0.07f),
-                    labelColor = Color.White
+                    containerColor = YtmChipBg,
+                    labelColor = YtmOnBg
                 ),
                 border = FilterChipDefaults.filterChipBorder(
                     enabled = true,
@@ -264,7 +266,7 @@ fun SearchScreen(
                         Text(
                             text = suggestion,
                             style = MaterialTheme.typography.bodyLarge,
-                            color = Color.White,
+                            color = YtmOnBg,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
@@ -322,7 +324,7 @@ fun SearchScreen(
                         Text(
                             text = item,
                             style = MaterialTheme.typography.bodyLarge,
-                            color = Color.White,
+                            color = YtmOnBg,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)

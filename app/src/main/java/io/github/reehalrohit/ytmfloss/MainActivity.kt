@@ -118,7 +118,10 @@ class MainActivity : ComponentActivity() {
                 }
                 io.github.reehalrohit.ytmfloss.widget.MusicWidgetProvider.updateAll(this@MainActivity)
             }
-            MaterialTheme(colorScheme = io.github.reehalrohit.ytmfloss.ui.rememberAnimatedColorScheme()) {
+            MaterialTheme(
+                colorScheme = io.github.reehalrohit.ytmfloss.ui.rememberAnimatedColorScheme(),
+                typography = io.github.reehalrohit.ytmfloss.ui.rememberAppTypography(appSettings.fontFamily)
+            ) {
                 Surface(modifier = Modifier.fillMaxSize(), color = YtmBg) {
                     YtmApp(
                         incomingDeepLink = incomingLink,
@@ -428,7 +431,7 @@ fun YtmApp(
                     Snackbar(
                         snackbarData = data,
                         containerColor = YtmSurfaceElevated,
-                        contentColor = Color.White
+                        contentColor = YtmOnSurface
                     )
                 }
             },
@@ -451,14 +454,14 @@ fun YtmApp(
                         )
                     }
                     androidx.compose.material3.HorizontalDivider(
-                        color = Color.White.copy(alpha = 0.08f),
+                        color = YtmHairline,
                         thickness = 0.75.dp
                     )
                     NavigationBar(containerColor = YtmSurface, tonalElevation = 0.dp) {
                         val navColors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = Color.White,
-                            selectedTextColor = Color.White,
-                            indicatorColor = miniAccent.copy(alpha = 0.24f),
+                            selectedIconColor = YtmOnSurface,
+                            selectedTextColor = YtmOnSurface,
+                            indicatorColor = miniAccent.copy(alpha = if (YtmIsLight) 0.16f else 0.24f),
                             unselectedIconColor = YtmSubtext,
                             unselectedTextColor = YtmSubtext
                         )
@@ -634,6 +637,7 @@ fun YtmApp(
             onToggleAmoledTheme = vm::setAmoledTheme,
             onSelectThemePreset = vm::setThemePreset,
             onSelectCustomAccent = vm::setCustomAccentHex,
+            onSelectFontFamily = vm::setFontFamily,
             onToggleSponsorBlock = vm::setSponsorBlockEnabled,
             onToggleWifiOnlyDownloads = vm::setWifiOnlyDownloads,
             onToggleAudioOffload = vm::setAudioOffloadEnabled,

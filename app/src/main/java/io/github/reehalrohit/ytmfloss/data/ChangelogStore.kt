@@ -16,8 +16,18 @@ object ChangelogData {
 
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
-            versionLabel = "v1.9.17",
+            versionLabel = "v1.9.18",
             tagLabel = "Latest",
+            changes = listOf(
+                "Bundled 4 offline SIL OFL font families (Plus Jakarta Sans as new default, Inter, Outfit, Space Grotesk) plus System font — 100% offline, zero Play Services needed.",
+                "Added tuned Material 3 Typography scale with tight editorial headline tracking and balanced optical hierarchy across the app and Lock Screen Player.",
+                "Added live Typography picker cards inside Theme & Font Studio with real sample previews and backup/restore persistence.",
+                "Fixed Light theme contrast & polish across Home, Search, Library, Artist, Album, Settings, Dialogs, and Bottom Navigation (replaced hardcoded white text, chips, and hairlines with adaptive theme tokens).",
+                "Refined Paper Light and Warm Cream canvas-to-card separation so white cards and borders look crisp and layered."
+            )
+        ),
+        ChangelogRelease(
+            versionLabel = "v1.9.17",
             changes = listOf(
                 "Theme Studio Wave 2: added Paper Light & Warm Cream light themes with automatic dark/light status bar icons, smooth animated theme transitions, and shareable YTMTHEME codes.",
                 "Lyrics Sync Parity: upgraded Floating Lyrics overlay and full-screen Lyrics pane with offline .lrc fallback, full-album mismatch guard, instrumental outro indicator, and dynamic accent border.",

@@ -320,9 +320,9 @@ fun TrackListRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = track.title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                color = if (isCurrent) YtmAccent else Color.White,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                color = if (isCurrent) YtmAccent else YtmOnBg,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -552,7 +552,7 @@ private fun MiniProgressBar(
             .fillMaxWidth()
             .height(2.5.dp),
         color = accentColor,
-        trackColor = Color.White.copy(alpha = 0.12f)
+        trackColor = YtmHairlineStrong
     )
 }
 

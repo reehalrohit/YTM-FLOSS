@@ -73,6 +73,7 @@ object BackupCodec {
                     put("amoledTheme", settings.amoledTheme)
                     put("themePreset", settings.themePreset.name)
                     put("customAccentHex", settings.customAccentHex)
+                    put("fontFamily", settings.fontFamily.name)
                     put("sponsorBlockEnabled", settings.sponsorBlockEnabled)
                     put("wifiOnlyDownloads", settings.wifiOnlyDownloads)
                     put("audioOffloadEnabled", settings.audioOffloadEnabled)
@@ -281,6 +282,7 @@ object BackupCodec {
                         fallbackAmoled = s.optBoolean("amoledTheme", false)
                     ),
                     customAccentHex = s.optLong("customAccentHex", 0L),
+                    fontFamily = AppFontFamily.fromStored(s.optString("fontFamily", "")),
                     sponsorBlockEnabled = s.optBoolean("sponsorBlockEnabled", false),
                     wifiOnlyDownloads = s.optBoolean("wifiOnlyDownloads", false),
                     audioOffloadEnabled = s.optBoolean("audioOffloadEnabled", false),

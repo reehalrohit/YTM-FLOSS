@@ -124,9 +124,12 @@ class LockScreenPlayerActivity : ComponentActivity() {
         )
 
         setContent {
-            MaterialTheme(colorScheme = activeColorScheme()) {
+            val settings by settingsStore.settings.collectAsStateWithLifecycle()
+            MaterialTheme(
+                colorScheme = activeColorScheme(),
+                typography = rememberAppTypography(settings.fontFamily)
+            ) {
                 val snap by PlaybackStore.state.collectAsStateWithLifecycle()
-                val settings by settingsStore.settings.collectAsStateWithLifecycle()
                 val controller by controllerFlow.collectAsStateWithLifecycle()
                 val likedTracks by libraryStore.likedTracksFlow.collectAsStateWithLifecycle(initialValue = emptyList())
                 val likedUrls = remember(likedTracks) { likedTracks.map { it.url }.toSet() }

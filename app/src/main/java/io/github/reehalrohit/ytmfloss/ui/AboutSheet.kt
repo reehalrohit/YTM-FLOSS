@@ -152,7 +152,7 @@ fun AboutSheet(onDismiss: () -> Unit) {
                     Icon(
                         imageVector = Icons.Rounded.MusicNote,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = YtmOnSurface,
                         modifier = Modifier.size(30.dp)
                     )
                 }
@@ -227,7 +227,7 @@ fun AboutSheet(onDismiss: () -> Unit) {
             )
 
             HorizontalDivider(
-                color = Color.White.copy(alpha = 0.08f),
+                color = YtmHairline,
                 modifier = Modifier.padding(vertical = 8.dp)
             )
             AboutSectionLabel(stringResource(R.string.about_section_licenses))
@@ -359,7 +359,7 @@ private fun AboutLinkRow(
         Icon(icon, contentDescription = null, tint = YtmSubtext, modifier = Modifier.size(22.dp))
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = Color.White)
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = YtmOnSurface)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = YtmSubtext)
         }
         Icon(trailingIcon, contentDescription = null, tint = YtmSubtext, modifier = Modifier.size(18.dp))

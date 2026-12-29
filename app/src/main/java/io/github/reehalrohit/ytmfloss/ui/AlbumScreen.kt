@@ -50,13 +50,13 @@ fun AlbumScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = YtmOnSurface)
             }
             Text(
                 text = album?.name ?: fallbackTitle ?: "Album",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = YtmOnSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
@@ -85,7 +85,7 @@ fun AlbumScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(error, color = YtmSubtext, textAlign = TextAlign.Center)
-                        OutlinedButton(onClick = onRetry) { Text("Retry", color = Color.White) }
+                        OutlinedButton(onClick = onRetry) { Text("Retry", color = YtmOnSurface) }
                     }
                 }
             }
@@ -113,7 +113,7 @@ fun AlbumScreen(
                                 text = album.name,
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White,
+                                color = YtmOnSurface,
                                 textAlign = TextAlign.Center
                             )
                             val meta = buildList {
@@ -146,9 +146,9 @@ fun AlbumScreen(
                                         onClick = { onShuffleTracks(album.tracks) },
                                         modifier = Modifier.weight(1f)
                                     ) {
-                                        Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = Color.White)
+                                        Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = YtmOnSurface)
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Shuffle", color = Color.White)
+                                        Text("Shuffle", color = YtmOnSurface)
                                     }
                                 }
                             }
