@@ -71,6 +71,7 @@ object BackupCodec {
                     put("dynamicColors", settings.dynamicColors)
                     put("skipSilence", settings.skipSilence)
                     put("amoledTheme", settings.amoledTheme)
+                    put("themePreset", settings.themePreset.name)
                     put("sponsorBlockEnabled", settings.sponsorBlockEnabled)
                     put("wifiOnlyDownloads", settings.wifiOnlyDownloads)
                     put("audioOffloadEnabled", settings.audioOffloadEnabled)
@@ -181,6 +182,10 @@ object BackupCodec {
                     dynamicColors = s.optBoolean("dynamicColors", true),
                     skipSilence = s.optBoolean("skipSilence", false),
                     amoledTheme = s.optBoolean("amoledTheme", false),
+                    themePreset = AppThemePreset.fromStored(
+                        raw = s.optString("themePreset", ""),
+                        fallbackAmoled = s.optBoolean("amoledTheme", false)
+                    ),
                     sponsorBlockEnabled = s.optBoolean("sponsorBlockEnabled", false),
                     wifiOnlyDownloads = s.optBoolean("wifiOnlyDownloads", false),
                     audioOffloadEnabled = s.optBoolean("audioOffloadEnabled", false),

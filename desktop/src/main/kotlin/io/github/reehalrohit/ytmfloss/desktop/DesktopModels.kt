@@ -189,12 +189,39 @@ data class DesktopRegion(
     }
 }
 
+enum class DesktopThemePreset(
+    val label: String,
+    val bgHex: Long,
+    val sidebarHex: Long,
+    val surfaceHex: Long,
+    val elevatedHex: Long,
+    val accentHex: Long,
+    val secondaryHex: Long
+) {
+    OBSIDIAN("Obsidian Glass", 0xFF0B0B0F, 0xFF121218, 0xFF181820, 0xFF22222C, 0xFFFF0033, 0xFFFF6B8A),
+    AMOLED("AMOLED Black", 0xFF000000, 0xFF050507, 0xFF0E0E12, 0xFF16161C, 0xFFFF0033, 0xFFFF6B8A),
+    SAKURA_BLOSSOM("Sakura Blossom", 0xFF170C14, 0xFF1E0F1A, 0xFF241320, 0xFF331B2D, 0xFFFF85B3, 0xFFFFB7D5),
+    ROSE_VELVET("Rose Velvet", 0xFF190D12, 0xFF211117, 0xFF28151C, 0xFF381F28, 0xFFF472B6, 0xFFFBCFE8),
+    LAVENDER_DREAM("Lavender Dream", 0xFF120D1B, 0xFF181123, 0xFF1D152B, 0xFF2B1F3F, 0xFFC084FC, 0xFFE9D5FF),
+    FEMBOY_PASTEL("Femboy Pastel", 0xFF120D1C, 0xFF181124, 0xFF1D152B, 0xFF2B2040, 0xFFFF7EC8, 0xFF67D2FF),
+    SISSY_GLAM("Sissy Glam", 0xFF1B0917, 0xFF230D1E, 0xFF2B1125, 0xFF3E1A35, 0xFFFF5CC8, 0xFFFFA8DF),
+    CROSSDRESSER_CHIC("Crossdresser Chic", 0xFF140B16, 0xFF1B0F1E, 0xFF221325, 0xFF311C36, 0xFFE879F9, 0xFFF9A8D4);
+
+    companion object {
+        fun fromStored(raw: String?, fallbackAmoled: Boolean = false): DesktopThemePreset {
+            val match = entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
+            return match ?: if (fallbackAmoled) AMOLED else OBSIDIAN
+        }
+    }
+}
+
 data class DesktopSettings(
     val regionCode: String = "IN",
     val audioQuality: DesktopAudioQuality = DesktopAudioQuality.HIGH,
     val autoplayRelated: Boolean = true,
     val dynamicColors: Boolean = true,
     val amoledTheme: Boolean = false,
+    val themePreset: DesktopThemePreset = DesktopThemePreset.OBSIDIAN,
     val sponsorBlockEnabled: Boolean = false,
     val hideExplicit: Boolean = false,
     val romanizeLyrics: Boolean = false,
@@ -211,6 +238,9 @@ data class DesktopSettings(
 ) {
     val region: DesktopRegion
         get() = DesktopRegion.SUPPORTED.firstOrNull { it.code == regionCode } ?: DesktopRegion.SUPPORTED.first()
+
+    fun effectiveThemePreset(): DesktopThemePreset =
+        if (amoledTheme && themePreset == DesktopThemePreset.OBSIDIAN) DesktopThemePreset.AMOLED else themePreset
 }
 
 data class DesktopUpdateInfo(

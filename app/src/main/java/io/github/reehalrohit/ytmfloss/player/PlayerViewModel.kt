@@ -1164,6 +1164,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     settingsStore.setDynamicColors(s.dynamicColors)
                     setSkipSilence(s.skipSilence)
                     settingsStore.setAmoledTheme(s.amoledTheme)
+                    settingsStore.setThemePreset(s.themePreset)
                     settingsStore.setSponsorBlockEnabled(s.sponsorBlockEnabled)
                     settingsStore.setWifiOnlyDownloads(s.wifiOnlyDownloads)
                     setAudioOffloadEnabled(s.audioOffloadEnabled)
@@ -1292,6 +1293,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setAmoledTheme(enabled: Boolean) {
         settingsStore.setAmoledTheme(enabled)
+    }
+
+    fun setThemePreset(preset: io.github.reehalrohit.ytmfloss.data.AppThemePreset) {
+        settingsStore.setThemePreset(preset)
     }
 
     fun setSponsorBlockEnabled(enabled: Boolean) {

@@ -13,6 +13,105 @@ enum class AudioQuality(val label: String, val targetBitrateKbps: Int) {
     LOW("Data Saver (Lowest)", 0)
 }
 
+enum class AppThemePreset(
+    val label: String,
+    val subtitle: String,
+    val bgHex: Long,
+    val surfaceHex: Long,
+    val elevatedHex: Long,
+    val accentHex: Long,
+    val secondaryHex: Long,
+    val subtextHex: Long
+) {
+    OBSIDIAN(
+        label = "Obsidian Glass",
+        subtitle = "Classic deep slate & crimson",
+        bgHex = 0xFF0A0A0E,
+        surfaceHex = 0xFF15151E,
+        elevatedHex = 0xFF21212E,
+        accentHex = 0xFFFF2E55,
+        secondaryHex = 0xFFFF6B8A,
+        subtextHex = 0xFFA2A2B5
+    ),
+    AMOLED(
+        label = "AMOLED Black",
+        subtitle = "True black power-saving theme",
+        bgHex = 0xFF000000,
+        surfaceHex = 0xFF0A0A0C,
+        elevatedHex = 0xFF16161A,
+        accentHex = 0xFFFF2E55,
+        secondaryHex = 0xFFFF6B8A,
+        subtextHex = 0xFFA2A2B5
+    ),
+    SAKURA_BLOSSOM(
+        label = "Sakura Blossom",
+        subtitle = "Soft cherry-blossom pink",
+        bgHex = 0xFF170C14,
+        surfaceHex = 0xFF241320,
+        elevatedHex = 0xFF331B2D,
+        accentHex = 0xFFFF85B3,
+        secondaryHex = 0xFFFFB7D5,
+        subtextHex = 0xFFD7B4C4
+    ),
+    ROSE_VELVET(
+        label = "Rose Velvet",
+        subtitle = "Warm dusty rose & blush",
+        bgHex = 0xFF190D12,
+        surfaceHex = 0xFF28151C,
+        elevatedHex = 0xFF381F28,
+        accentHex = 0xFFF472B6,
+        secondaryHex = 0xFFFBCFE8,
+        subtextHex = 0xFFDFBBC8
+    ),
+    LAVENDER_DREAM(
+        label = "Lavender Dream",
+        subtitle = "Soft lilac & pastel violet",
+        bgHex = 0xFF120D1B,
+        surfaceHex = 0xFF1D152B,
+        elevatedHex = 0xFF2B1F3F,
+        accentHex = 0xFFC084FC,
+        secondaryHex = 0xFFE9D5FF,
+        subtextHex = 0xFFCABCE0
+    ),
+    FEMBOY_PASTEL(
+        label = "Femboy Pastel",
+        subtitle = "Cotton-candy pink & baby blue",
+        bgHex = 0xFF120D1C,
+        surfaceHex = 0xFF1D152B,
+        elevatedHex = 0xFF2B2040,
+        accentHex = 0xFFFF7EC8,
+        secondaryHex = 0xFF67D2FF,
+        subtextHex = 0xFFD8C3DF
+    ),
+    SISSY_GLAM(
+        label = "Sissy Glam",
+        subtitle = "Glossy satin pink & magenta",
+        bgHex = 0xFF1B0917,
+        surfaceHex = 0xFF2B1125,
+        elevatedHex = 0xFF3E1A35,
+        accentHex = 0xFFFF5CC8,
+        secondaryHex = 0xFFFFA8DF,
+        subtextHex = 0xFFE5B8D8
+    ),
+    CROSSDRESSER_CHIC(
+        label = "Crossdresser Chic",
+        subtitle = "Plum, orchid & champagne rose",
+        bgHex = 0xFF140B16,
+        surfaceHex = 0xFF221325,
+        elevatedHex = 0xFF311C36,
+        accentHex = 0xFFE879F9,
+        secondaryHex = 0xFFF9A8D4,
+        subtextHex = 0xFFD8BFD9
+    );
+
+    companion object {
+        fun fromStored(raw: String?, fallbackAmoled: Boolean = false): AppThemePreset {
+            val match = entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
+            return match ?: if (fallbackAmoled) AMOLED else OBSIDIAN
+        }
+    }
+}
+
 data class ChartRegion(
     val code: String,
     val label: String,
@@ -31,6 +130,7 @@ data class AppSettings(
     val dynamicColors: Boolean = true,
     val skipSilence: Boolean = false,
     val amoledTheme: Boolean = false,
+    val themePreset: AppThemePreset = AppThemePreset.OBSIDIAN,
     val sponsorBlockEnabled: Boolean = false,
     val wifiOnlyDownloads: Boolean = false,
     val audioOffloadEnabled: Boolean = false,
@@ -46,6 +146,9 @@ data class AppSettings(
 ) {
     val region: ChartRegion
         get() = SUPPORTED_REGIONS.firstOrNull { it.code == regionCode } ?: SUPPORTED_REGIONS.first()
+
+    fun effectiveThemePreset(): AppThemePreset =
+        if (amoledTheme && themePreset == AppThemePreset.OBSIDIAN) AppThemePreset.AMOLED else themePreset
 
     fun effectiveAudioQuality(isUnmetered: Boolean): AudioQuality =
         if (isUnmetered) audioQuality else mobileAudioQuality
@@ -172,6 +275,10 @@ class SettingsStore private constructor(context: Context) {
         val maxDownloadStorageMb = prefs.getInt(KEY_MAX_DOWNLOAD_MB, 0).coerceAtLeast(0)
         val skipAiSongs = prefs.getBoolean(KEY_SKIP_AI_SONGS, false)
         val floatingLyrics = prefs.getBoolean(KEY_FLOATING_LYRICS, false)
+        val themePreset = AppThemePreset.fromStored(
+            raw = prefs.getString(KEY_THEME_PRESET, null),
+            fallbackAmoled = amoledTheme
+        )
         return AppSettings(
             regionCode = regionCode,
             audioQuality = audioQuality,
@@ -180,7 +287,8 @@ class SettingsStore private constructor(context: Context) {
             autoplayRelated = autoplay,
             dynamicColors = dynamicColors,
             skipSilence = skipSilence,
-            amoledTheme = amoledTheme,
+            amoledTheme = themePreset == AppThemePreset.AMOLED,
+            themePreset = themePreset,
             sponsorBlockEnabled = sponsorBlock,
             wifiOnlyDownloads = wifiOnly,
             audioOffloadEnabled = audioOffload,
@@ -206,6 +314,7 @@ class SettingsStore private constructor(context: Context) {
             putBoolean(KEY_DYNAMIC_COLORS, updated.dynamicColors)
             putBoolean(KEY_SKIP_SILENCE, updated.skipSilence)
             putBoolean(KEY_AMOLED_THEME, updated.amoledTheme)
+            putString(KEY_THEME_PRESET, updated.themePreset.name)
             putBoolean(KEY_SPONSOR_BLOCK, updated.sponsorBlockEnabled)
             putBoolean(KEY_WIFI_ONLY_DOWNLOADS, updated.wifiOnlyDownloads)
             putBoolean(KEY_AUDIO_OFFLOAD, updated.audioOffloadEnabled)
@@ -252,7 +361,22 @@ class SettingsStore private constructor(context: Context) {
     }
 
     fun setAmoledTheme(enabled: Boolean) {
-        persistAndEmit(_settings.value.copy(amoledTheme = enabled))
+        val current = _settings.value
+        val nextPreset = when {
+            enabled -> AppThemePreset.AMOLED
+            current.themePreset == AppThemePreset.AMOLED -> AppThemePreset.OBSIDIAN
+            else -> current.themePreset
+        }
+        persistAndEmit(current.copy(amoledTheme = enabled, themePreset = nextPreset))
+    }
+
+    fun setThemePreset(preset: AppThemePreset) {
+        persistAndEmit(
+            _settings.value.copy(
+                themePreset = preset,
+                amoledTheme = preset == AppThemePreset.AMOLED
+            )
+        )
     }
 
     fun setSponsorBlockEnabled(enabled: Boolean) {
@@ -313,6 +437,7 @@ class SettingsStore private constructor(context: Context) {
         private const val KEY_DYNAMIC_COLORS = "dynamic_colors"
         private const val KEY_SKIP_SILENCE = "skip_silence"
         private const val KEY_AMOLED_THEME = "amoled_theme"
+        private const val KEY_THEME_PRESET = "theme_preset"
         private const val KEY_SPONSOR_BLOCK = "sponsor_block_enabled"
         private const val KEY_WIFI_ONLY_DOWNLOADS = "wifi_only_downloads"
         private const val KEY_AUDIO_OFFLOAD = "audio_offload_enabled"
