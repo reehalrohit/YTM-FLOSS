@@ -16,8 +16,14 @@ object ChangelogData {
 
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
-            versionLabel = "v1.9.9",
+            versionLabel = "v1.9.10",
             tagLabel = "Latest",
+            changes = listOf(
+                "Refreshed Invidious fallback instances (1 configured)."
+            )
+        ),
+        ChangelogRelease(
+            versionLabel = "v1.9.9",
             changes = listOf(
                 "Aligned version with YTM Floss Desktop v1.9.9 (added Google Login, Cookies import/paste, and YouTube Music Sync on Desktop)."
             )

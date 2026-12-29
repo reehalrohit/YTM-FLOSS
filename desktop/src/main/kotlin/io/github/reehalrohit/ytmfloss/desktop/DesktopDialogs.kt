@@ -775,6 +775,9 @@ fun DesktopChangelogDialog(
     onDismiss: () -> Unit
 ) {
     val notes = listOf(
+        "Desktop v1.9.10" to listOf(
+            "Automated source update aligned with YTM Floss v1.9.10."
+        ),
         "Desktop v1.9.9" to listOf(
             "Added Google Sign-In (via browser), Cookies import/paste (raw header, cookies.txt, Cookie-Editor JSON), and YouTube Music Sync (Liked Songs, History, Playlists, and live like sync).",
             "Session cookies are encrypted locally with AES-256-GCM in ~/.ytm-floss/account.json (never included in backups or sent to third parties)."
