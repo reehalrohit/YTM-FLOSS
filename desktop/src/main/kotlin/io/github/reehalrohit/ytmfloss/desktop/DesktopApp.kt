@@ -296,7 +296,9 @@ fun YtmFlossDesktopApp(
         }
     }
 
-    fun playTrack(track: DesktopTrack, sourceList: List<DesktopTrack>) {
+    var automixTriggeredForUrl by remember { mutableStateOf<String?>(null) }
+
+    fun playTrack(track: DesktopTrack, sourceList: List<DesktopTrack>, fadeInSeconds: Int = 0) {
         val nextQueue = if (sourceList.isNotEmpty()) {
             if (sourceList.any { it.url == track.url }) sourceList else listOf(track) + sourceList
         } else {
@@ -309,6 +311,7 @@ fun YtmFlossDesktopApp(
         resolveError = null
         skipSegments = emptyList()
         lastSkippedStartMs = -1L
+        automixTriggeredForUrl = null
         isResolving = true
         applyTrackAccent(track.thumbnailUrl)
 
@@ -342,7 +345,8 @@ fun YtmFlossDesktopApp(
                         formatLabel = localFile.extension.uppercase(),
                         bitrateKbps = 0,
                         sourceLabel = "Local File",
-                        initialVolume = library.settings.volume
+                        initialVolume = library.settings.volume,
+                        fadeInSeconds = fadeInSeconds
                     )
                 } else {
                     resolveError = "Local audio file not found."
@@ -354,14 +358,15 @@ fun YtmFlossDesktopApp(
                     formatLabel = offline.formatLabel,
                     bitrateKbps = offline.bitrateKbps,
                     sourceLabel = "Offline",
-                    initialVolume = library.settings.volume
+                    initialVolume = library.settings.volume,
+                    fadeInSeconds = fadeInSeconds
                 )
             } else {
                 runCatching { DesktopYtmRepository.resolveStream(track, effectiveQuality, library.settings.playbackMode) }
                     .onSuccess { resolved ->
                         isResolving = false
                         currentDetails = resolved.details
-                        audioPlayer.playStream(resolved, library.settings.volume)
+                        audioPlayer.playStream(resolved, library.settings.volume, fadeInSeconds = fadeInSeconds)
                     }
                     .onFailure { err ->
                         isResolving = false
@@ -410,6 +415,32 @@ fun YtmFlossDesktopApp(
             audioPlayer.seekTo(0L)
         } else if (currentIndex > 0 && queue.isNotEmpty()) {
             playTrack(queue[currentIndex - 1], queue)
+        }
+    }
+
+    LaunchedEffect(playback.positionMs, playback.durationMs, playback.isPlaying, currentTrack?.url) {
+        val active = currentTrack ?: return@LaunchedEffect
+        if (!playback.isPlaying || automixTriggeredForUrl == active.url || repeatMode == DesktopRepeatMode.ONE || sleepEndOfTrack) {
+            return@LaunchedEffect
+        }
+        val nextTrack = when {
+            shuffleEnabled && queue.size > 1 -> queue.firstOrNull { it.url != active.url }
+            currentIndex + 1 in queue.indices -> queue[currentIndex + 1]
+            repeatMode == DesktopRepeatMode.ALL && queue.size > 1 -> queue.first()
+            else -> null
+        } ?: return@LaunchedEffect
+        val fadeSec = DesktopAutomixMath.computeCrossfadeSeconds(
+            outgoingTitle = active.title,
+            outgoingDurationMs = playback.durationMs,
+            incomingTitle = nextTrack.title,
+            incomingDurationMs = nextTrack.durationSeconds * 1000L,
+            userCrossfadeSeconds = library.settings.crossfadeSeconds,
+            automixEnabled = library.settings.automixEnabled
+        )
+        if (DesktopAutomixMath.shouldArm(playback.positionMs, playback.durationMs, fadeSec, false)) {
+            automixTriggeredForUrl = active.url
+            audioPlayer.beginCrossfadeOut(fadeSec)
+            playTrack(nextTrack, queue, fadeInSeconds = fadeSec)
         }
     }
 
@@ -2634,6 +2665,25 @@ private fun SettingsView(
                     Text(if (settings.eqSettings.enabled) "10-Band Equalizer: ON (${settings.eqSettings.preset.label})" else "10-Band Equalizer: OFF")
                 }
                 ToggleRow("Autoplay related tracks", settings.autoplayRelated) { onUpdate(settings.copy(autoplayRelated = it)) }
+                ToggleRow("Automix (smart DJ S-curve transitions)", settings.automixEnabled) { onUpdate(settings.copy(automixEnabled = it)) }
+                if (!settings.automixEnabled) {
+                    Spacer(Modifier.height(4.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Crossfade", color = Color.White, fontSize = 13.sp)
+                        Text(
+                            if (settings.crossfadeSeconds > 0) "${settings.crossfadeSeconds}s" else "Off",
+                            color = if (settings.crossfadeSeconds > 0) accentColor else TextSecondary,
+                            fontSize = 12.sp
+                        )
+                    }
+                    Slider(
+                        value = settings.crossfadeSeconds.toFloat(),
+                        onValueChange = { onUpdate(settings.copy(crossfadeSeconds = it.toInt().coerceIn(0, 12))) },
+                        valueRange = 0f..12f,
+                        steps = 11,
+                        colors = SliderDefaults.colors(thumbColor = accentColor, activeTrackColor = accentColor)
+                    )
+                }
                 ToggleRow("SponsorBlock (skip non-music intros/outros)", settings.sponsorBlockEnabled) { onUpdate(settings.copy(sponsorBlockEnabled = it)) }
             }
         }

@@ -40,6 +40,8 @@ class DesktopAudioPlayer(
     private var eqSettings: DesktopEqSettings = DesktopEqSettings()
     private var volumeMultiplier: Float = 1.0f
     @Volatile
+    private var pendingFadeInSec: Int = 0
+    @Volatile
     private var lastPositionEmitMs: Long = 0L
     @Volatile
     private var lastPositionValueMs: Long = -1L
@@ -73,13 +75,14 @@ class DesktopAudioPlayer(
         }
     }
 
-    fun playLocalFile(filePath: String, formatLabel: String, bitrateKbps: Int, sourceLabel: String, initialVolume: Float) {
+    fun playLocalFile(filePath: String, formatLabel: String, bitrateKbps: Int, sourceLabel: String, initialVolume: Float, fadeInSeconds: Int = 0) {
         val file = File(filePath)
         if (!file.exists()) {
             _state.value = _state.value.copy(isBuffering = false, errorMessage = "File not found: $filePath")
             return
         }
         volumeMultiplier = 1f
+        pendingFadeInSec = fadeInSeconds.coerceIn(0, 12)
         lastPositionEmitMs = 0L
         lastPositionValueMs = -1L
         currentCandidates = listOf(file.toURI().toString())
@@ -92,8 +95,9 @@ class DesktopAudioPlayer(
         startUri(file.toURI().toString(), isDirect = true)
     }
 
-    fun playStream(resolved: DesktopResolvedStream, initialVolume: Float) {
+    fun playStream(resolved: DesktopResolvedStream, initialVolume: Float, fadeInSeconds: Int = 0) {
         volumeMultiplier = 1f
+        pendingFadeInSec = fadeInSeconds.coerceIn(0, 12)
         lastPositionEmitMs = 0L
         lastPositionValueMs = -1L
         currentCandidates = listOf(resolved.streamUrl) + resolved.fallbackUrls
@@ -124,7 +128,10 @@ class DesktopAudioPlayer(
                 disposeCurrentPlayer()
                 val media = Media(uri)
                 val player = MediaPlayer(media)
-                player.volume = (_state.value.volume * volumeMultiplier).toDouble().coerceIn(0.0, 1.0)
+                val fadeInSec = pendingFadeInSec
+                pendingFadeInSec = 0
+                val targetVol = (_state.value.volume * volumeMultiplier).toDouble().coerceIn(0.0, 1.0)
+                player.volume = if (fadeInSec > 0) 0.0 else targetVol
                 player.rate = _state.value.speed.toDouble().coerceIn(0.5, 2.0)
                 DesktopEqMath.applyTo(player.audioEqualizer, eqSettings)
                 player.setOnReady {
@@ -135,6 +142,19 @@ class DesktopAudioPlayer(
                         errorMessage = null
                     )
                     player.play()
+                    if (fadeInSec > 0) {
+                        val totalMs = (fadeInSec * 1000L).coerceIn(1_000L, 12_000L)
+                        Thread {
+                            val steps = (totalMs / 50L).toInt().coerceAtLeast(1)
+                            for (i in 1..steps) {
+                                if (mediaPlayer !== player) break
+                                val p = i.toFloat() / steps.toFloat()
+                                val vol = (_state.value.volume * volumeMultiplier * DesktopAutomixMath.fadeInGain(p)).toDouble().coerceIn(0.0, 1.0)
+                                Platform.runLater { runCatching { player.volume = vol } }
+                                runCatching { Thread.sleep(50L) }
+                            }
+                        }.apply { isDaemon = true; start() }
+                    }
                 }
                 player.setOnPlaying { _state.value = _state.value.copy(isPlaying = true, isBuffering = false) }
                 player.setOnPaused { _state.value = _state.value.copy(isPlaying = false) }
@@ -228,6 +248,29 @@ class DesktopAudioPlayer(
         val old = mediaPlayer ?: return
         mediaPlayer = null
         runCatching { old.stop(); old.dispose() }
+    }
+
+    /**
+     * Smoothly fades out the currently playing track over [fadeSeconds] using an S-curve
+     * DJ blend while the incoming track starts in parallel via [playStream]/[playLocalFile].
+     */
+    fun beginCrossfadeOut(fadeSeconds: Int) {
+        val fading = mediaPlayer ?: return
+        if (fadeSeconds <= 0 || !fxStarted.get()) return
+        mediaPlayer = null
+        DesktopVideoHost.setPlayer(null)
+        val totalMs = (fadeSeconds * 1000L).coerceIn(1_000L, 12_000L)
+        val startVol = fading.volume
+        Thread {
+            val steps = (totalMs / 50L).toInt().coerceAtLeast(1)
+            for (i in 1..steps) {
+                val p = i.toFloat() / steps.toFloat()
+                val nextVol = (startVol * DesktopAutomixMath.fadeOutGain(p)).coerceIn(0.0, 1.0)
+                Platform.runLater { runCatching { fading.volume = nextVol } }
+                runCatching { Thread.sleep(50L) }
+            }
+            Platform.runLater { runCatching { fading.stop(); fading.dispose() } }
+        }.apply { isDaemon = true; start() }
     }
 
     fun release() {

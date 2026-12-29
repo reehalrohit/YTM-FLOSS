@@ -1,8 +1,10 @@
 package io.github.reehalrohit.ytmfloss.player
 
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -34,6 +36,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.session.CommandButton
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
@@ -46,6 +49,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import io.github.reehalrohit.ytmfloss.MainActivity
+import io.github.reehalrohit.ytmfloss.R
 import io.github.reehalrohit.ytmfloss.data.AudioCacheProvider
 import io.github.reehalrohit.ytmfloss.data.AudioFxController
 import io.github.reehalrohit.ytmfloss.data.AudioFxStore
@@ -69,6 +73,7 @@ import io.github.reehalrohit.ytmfloss.data.TrackDetails
 import io.github.reehalrohit.ytmfloss.data.TrackItem
 import io.github.reehalrohit.ytmfloss.data.YtAccountStore
 import io.github.reehalrohit.ytmfloss.data.YtMusicRepository
+import io.github.reehalrohit.ytmfloss.ui.LockScreenPlayerActivity
 import io.github.reehalrohit.ytmfloss.widget.MusicWidgetProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -77,6 +82,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -328,13 +335,29 @@ class MusicPlaybackService : MediaLibraryService() {
                     updatePipelineStats()
                     scrobbleManager.onPlaybackProgress(track, pos, dur)
 
-                    val crossfadeSec = settingsStore.settings.value.crossfadeSeconds
+                    val settings = settingsStore.settings.value
+                    val nextTrack = when {
+                        snap.isShuffleEnabled && snap.queue.size > 1 ->
+                            snap.queue.firstOrNull { it.url != track.url }
+                        snap.currentIndex + 1 in snap.queue.indices -> snap.queue[snap.currentIndex + 1]
+                        settings.autoplayRelated -> snap.relatedTracks.firstOrNull()
+                        else -> null
+                    }
+                    val plan = CrossfadeMath.computeAutomixPlan(
+                        outgoingTitle = track.title,
+                        outgoingDurationMs = dur,
+                        incomingTitle = nextTrack?.title.orEmpty(),
+                        incomingDurationMs = (nextTrack?.durationSeconds ?: 0L) * 1000L,
+                        userCrossfadeSeconds = settings.crossfadeSeconds,
+                        automixEnabled = settings.automixEnabled
+                    )
                     if (crossfadeJob == null &&
                         crossfadeAttemptedForUrl != track.url &&
-                        CrossfadeMath.shouldArmCrossfade(pos, dur, crossfadeSec, snap.isRepeatOne)
+                        nextTrack != null &&
+                        CrossfadeMath.shouldArmCrossfade(pos, dur, plan.crossfadeSeconds, snap.isRepeatOne, plan.leadInMs)
                     ) {
                         crossfadeAttemptedForUrl = track.url
-                        beginCrossfadeToNext(crossfadeSec)
+                        beginCrossfadeToNext(plan)
                     }
                 }
                 delay(400L)
@@ -342,7 +365,7 @@ class MusicPlaybackService : MediaLibraryService() {
         }
     }
 
-    private fun beginCrossfadeToNext(crossfadeSec: Int) {
+    private fun beginCrossfadeToNext(plan: AutomixPlan) {
         val snap = PlaybackStore.state.value
         val nextTrack = when {
             snap.isShuffleEnabled && snap.queue.size > 1 ->
@@ -447,7 +470,7 @@ class MusicPlaybackService : MediaLibraryService() {
                 incoming.prepare()
                 incoming.play()
 
-                val fadeMs = (crossfadeSec * 1000L).coerceIn(1000L, 12_000L)
+                val fadeMs = (plan.crossfadeSeconds * 1000L).coerceIn(1000L, 12_000L)
                 val stepMs = 50L
                 val steps = (fadeMs / stepMs).toInt().coerceAtLeast(1)
                 for (i in 1..steps) {
@@ -456,8 +479,8 @@ class MusicPlaybackService : MediaLibraryService() {
                         return@launch
                     }
                     val progress = i.toFloat() / steps.toFloat()
-                    outgoing.volume = CrossfadeMath.fadeOutGain(progress)
-                    incoming.volume = CrossfadeMath.fadeInGain(progress)
+                    outgoing.volume = CrossfadeMath.fadeOutGain(progress, plan.curve)
+                    incoming.volume = CrossfadeMath.fadeInGain(progress, plan.curve)
                     delay(stepMs)
                 }
 
@@ -607,6 +630,89 @@ class MusicPlaybackService : MediaLibraryService() {
         mediaSession = MediaLibrarySession.Builder(this, forwardingPlayer, sessionCallback)
             .setSessionActivity(sessionActivityIntent)
             .build()
+
+        // Keep lock-screen / notification custom actions synced with Like, Shuffle, and Repeat state
+        serviceScope.launch {
+            libraryStore.likedTracksFlow
+                .map { list -> list.map { it.url }.toSet() }
+                .distinctUntilChanged()
+                .collect { urls ->
+                    cachedLikedUrls = urls
+                    updateSessionCustomLayout()
+                }
+        }
+        serviceScope.launch {
+            PlaybackStore.state
+                .map { Triple(it.currentTrack?.url, it.isShuffleEnabled, it.repeatMode) }
+                .distinctUntilChanged()
+                .collect { updateSessionCustomLayout() }
+        }
+        updateSessionCustomLayout()
+
+        runCatching {
+            registerReceiver(screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
+        }
+    }
+
+    private var cachedLikedUrls: Set<String> = emptySet()
+
+    private val screenOffReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != Intent.ACTION_SCREEN_OFF) return
+            if (!settingsStore.settings.value.lockScreenPlayerEnabled) return
+            val player = exoPlayer ?: return
+            if (!player.isPlaying || PlaybackStore.state.value.currentTrack == null) return
+            runCatching {
+                startActivity(
+                    Intent(this@MusicPlaybackService, LockScreenPlayerActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    }
+                )
+            }
+        }
+    }
+
+    private fun updateSessionCustomLayout() {
+        val session = mediaSession ?: return
+        val snap = PlaybackStore.state.value
+        val isLiked = snap.currentTrack?.url?.let { it in cachedLikedUrls } == true
+        val likeButton = CommandButton.Builder(
+            if (isLiked) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED
+        )
+            .setDisplayName(if (isLiked) "Unlike" else "Like")
+            .setCustomIconResId(if (isLiked) R.drawable.ic_media_heart else R.drawable.ic_media_heart_outline)
+            .setSessionCommand(SessionCommand(PlaybackStore.CMD_TOGGLE_LIKE, Bundle.EMPTY))
+            .build()
+        val shuffleButton = CommandButton.Builder(
+            if (snap.isShuffleEnabled) CommandButton.ICON_SHUFFLE_ON else CommandButton.ICON_SHUFFLE_OFF
+        )
+            .setDisplayName(if (snap.isShuffleEnabled) "Shuffle On" else "Shuffle Off")
+            .setCustomIconResId(R.drawable.ic_media_shuffle)
+            .setSessionCommand(SessionCommand(PlaybackStore.CMD_TOGGLE_SHUFFLE, Bundle.EMPTY))
+            .build()
+        val repeatIcon = when (snap.repeatMode) {
+            RepeatMode.ONE -> R.drawable.ic_media_repeat_one
+            else -> R.drawable.ic_media_repeat
+        }
+        val repeatPreset = when (snap.repeatMode) {
+            RepeatMode.OFF -> CommandButton.ICON_REPEAT_OFF
+            RepeatMode.ALL -> CommandButton.ICON_REPEAT_ALL
+            RepeatMode.ONE -> CommandButton.ICON_REPEAT_ONE
+        }
+        val repeatButton = CommandButton.Builder(repeatPreset)
+            .setDisplayName(
+                when (snap.repeatMode) {
+                    RepeatMode.OFF -> "Repeat Off"
+                    RepeatMode.ALL -> "Repeat All"
+                    RepeatMode.ONE -> "Repeat One"
+                }
+            )
+            .setCustomIconResId(repeatIcon)
+            .setSessionCommand(SessionCommand(PlaybackStore.CMD_CYCLE_REPEAT, Bundle.EMPTY))
+            .build()
+        runCatching {
+            session.setCustomLayout(ImmutableList.of(likeButton, shuffleButton, repeatButton))
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -819,6 +925,10 @@ class MusicPlaybackService : MediaLibraryService() {
                 .add(SessionCommand(PlaybackStore.CMD_SET_AUDIO_OFFLOAD, Bundle.EMPTY))
                 .add(SessionCommand(PlaybackStore.CMD_APPLY_AUDIO_FX, Bundle.EMPTY))
                 .add(SessionCommand(PlaybackStore.CMD_SET_PLAYBACK_MODE, Bundle.EMPTY))
+                .add(SessionCommand(PlaybackStore.CMD_TOGGLE_LIKE, Bundle.EMPTY))
+                .add(SessionCommand(PlaybackStore.CMD_TOGGLE_SHUFFLE, Bundle.EMPTY))
+                .add(SessionCommand(PlaybackStore.CMD_CYCLE_REPEAT, Bundle.EMPTY))
+                .add(SessionCommand(PlaybackStore.CMD_SET_AUTOMIX, Bundle.EMPTY))
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(sessionCommands)
@@ -868,8 +978,42 @@ class MusicPlaybackService : MediaLibraryService() {
                 }
                 PlaybackStore.CMD_SET_CROSSFADE -> {
                     val sec = args.getInt(PlaybackStore.EXTRA_SECONDS, 0).coerceIn(0, 12)
-                    if (sec == 0) cancelCrossfade()
+                    if (sec == 0 && !settingsStore.settings.value.automixEnabled) cancelCrossfade()
                     updatePipelineStats()
+                }
+                PlaybackStore.CMD_SET_AUTOMIX -> {
+                    val enabled = args.getBoolean(PlaybackStore.EXTRA_ENABLED, false)
+                    if (enabled) {
+                        PlaybackStore.blendQueueDjMode()
+                        persistCurrentQueue()
+                    } else if (settingsStore.settings.value.crossfadeSeconds == 0) {
+                        cancelCrossfade()
+                    }
+                    updatePipelineStats()
+                }
+                PlaybackStore.CMD_TOGGLE_LIKE -> {
+                    val track = PlaybackStore.state.value.currentTrack
+                    if (track != null) {
+                        serviceScope.launch {
+                            libraryStore.toggleLike(track)
+                            updateSessionCustomLayout()
+                        }
+                    }
+                }
+                PlaybackStore.CMD_TOGGLE_SHUFFLE -> {
+                    PlaybackStore.update { it.copy(isShuffleEnabled = !it.isShuffleEnabled) }
+                    updateSessionCustomLayout()
+                }
+                PlaybackStore.CMD_CYCLE_REPEAT -> {
+                    PlaybackStore.update { s ->
+                        val next = when (s.repeatMode) {
+                            RepeatMode.OFF -> RepeatMode.ALL
+                            RepeatMode.ALL -> RepeatMode.ONE
+                            RepeatMode.ONE -> RepeatMode.OFF
+                        }
+                        s.copy(repeatMode = next)
+                    }
+                    updateSessionCustomLayout()
                 }
                 PlaybackStore.CMD_SET_AUDIO_OFFLOAD -> {
                     val enabled = args.getBoolean(PlaybackStore.EXTRA_ENABLED, false)
@@ -1641,6 +1785,9 @@ class MusicPlaybackService : MediaLibraryService() {
         cancelCrossfade()
         VideoSurfaceHost.setListener(null)
         boundTextureView = null
+        runCatching {
+            unregisterReceiver(screenOffReceiver)
+        }
         runCatching {
             (getSystemService(Context.AUDIO_SERVICE) as? AudioManager)
                 ?.unregisterAudioDeviceCallback(btDeviceCallback)

@@ -591,6 +591,7 @@ fun YtmApp(
             onSelectAudioQuality = vm::setAudioQuality,
             onSelectMobileAudioQuality = vm::setMobileAudioQuality,
             onSelectPlaybackMode = vm::setPlaybackMode,
+            onToggleAutomix = vm::setAutomixEnabled,
             onChangeCrossfadeSeconds = vm::setCrossfadeSeconds,
             onToggleAutoplay = vm::setAutoplayRelated,
             onToggleDynamicColors = vm::setDynamicColors,
@@ -602,6 +603,18 @@ fun YtmApp(
             onToggleAudioOffload = vm::setAudioOffloadEnabled,
             onToggleHideExplicit = vm::setHideExplicit,
             onToggleSkipAiSongs = vm::setSkipAiSongs,
+            onToggleLockScreenPlayer = vm::setLockScreenPlayerEnabled,
+            onOpenLockScreenPlayer = {
+                if (state.currentTrack != null) {
+                    runCatching {
+                        context.startActivity(
+                            Intent(context, io.github.reehalrohit.ytmfloss.ui.LockScreenPlayerActivity::class.java)
+                        )
+                    }
+                } else {
+                    Toast.makeText(context, "Play a song first to preview Lock Screen Player", Toast.LENGTH_SHORT).show()
+                }
+            },
             onToggleFloatingLyrics = { enabled ->
                 if (enabled && !android.provider.Settings.canDrawOverlays(context)) {
                     Toast.makeText(context, "Allow 'Display over other apps', then turn Floating Lyrics on", Toast.LENGTH_LONG).show()

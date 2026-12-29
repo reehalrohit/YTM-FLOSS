@@ -250,7 +250,9 @@ data class DesktopSettings(
     val batterySaverMode: DesktopBatterySaverMode = DesktopBatterySaverMode.AUTO,
     val ecoLowerAudioQuality: Boolean = true,
     val ecoPauseDecorations: Boolean = true,
-    val playbackMode: DesktopPlaybackMode = DesktopPlaybackMode.AUDIO
+    val playbackMode: DesktopPlaybackMode = DesktopPlaybackMode.AUDIO,
+    val automixEnabled: Boolean = false,
+    val crossfadeSeconds: Int = 0
 ) {
     val region: DesktopRegion
         get() = DesktopRegion.SUPPORTED.firstOrNull { it.code == regionCode } ?: DesktopRegion.SUPPORTED.first()

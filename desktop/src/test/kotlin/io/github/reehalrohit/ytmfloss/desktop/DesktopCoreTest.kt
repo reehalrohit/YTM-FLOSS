@@ -69,7 +69,9 @@ class DesktopCoreTest {
                 localMusicFolder = "/tmp/music",
                 volume = 0.6f,
                 eqSettings = DesktopEqSettings(true, DesktopEqPreset.BASS, DesktopEqPreset.BASS.gainsDb),
-                playbackMode = DesktopPlaybackMode.VIDEO
+                playbackMode = DesktopPlaybackMode.VIDEO,
+                automixEnabled = true,
+                crossfadeSeconds = 7
             )
         )
         val decoded = DesktopLibraryCodec.decode(DesktopLibraryCodec.encode(data))
@@ -98,6 +100,10 @@ class DesktopCoreTest {
         assertTrue(decoded.settings.eqSettings.enabled)
         assertEquals(DesktopEqPreset.BASS, decoded.settings.eqSettings.preset)
         assertEquals(DesktopPlaybackMode.VIDEO, decoded.settings.playbackMode)
+        assertEquals(true, decoded.settings.automixEnabled)
+        assertEquals(7, decoded.settings.crossfadeSeconds)
+        assertEquals(9, DesktopAutomixMath.computeCrossfadeSeconds("Club Remix", 220_000L, "Dance Mix", 220_000L, 0, true))
+        assertEquals(7, DesktopAutomixMath.computeCrossfadeSeconds("Track A", 220_000L, "Track B", 220_000L, 7, false))
     }
 
     @Test

@@ -56,6 +56,7 @@ fun SettingsSheet(
     onSelectAudioQuality: (AudioQuality) -> Unit,
     onSelectMobileAudioQuality: (AudioQuality) -> Unit,
     onSelectPlaybackMode: (PlaybackMode) -> Unit = {},
+    onToggleAutomix: (Boolean) -> Unit = {},
     onChangeCrossfadeSeconds: (Int) -> Unit,
     onToggleAutoplay: (Boolean) -> Unit,
     onToggleDynamicColors: (Boolean) -> Unit,
@@ -68,6 +69,8 @@ fun SettingsSheet(
     onToggleHideExplicit: (Boolean) -> Unit,
     onToggleSkipAiSongs: (Boolean) -> Unit = {},
     onToggleFloatingLyrics: (Boolean) -> Unit = {},
+    onToggleLockScreenPlayer: (Boolean) -> Unit = {},
+    onOpenLockScreenPlayer: () -> Unit = {},
     onToggleRomanizeLyrics: (Boolean) -> Unit,
     onOpenEqualizer: () -> Unit = {},
     onToggleStopOnTaskRemoved: (Boolean) -> Unit = {},
@@ -149,31 +152,56 @@ fun SettingsSheet(
                 subtitle = "${settings.playbackMode.label} • ${settings.playbackMode.subtitle}",
                 onClick = { showPlaybackModePicker = true }
             )
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+            SettingsSwitchRow(
+                icon = Icons.Rounded.GraphicEq,
+                title = "Automix (Smart DJ Transitions)",
+                subtitle = "Auto-tuned 4–9s S-curve blends, outro lead-in & seamless queue flow",
+                checked = settings.automixEnabled,
+                onCheckedChange = onToggleAutomix
+            )
+            if (!settings.automixEnabled) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
-                    Text("Crossfade", style = MaterialTheme.typography.bodyLarge, color = Color.White)
-                    Text(
-                        text = if (settings.crossfadeSeconds > 0) "${settings.crossfadeSeconds}s" else "Off",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (settings.crossfadeSeconds > 0) YtmAccent else YtmSubtext
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Crossfade", style = MaterialTheme.typography.bodyLarge, color = Color.White)
+                        Text(
+                            text = if (settings.crossfadeSeconds > 0) "${settings.crossfadeSeconds}s" else "Off",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (settings.crossfadeSeconds > 0) YtmAccent else YtmSubtext
+                        )
+                    }
+                    Slider(
+                        value = settings.crossfadeSeconds.toFloat(),
+                        onValueChange = { onChangeCrossfadeSeconds(it.toInt().coerceIn(0, 12)) },
+                        valueRange = 0f..12f,
+                        steps = 11,
+                        colors = SliderDefaults.colors(thumbColor = YtmAccent, activeTrackColor = YtmAccent)
                     )
                 }
-                Slider(
-                    value = settings.crossfadeSeconds.toFloat(),
-                    onValueChange = { onChangeCrossfadeSeconds(it.toInt().coerceIn(0, 12)) },
-                    valueRange = 0f..12f,
-                    steps = 11,
-                    colors = SliderDefaults.colors(thumbColor = YtmAccent, activeTrackColor = YtmAccent)
-                )
             }
+            SettingsSwitchRow(
+                icon = Icons.Rounded.Lock,
+                title = "Lock Screen Player",
+                subtitle = "Show full-screen player with clock & live lyrics when screen turns off",
+                checked = settings.lockScreenPlayerEnabled,
+                onCheckedChange = onToggleLockScreenPlayer
+            )
+            SettingsRow(
+                icon = Icons.Rounded.PhoneAndroid,
+                title = "Preview Lock Screen Player",
+                subtitle = "Open full-screen lock-screen view now",
+                onClick = {
+                    onDismiss()
+                    onOpenLockScreenPlayer()
+                }
+            )
             SettingsSwitchRow(
                 icon = Icons.Rounded.FastForward,
                 title = stringResource(R.string.settings_skip_silence_title),
@@ -184,7 +212,7 @@ fun SettingsSheet(
             SettingsRow(
                 icon = Icons.Rounded.Tune,
                 title = stringResource(R.string.settings_equalizer_title),
-                subtitle = "In-app 5-band EQ, Bass Boost & Volume Normalization",
+                subtitle = "In-app 10-band EQ, Bass Boost & Volume Normalization",
                 onClick = {
                     onDismiss()
                     onOpenEqualizer()

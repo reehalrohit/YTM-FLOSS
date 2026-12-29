@@ -61,7 +61,7 @@ object DesktopLinks {
 }
 
 object DesktopUpdateChecker {
-    const val CURRENT_VERSION = "1.9.11"
+    const val CURRENT_VERSION = "1.9.12"
     private val requiredUpdateFile = File(System.getProperty("user.home"), ".ytm-floss/required-update.json")
 
     fun isNewer(remoteVersion: String, currentVersion: String): Boolean {
