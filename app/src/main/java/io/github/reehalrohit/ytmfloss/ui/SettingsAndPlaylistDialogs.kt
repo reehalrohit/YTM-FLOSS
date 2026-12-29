@@ -39,6 +39,7 @@ import io.github.reehalrohit.ytmfloss.data.AudioCacheProvider
 import io.github.reehalrohit.ytmfloss.data.AudioQuality
 import io.github.reehalrohit.ytmfloss.data.DownloadEvictionPolicy
 import io.github.reehalrohit.ytmfloss.data.DownloadManager
+import io.github.reehalrohit.ytmfloss.data.PlaybackMode
 import io.github.reehalrohit.ytmfloss.data.PlaylistSummary
 import io.github.reehalrohit.ytmfloss.data.TrackItem
 import kotlinx.coroutines.Dispatchers
@@ -54,6 +55,7 @@ fun SettingsSheet(
     onSelectRegion: (String) -> Unit,
     onSelectAudioQuality: (AudioQuality) -> Unit,
     onSelectMobileAudioQuality: (AudioQuality) -> Unit,
+    onSelectPlaybackMode: (PlaybackMode) -> Unit = {},
     onChangeCrossfadeSeconds: (Int) -> Unit,
     onToggleAutoplay: (Boolean) -> Unit,
     onToggleDynamicColors: (Boolean) -> Unit,
@@ -89,6 +91,7 @@ fun SettingsSheet(
     var showRegionPicker by remember { mutableStateOf(false) }
     var showQualityPicker by remember { mutableStateOf(false) }
     var showMobileQualityPicker by remember { mutableStateOf(false) }
+    var showPlaybackModePicker by remember { mutableStateOf(false) }
     var showStorageLimitPicker by remember { mutableStateOf(false) }
     var showThemePicker by remember { mutableStateOf(false) }
     var cacheBytes by remember { mutableLongStateOf(0L) }
@@ -139,6 +142,12 @@ fun SettingsSheet(
                 title = "Mobile Data Audio Quality",
                 subtitle = settings.mobileAudioQuality.label,
                 onClick = { showMobileQualityPicker = true }
+            )
+            SettingsRow(
+                icon = if (settings.playbackMode == PlaybackMode.VIDEO) Icons.Rounded.OndemandVideo else Icons.Rounded.MusicNote,
+                title = "Playback Mode",
+                subtitle = "${settings.playbackMode.label} • ${settings.playbackMode.subtitle}",
+                onClick = { showPlaybackModePicker = true }
             )
             Column(
                 modifier = Modifier
@@ -546,6 +555,66 @@ fun SettingsSheet(
             },
             confirmButton = {
                 TextButton(onClick = { showRegionPicker = false }) {
+                    Text(stringResource(R.string.action_close), color = YtmSubtext)
+                }
+            }
+        )
+    }
+
+    if (showPlaybackModePicker) {
+        AlertDialog(
+            onDismissRequest = { showPlaybackModePicker = false },
+            containerColor = YtmSurfaceElevated,
+            title = { Text("Playback Mode", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Choose default streaming mode. You can also switch between Audio and Video directly on the player.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = YtmSubtext
+                    )
+                    PlaybackMode.entries.forEach { mode ->
+                        val selected = mode == settings.playbackMode
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) YtmAccent.copy(alpha = 0.25f) else YtmSurface)
+                                .clickable(role = Role.Button) {
+                                    onSelectPlaybackMode(mode)
+                                    showPlaybackModePicker = false
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (mode == PlaybackMode.VIDEO) Icons.Rounded.OndemandVideo else Icons.Rounded.MusicNote,
+                                contentDescription = null,
+                                tint = if (selected) YtmAccent else YtmSubtext,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = mode.label,
+                                    color = if (selected) YtmAccent else Color.White,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                )
+                                Text(
+                                    text = mode.subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = YtmSubtext
+                                )
+                            }
+                            if (selected) {
+                                Icon(Icons.Rounded.Check, null, tint = YtmAccent, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPlaybackModePicker = false }) {
                     Text(stringResource(R.string.action_close), color = YtmSubtext)
                 }
             }

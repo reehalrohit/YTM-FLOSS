@@ -588,6 +588,7 @@ fun YtmApp(
             onSelectRegion = vm::setRegion,
             onSelectAudioQuality = vm::setAudioQuality,
             onSelectMobileAudioQuality = vm::setMobileAudioQuality,
+            onSelectPlaybackMode = vm::setPlaybackMode,
             onChangeCrossfadeSeconds = vm::setCrossfadeSeconds,
             onToggleAutoplay = vm::setAutoplayRelated,
             onToggleDynamicColors = vm::setDynamicColors,

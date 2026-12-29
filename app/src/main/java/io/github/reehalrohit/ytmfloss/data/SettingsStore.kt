@@ -13,6 +13,16 @@ enum class AudioQuality(val label: String, val targetBitrateKbps: Int) {
     LOW("Data Saver (Lowest)", 0)
 }
 
+enum class PlaybackMode(val label: String, val subtitle: String) {
+    AUDIO("Audio", "Audio-only streaming (saves data & battery)"),
+    VIDEO("Video", "Play music video when available");
+
+    companion object {
+        fun fromStored(raw: String?): PlaybackMode =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: AUDIO
+    }
+}
+
 enum class AppThemePreset(
     val label: String,
     val subtitle: String,
@@ -142,7 +152,8 @@ data class AppSettings(
     val autoDownloadLiked: Boolean = false,
     val maxDownloadStorageMb: Int = 0,
     val skipAiSongs: Boolean = false,
-    val floatingLyricsEnabled: Boolean = false
+    val floatingLyricsEnabled: Boolean = false,
+    val playbackMode: PlaybackMode = PlaybackMode.AUDIO
 ) {
     val region: ChartRegion
         get() = SUPPORTED_REGIONS.firstOrNull { it.code == regionCode } ?: SUPPORTED_REGIONS.first()
@@ -275,6 +286,7 @@ class SettingsStore private constructor(context: Context) {
         val maxDownloadStorageMb = prefs.getInt(KEY_MAX_DOWNLOAD_MB, 0).coerceAtLeast(0)
         val skipAiSongs = prefs.getBoolean(KEY_SKIP_AI_SONGS, false)
         val floatingLyrics = prefs.getBoolean(KEY_FLOATING_LYRICS, false)
+        val playbackMode = PlaybackMode.fromStored(prefs.getString(KEY_PLAYBACK_MODE, null))
         val themePreset = AppThemePreset.fromStored(
             raw = prefs.getString(KEY_THEME_PRESET, null),
             fallbackAmoled = amoledTheme
@@ -300,7 +312,8 @@ class SettingsStore private constructor(context: Context) {
             autoDownloadLiked = autoDownloadLiked,
             maxDownloadStorageMb = maxDownloadStorageMb,
             skipAiSongs = skipAiSongs,
-            floatingLyricsEnabled = floatingLyrics
+            floatingLyricsEnabled = floatingLyrics,
+            playbackMode = playbackMode
         )
     }
 
@@ -327,6 +340,7 @@ class SettingsStore private constructor(context: Context) {
             putInt(KEY_MAX_DOWNLOAD_MB, updated.maxDownloadStorageMb.coerceAtLeast(0))
             putBoolean(KEY_SKIP_AI_SONGS, updated.skipAiSongs)
             putBoolean(KEY_FLOATING_LYRICS, updated.floatingLyricsEnabled)
+            putString(KEY_PLAYBACK_MODE, updated.playbackMode.name)
         }
         _settings.value = updated
     }
@@ -427,6 +441,10 @@ class SettingsStore private constructor(context: Context) {
         persistAndEmit(_settings.value.copy(floatingLyricsEnabled = enabled))
     }
 
+    fun setPlaybackMode(mode: PlaybackMode) {
+        persistAndEmit(_settings.value.copy(playbackMode = mode))
+    }
+
     companion object {
         private const val PREFS_NAME = "ytm_floss_settings"
         private const val KEY_REGION = "region_code"
@@ -450,6 +468,7 @@ class SettingsStore private constructor(context: Context) {
         private const val KEY_MAX_DOWNLOAD_MB = "max_download_storage_mb"
         private const val KEY_SKIP_AI_SONGS = "skip_ai_songs"
         private const val KEY_FLOATING_LYRICS = "floating_lyrics_enabled"
+        private const val KEY_PLAYBACK_MODE = "playback_mode"
 
         @Volatile
         private var instance: SettingsStore? = null

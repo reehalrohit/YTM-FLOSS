@@ -22,6 +22,7 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
@@ -30,12 +31,16 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
+import android.view.TextureView
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -53,7 +58,9 @@ import io.github.reehalrohit.ytmfloss.data.LibraryStore
 import io.github.reehalrohit.ytmfloss.data.LocalAudioScanner
 import io.github.reehalrohit.ytmfloss.data.MultiSourceResolver
 import io.github.reehalrohit.ytmfloss.data.OkHttpDownloader
+import io.github.reehalrohit.ytmfloss.data.PlaybackMode
 import io.github.reehalrohit.ytmfloss.data.QueuePersistenceStore
+import io.github.reehalrohit.ytmfloss.data.ResolvedPlayback
 import io.github.reehalrohit.ytmfloss.data.ScrobbleManager
 import io.github.reehalrohit.ytmfloss.data.SettingsStore
 import io.github.reehalrohit.ytmfloss.data.SkipSegment
@@ -519,6 +526,9 @@ class MusicPlaybackService : MediaLibraryService() {
     private var activeAttemptTrackUrl: String? = null
     private var activeStreamUrl: String? = null
     private var activeDetails: TrackDetails? = null
+    private var activeResolvedPlayback: ResolvedPlayback? = null
+    private var isActiveStreamVideo: Boolean = false
+    private var boundTextureView: TextureView? = null
     private var fallbackQueue: ArrayDeque<AudioStreamCandidate> = ArrayDeque()
     private val failedStreamUrls = mutableSetOf<String>()
     private val failedSources = mutableSetOf<String>()
@@ -554,10 +564,34 @@ class MusicPlaybackService : MediaLibraryService() {
         val player = buildExoPlayer(handleAudioFocus = true)
         player.addListener(playerListener)
         exoPlayer = player
-        PlaybackStore.update { it.copy(audioSessionId = player.audioSessionId) }
+        PlaybackStore.update {
+            it.copy(
+                audioSessionId = player.audioSessionId,
+                playbackMode = settingsStore.settings.value.playbackMode
+            )
+        }
         audioFxController.apply(player.audioSessionId, audioFxStore.settings.value)
+        val mainHandler = Handler(Looper.getMainLooper())
+        VideoSurfaceHost.setListener(object : VideoSurfaceHost.Listener {
+            override fun onVideoSurfaceAttached(view: TextureView) {
+                mainHandler.post {
+                    val p = exoPlayer ?: return@post
+                    boundTextureView = view
+                    p.setVideoTextureView(view)
+                }
+            }
+
+            override fun onVideoSurfaceDetached(view: TextureView) {
+                mainHandler.post {
+                    if (boundTextureView === view) {
+                        exoPlayer?.clearVideoTextureView(view)
+                        boundTextureView = null
+                    }
+                }
+            }
+        })
         (getSystemService(Context.AUDIO_SERVICE) as? AudioManager)
-            ?.registerAudioDeviceCallback(btDeviceCallback, Handler(Looper.getMainLooper()))
+            ?.registerAudioDeviceCallback(btDeviceCallback, mainHandler)
 
         val forwardingPlayer = wrapForwardingPlayer(player)
 
@@ -617,6 +651,14 @@ class MusicPlaybackService : MediaLibraryService() {
             updatePipelineStats()
         }
 
+        override fun onVideoSizeChanged(videoSize: VideoSize) {
+            VideoSurfaceHost.updateAspectRatio(
+                width = videoSize.width,
+                height = videoSize.height,
+                pixelWidthHeightRatio = videoSize.pixelWidthHeightRatio
+            )
+        }
+
         override fun onPlaybackStateChanged(playbackState: Int) {
             when (playbackState) {
                 Player.STATE_BUFFERING -> PlaybackStore.update { it.copy(isBuffering = true) }
@@ -647,6 +689,23 @@ class MusicPlaybackService : MediaLibraryService() {
             val httpCode = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
             val isBadHttp = error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
             val isTimeout = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+
+            // If Video stream fails, fall back immediately to Audio stream at the same position
+            if (currentTrack != null && isActiveStreamVideo) {
+                val resolved = activeResolvedPlayback
+                if (resolved != null) {
+                    val resumePos = (exoPlayer?.currentPosition ?: PlaybackStore.position.value.positionMs)
+                        .coerceAtLeast(0L)
+                    switchActiveMediaSource(
+                        track = currentTrack,
+                        resolved = resolved,
+                        useVideo = false,
+                        positionMs = resumePos,
+                        shouldPlay = true
+                    )
+                    return
+                }
+            }
 
             if (currentTrack != null && (isBadHttp || isTimeout)) {
                 val resumePos = (exoPlayer?.currentPosition ?: PlaybackStore.position.value.positionMs)
@@ -758,6 +817,7 @@ class MusicPlaybackService : MediaLibraryService() {
                 .add(SessionCommand(PlaybackStore.CMD_SET_CROSSFADE, Bundle.EMPTY))
                 .add(SessionCommand(PlaybackStore.CMD_SET_AUDIO_OFFLOAD, Bundle.EMPTY))
                 .add(SessionCommand(PlaybackStore.CMD_APPLY_AUDIO_FX, Bundle.EMPTY))
+                .add(SessionCommand(PlaybackStore.CMD_SET_PLAYBACK_MODE, Bundle.EMPTY))
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(sessionCommands)
@@ -812,13 +872,19 @@ class MusicPlaybackService : MediaLibraryService() {
                 }
                 PlaybackStore.CMD_SET_AUDIO_OFFLOAD -> {
                     val enabled = args.getBoolean(PlaybackStore.EXTRA_ENABLED, false)
-                    exoPlayer?.let { applyAudioOffload(it, enabled) }
+                    if (!isActiveStreamVideo) {
+                        exoPlayer?.let { applyAudioOffload(it, enabled) }
+                    }
                     standbyPlayer?.let { applyAudioOffload(it, enabled) }
                 }
                 PlaybackStore.CMD_APPLY_AUDIO_FX -> {
                     exoPlayer?.audioSessionId?.let { sid ->
                         audioFxController.apply(sid, audioFxStore.settings.value)
                     }
+                }
+                PlaybackStore.CMD_SET_PLAYBACK_MODE -> {
+                    val raw = args.getString(PlaybackStore.EXTRA_PLAYBACK_MODE)
+                    applyPlaybackModeChange(PlaybackMode.fromStored(raw))
                 }
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
@@ -1024,11 +1090,118 @@ class MusicPlaybackService : MediaLibraryService() {
         activeStreamUrl = null
         activeStreamSource = null
         activeDetails = null
+        activeResolvedPlayback = null
+        isActiveStreamVideo = false
         fallbackQueue = ArrayDeque()
         failedStreamUrls.clear()
         failedSources.clear()
         alternateClientTried = false
         freshExtractionTried = false
+    }
+
+    private fun buildMediaSourceForPlayback(
+        resolved: ResolvedPlayback,
+        track: TrackItem,
+        quality: AudioQuality,
+        useVideo: Boolean
+    ): MediaSource {
+        val factory = sharedDataSourceFactory
+            ?: error("sharedDataSourceFactory not initialized")
+        val metadata = MediaMetadata.Builder()
+            .setTitle(track.title)
+            .setArtist(track.artist)
+            .setArtworkUri(track.thumbnailUrl?.let(Uri::parse))
+            .build()
+        val videoUrl = resolved.videoStreamUrl
+        if (useVideo && !videoUrl.isNullOrBlank()) {
+            val videoItem = MediaItem.Builder()
+                .setUri(videoUrl)
+                .setMediaMetadata(metadata)
+                .build()
+            val videoSource = ProgressiveMediaSource.Factory(factory).createMediaSource(videoItem)
+            return if (resolved.videoIsMuxed) {
+                videoSource
+            } else {
+                val audioItem = MediaItem.Builder()
+                    .setUri(resolved.streamUrl)
+                    .setCustomCacheKey(buildStreamCacheKey(track.url, quality.name, resolved.details.audioFormat))
+                    .setMediaMetadata(metadata)
+                    .build()
+                val audioSource = ProgressiveMediaSource.Factory(factory).createMediaSource(audioItem)
+                MergingMediaSource(videoSource, audioSource)
+            }
+        }
+        val audioItem = MediaItem.Builder()
+            .setUri(resolved.streamUrl)
+            .setCustomCacheKey(buildStreamCacheKey(track.url, quality.name, resolved.details.audioFormat))
+            .setMediaMetadata(metadata)
+            .build()
+        return ProgressiveMediaSource.Factory(factory).createMediaSource(audioItem)
+    }
+
+    private fun switchActiveMediaSource(
+        track: TrackItem,
+        resolved: ResolvedPlayback,
+        useVideo: Boolean,
+        positionMs: Long,
+        shouldPlay: Boolean
+    ) {
+        val p = exoPlayer ?: return
+        val quality = currentAudioQuality()
+        val actualVideo = useVideo && !resolved.videoStreamUrl.isNullOrBlank()
+        isActiveStreamVideo = actualVideo
+        activeStreamUrl = if (actualVideo) resolved.videoStreamUrl else resolved.streamUrl
+        applyAudioOffload(p, !actualVideo && settingsStore.settings.value.audioOffloadEnabled)
+        if (actualVideo) {
+            VideoSurfaceHost.currentView()?.let { view ->
+                boundTextureView = view
+                p.setVideoTextureView(view)
+            }
+        } else {
+            boundTextureView?.let { p.clearVideoTextureView(it) }
+            boundTextureView = null
+        }
+        val mediaSource = buildMediaSourceForPlayback(resolved, track, quality, actualVideo)
+        if (positionMs > 0L) {
+            p.setMediaSource(mediaSource, positionMs)
+        } else {
+            p.setMediaSource(mediaSource)
+        }
+        applySpeedAndPitch(p)
+        p.prepare()
+        if (shouldPlay) p.play() else p.pause()
+        PlaybackStore.update {
+            it.copy(
+                isVideoPlaying = actualVideo,
+                isBuffering = true,
+                playerError = null
+            )
+        }
+        updatePipelineStats(if (actualVideo) "Video (${resolved.videoQualityLabel ?: "MP4"})" else "Stream (${quality.label})")
+    }
+
+    private fun applyPlaybackModeChange(mode: PlaybackMode) {
+        PlaybackStore.update { it.copy(playbackMode = mode) }
+        val track = PlaybackStore.state.value.currentTrack ?: return
+        val resolved = activeResolvedPlayback ?: return
+        val p = exoPlayer ?: return
+        if (LocalAudioScanner.isLocalContentUri(track.url)) return
+        val posMs = p.currentPosition.coerceAtLeast(0L)
+        val shouldPlay = p.isPlaying || p.playWhenReady
+        when (mode) {
+            PlaybackMode.AUDIO -> {
+                if (isActiveStreamVideo) {
+                    switchActiveMediaSource(track, resolved, useVideo = false, positionMs = posMs, shouldPlay = shouldPlay)
+                }
+            }
+            PlaybackMode.VIDEO -> {
+                if (!isActiveStreamVideo && !resolved.videoStreamUrl.isNullOrBlank()) {
+                    switchActiveMediaSource(track, resolved, useVideo = true, positionMs = posMs, shouldPlay = shouldPlay)
+                } else if (resolved.videoStreamUrl.isNullOrBlank()) {
+                    PlaybackStore.update { it.copy(isVideoPlaying = false) }
+                }
+            }
+        }
     }
 
     private fun buildStreamCacheKey(trackUrl: String, qualityName: String, formatName: String): String {
@@ -1109,6 +1282,10 @@ class MusicPlaybackService : MediaLibraryService() {
             try {
                 // Local device audio (MediaStore content:// URI)
                 if (LocalAudioScanner.isLocalContentUri(track.url)) {
+                    activeResolvedPlayback = null
+                    isActiveStreamVideo = false
+                    boundTextureView?.let { exoPlayer?.clearVideoTextureView(it) }
+                    boundTextureView = null
                     val localDetails = TrackDetails(
                         title = track.title,
                         artist = track.artist,
@@ -1140,7 +1317,8 @@ class MusicPlaybackService : MediaLibraryService() {
                             currentDetails = localDetails,
                             currentIndex = updatedIndex,
                             isBuffering = false,
-                            playerError = null
+                            playerError = null,
+                            isVideoPlaying = false
                         )
                     }
                     updatePipelineStats("Local Device")
@@ -1160,6 +1338,10 @@ class MusicPlaybackService : MediaLibraryService() {
                 if (!isRetry) {
                     val local = downloadManager.getPlayableLocalEntity(track.url)
                     if (local != null) {
+                        activeResolvedPlayback = null
+                        isActiveStreamVideo = false
+                        boundTextureView?.let { exoPlayer?.clearVideoTextureView(it) }
+                        boundTextureView = null
                         val offlineTrack = track.copy(
                             title = local.title,
                             artist = local.artist,
@@ -1202,7 +1384,8 @@ class MusicPlaybackService : MediaLibraryService() {
                                 queue = updatedQueue,
                                 currentIndex = updatedIndex,
                                 isBuffering = false,
-                                playerError = null
+                                playerError = null,
+                                isVideoPlaying = false
                             )
                         }
                         updatePipelineStats("Offline Download")
@@ -1229,7 +1412,11 @@ class MusicPlaybackService : MediaLibraryService() {
                     excludeStreamUrls = failedStreamUrls.toSet(),
                     excludeSources = failedSources.toSet()
                 )
-                activeStreamUrl = resolved.streamUrl
+                activeResolvedPlayback = resolved
+                val wantsVideo = settingsStore.settings.value.playbackMode == PlaybackMode.VIDEO &&
+                    !resolved.videoStreamUrl.isNullOrBlank()
+                isActiveStreamVideo = wantsVideo
+                activeStreamUrl = if (wantsVideo) resolved.videoStreamUrl else resolved.streamUrl
                 activeStreamSource = MultiSourceResolver.detectSourceTag(resolved.details.audioFormat)
                 activeDetails = resolved.details
                 fallbackQueue = ArrayDeque(resolved.fallbackStreams.filter { it.url !in failedStreamUrls })
@@ -1242,17 +1429,7 @@ class MusicPlaybackService : MediaLibraryService() {
                     uploaderUrl = resolved.details.uploaderUrl ?: track.uploaderUrl
                 )
 
-                val metadata = MediaMetadata.Builder()
-                    .setTitle(updatedTrack.title)
-                    .setArtist(updatedTrack.artist)
-                    .setArtworkUri(updatedTrack.thumbnailUrl?.let(Uri::parse))
-                    .build()
-
-                val mediaItem = MediaItem.Builder()
-                    .setUri(resolved.streamUrl)
-                    .setCustomCacheKey(buildStreamCacheKey(updatedTrack.url, quality.name, resolved.details.audioFormat))
-                    .setMediaMetadata(metadata)
-                    .build()
+                val mediaSource = buildMediaSourceForPlayback(resolved, updatedTrack, quality, wantsVideo)
 
                 val autoplay = settingsStore.settings.value.autoplayRelated
                 val filteredRelated = ContentFilter.filterTracks(
@@ -1284,19 +1461,33 @@ class MusicPlaybackService : MediaLibraryService() {
                             updatedTrack.title
                         } else state.recommendationSeedTitle,
                         isBuffering = false,
-                        playerError = null
+                        playerError = null,
+                        playbackMode = settingsStore.settings.value.playbackMode,
+                        isVideoPlaying = wantsVideo
                     )
                 }
-                updatePipelineStats("Stream (${quality.label})")
+                updatePipelineStats(
+                    if (wantsVideo) "Video (${resolved.videoQualityLabel ?: "MP4"})" else "Stream (${quality.label})"
+                )
                 persistCurrentQueue(effectiveStartMs)
                 MusicWidgetProvider.updateAll(this@MusicPlaybackService)
                 scheduleSponsorBlockFetch(updatedTrack.url)
 
                 exoPlayer?.apply {
-                    if (effectiveStartMs > 0L) {
-                        setMediaItem(mediaItem, effectiveStartMs)
+                    applyAudioOffload(this, !wantsVideo && settingsStore.settings.value.audioOffloadEnabled)
+                    if (wantsVideo) {
+                        VideoSurfaceHost.currentView()?.let { view ->
+                            boundTextureView = view
+                            setVideoTextureView(view)
+                        }
                     } else {
-                        setMediaItem(mediaItem)
+                        boundTextureView?.let { clearVideoTextureView(it) }
+                        boundTextureView = null
+                    }
+                    if (effectiveStartMs > 0L) {
+                        setMediaSource(mediaSource, effectiveStartMs)
+                    } else {
+                        setMediaSource(mediaSource)
                     }
                     applySpeedAndPitch(this)
                     prepare()
@@ -1447,6 +1638,8 @@ class MusicPlaybackService : MediaLibraryService() {
         persistCurrentQueue()
         resetSponsorBlock()
         cancelCrossfade()
+        VideoSurfaceHost.setListener(null)
+        boundTextureView = null
         runCatching {
             (getSystemService(Context.AUDIO_SERVICE) as? AudioManager)
                 ?.unregisterAudioDeviceCallback(btDeviceCallback)

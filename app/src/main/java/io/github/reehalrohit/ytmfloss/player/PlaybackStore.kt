@@ -66,7 +66,9 @@ data class PlaybackSnapshot(
     val sleepTimerEndOfTrack: Boolean = false,
     val audioSessionId: Int = 0,
     val pipelineStats: AudioPipelineStats = AudioPipelineStats(),
-    val playerError: String? = null
+    val playerError: String? = null,
+    val playbackMode: io.github.reehalrohit.ytmfloss.data.PlaybackMode = io.github.reehalrohit.ytmfloss.data.PlaybackMode.AUDIO,
+    val isVideoPlaying: Boolean = false
 ) {
     val isRepeatOne: Boolean get() = repeatMode == RepeatMode.ONE
 }
@@ -88,11 +90,13 @@ object PlaybackStore {
     const val CMD_SET_CROSSFADE = "io.github.reehalrohit.ytmfloss.CMD_SET_CROSSFADE"
     const val CMD_SET_AUDIO_OFFLOAD = "io.github.reehalrohit.ytmfloss.CMD_SET_AUDIO_OFFLOAD"
     const val CMD_APPLY_AUDIO_FX = "io.github.reehalrohit.ytmfloss.CMD_APPLY_AUDIO_FX"
+    const val CMD_SET_PLAYBACK_MODE = "io.github.reehalrohit.ytmfloss.CMD_SET_PLAYBACK_MODE"
     const val EXTRA_SPEED = "speed"
     const val EXTRA_PITCH = "pitch"
     const val EXTRA_MINUTES = "minutes"
     const val EXTRA_ENABLED = "enabled"
     const val EXTRA_SECONDS = "seconds"
+    const val EXTRA_PLAYBACK_MODE = "playback_mode"
 
     private val _state = MutableStateFlow(PlaybackSnapshot())
     val state: StateFlow<PlaybackSnapshot> = _state.asStateFlow()

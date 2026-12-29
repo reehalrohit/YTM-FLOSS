@@ -83,6 +83,7 @@ object BackupCodec {
                     put("autoDownloadLiked", settings.autoDownloadLiked)
                     put("maxDownloadStorageMb", settings.maxDownloadStorageMb.coerceAtLeast(0))
                     put("skipAiSongs", settings.skipAiSongs)
+                    put("playbackMode", settings.playbackMode.name)
                 }
             )
         }
@@ -196,7 +197,8 @@ object BackupCodec {
                     resumeOnBluetooth = s.optBoolean("resumeOnBluetooth", false),
                     autoDownloadLiked = s.optBoolean("autoDownloadLiked", false),
                     maxDownloadStorageMb = s.optInt("maxDownloadStorageMb", 0).coerceAtLeast(0),
-                    skipAiSongs = s.optBoolean("skipAiSongs", false)
+                    skipAiSongs = s.optBoolean("skipAiSongs", false),
+                    playbackMode = PlaybackMode.fromStored(s.optString("playbackMode", ""))
                 )
             }
             LibraryBackup(

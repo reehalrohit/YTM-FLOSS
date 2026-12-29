@@ -83,7 +83,9 @@ data class TrackDetails(
     val description: String,
     val audioBitrateKbps: Int,
     val audioFormat: String,
-    val uploaderUrl: String? = null
+    val uploaderUrl: String? = null,
+    val hasVideo: Boolean = false,
+    val videoQualityLabel: String? = null
 )
 
 data class AudioStreamCandidate(
@@ -92,11 +94,22 @@ data class AudioStreamCandidate(
     val formatName: String
 )
 
+data class VideoStreamCandidate(
+    val url: String,
+    val heightPx: Int,
+    val resolutionLabel: String,
+    val isMuxed: Boolean,
+    val isMp4: Boolean = true
+)
+
 data class ResolvedPlayback(
     val streamUrl: String,
     val details: TrackDetails,
     val relatedTracks: List<TrackItem>,
-    val fallbackStreams: List<AudioStreamCandidate> = emptyList()
+    val fallbackStreams: List<AudioStreamCandidate> = emptyList(),
+    val videoStreamUrl: String? = null,
+    val videoQualityLabel: String? = null,
+    val videoIsMuxed: Boolean = true
 )
 
 data class HomeFeed(
@@ -587,6 +600,42 @@ class YtMusicRepository {
         val selectedAudio = ordered.first()
         val fallbacks = ordered.drop(1).take(3)
 
+        val videoCandidates = buildList {
+            streamInfo.videoStreams
+                .filter { !it.content.isNullOrBlank() }
+                .forEach { vs ->
+                    val h = vs.height.coerceAtLeast(0)
+                    val isMp4 = vs.format?.name?.contains("MPEG_4", ignoreCase = true) == true ||
+                        vs.format?.suffix?.equals("mp4", ignoreCase = true) == true
+                    add(
+                        VideoStreamCandidate(
+                            url = InnerTubeStreamFallback.ensureCpnParam(vs.content),
+                            heightPx = h,
+                            resolutionLabel = vs.getResolution().orEmpty().ifBlank { if (h > 0) "${h}p" else "Video" },
+                            isMuxed = true,
+                            isMp4 = isMp4
+                        )
+                    )
+                }
+            streamInfo.videoOnlyStreams
+                .filter { !it.content.isNullOrBlank() }
+                .forEach { vs ->
+                    val h = vs.height.coerceAtLeast(0)
+                    val isMp4 = vs.format?.name?.contains("MPEG_4", ignoreCase = true) == true ||
+                        vs.format?.suffix?.equals("mp4", ignoreCase = true) == true
+                    add(
+                        VideoStreamCandidate(
+                            url = InnerTubeStreamFallback.ensureCpnParam(vs.content),
+                            heightPx = h,
+                            resolutionLabel = vs.getResolution().orEmpty().ifBlank { if (h > 0) "${h}p" else "Video" },
+                            isMuxed = false,
+                            isMp4 = isMp4
+                        )
+                    )
+                }
+        }
+        val selectedVideo = pickBestVideoStream(videoCandidates, audioQuality, excludeStreamUrls)
+
         val rawDescription = streamInfo.description?.content.orEmpty()
         val cleanDescription = if (rawDescription.isNotBlank()) {
             HtmlCompat.fromHtml(rawDescription, HtmlCompat.FROM_HTML_MODE_COMPACT)
@@ -620,14 +669,19 @@ class YtMusicRepository {
             description = cleanDescription,
             audioBitrateKbps = selectedAudio.bitrateKbps,
             audioFormat = if (formatSuffix != null) "$baseFormat • $formatSuffix" else baseFormat,
-            uploaderUrl = track.uploaderUrl ?: streamInfo.uploaderUrl?.ifBlank { null }
+            uploaderUrl = track.uploaderUrl ?: streamInfo.uploaderUrl?.ifBlank { null },
+            hasVideo = selectedVideo != null,
+            videoQualityLabel = selectedVideo?.resolutionLabel
         )
 
         return ResolvedPlayback(
             streamUrl = selectedAudio.url,
             details = details,
             relatedTracks = relatedTracks,
-            fallbackStreams = fallbacks
+            fallbackStreams = fallbacks,
+            videoStreamUrl = selectedVideo?.url,
+            videoQualityLabel = selectedVideo?.resolutionLabel,
+            videoIsMuxed = selectedVideo?.isMuxed ?: true
         )
     }
 
@@ -723,10 +777,15 @@ class YtMusicRepository {
                 description = "Stream resolved via alternate YouTube client ($clientLabel).",
                 audioBitrateKbps = bitrateKbps,
                 audioFormat = label,
-                uploaderUrl = track.uploaderUrl
+                uploaderUrl = track.uploaderUrl,
+                hasVideo = !videoStreamUrl.isNullOrBlank(),
+                videoQualityLabel = videoQualityLabel
             ),
             relatedTracks = emptyList(),
-            fallbackStreams = fallbackStreams
+            fallbackStreams = fallbackStreams,
+            videoStreamUrl = videoStreamUrl,
+            videoQualityLabel = videoQualityLabel,
+            videoIsMuxed = videoIsMuxed
         )
     }
 
@@ -841,6 +900,36 @@ class YtMusicRepository {
                 it.formatName.equals(primary.formatName, ignoreCase = true)
             }.sortedByDescending { it.bitrateKbps }
             return listOf(primary) + differentFormat + sameFormat
+        }
+
+        /**
+         * Selects the best video stream for [quality]. Prefers muxed MP4 (H.264 + AAC) streams
+         * for rock-solid compatibility; falls back to video-only adaptive MP4 paired with audio.
+         * Targets <=360p (LOW), <=480p (MEDIUM), <=720p (HIGH).
+         */
+        internal fun pickBestVideoStream(
+            candidates: List<VideoStreamCandidate>,
+            quality: AudioQuality,
+            excludeUrls: Set<String> = emptySet()
+        ): VideoStreamCandidate? {
+            val usable = candidates.filter { it.url.isNotBlank() && it.url !in excludeUrls }
+            if (usable.isEmpty()) return null
+            val targetMaxHeight = when (quality) {
+                AudioQuality.LOW -> 360
+                AudioQuality.MEDIUM -> 480
+                AudioQuality.HIGH -> 720
+            }
+            val muxedPool = usable.filter { it.isMuxed }
+            val pool = when {
+                muxedPool.any { it.isMp4 } -> muxedPool.filter { it.isMp4 }
+                muxedPool.isNotEmpty() -> muxedPool
+                usable.any { it.isMp4 } -> usable.filter { it.isMp4 }
+                else -> usable
+            }
+            val withinTarget = pool.filter { it.heightPx in 1..targetMaxHeight }
+            return withinTarget.maxByOrNull { it.heightPx }
+                ?: pool.filter { it.heightPx > 0 }.minByOrNull { it.heightPx }
+                ?: pool.firstOrNull()
         }
 
         private fun ensureNewPipeInitialized() {
