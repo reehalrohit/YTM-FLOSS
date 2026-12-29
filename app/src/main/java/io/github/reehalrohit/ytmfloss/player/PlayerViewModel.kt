@@ -25,6 +25,7 @@ import io.github.reehalrohit.ytmfloss.data.ContentFilter
 import io.github.reehalrohit.ytmfloss.data.DeepLinkParser
 import io.github.reehalrohit.ytmfloss.data.DeepLinkTarget
 import io.github.reehalrohit.ytmfloss.data.DownloadManager
+import io.github.reehalrohit.ytmfloss.data.DownloadTransferInfo
 import io.github.reehalrohit.ytmfloss.data.DownloadedTrackEntity
 import io.github.reehalrohit.ytmfloss.data.EqPreset
 import io.github.reehalrohit.ytmfloss.data.ExternalLinkResolver
@@ -91,6 +92,8 @@ data class PlayerUiState(
     val downloads: List<DownloadedTrackEntity> = emptyList(),
     val downloadedUrls: Set<String> = emptySet(),
     val downloadingProgress: Map<String, Int> = emptyMap(),
+    val activeDownloadTransfers: Map<String, DownloadTransferInfo> = emptyMap(),
+    val failedDownloads: List<DownloadTransferInfo> = emptyList(),
     val localTracks: List<TrackItem> = emptyList(),
     val isLoadingLocal: Boolean = false,
     val listeningStats: ListeningStatsSummary = ListeningStatsSummary(),
@@ -292,6 +295,16 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             downloadManager.progress.collect { progressMap ->
                 _uiState.update { it.copy(downloadingProgress = progressMap) }
+            }
+        }
+        viewModelScope.launch {
+            downloadManager.activeTransfers.collect { transfers ->
+                _uiState.update { it.copy(activeDownloadTransfers = transfers) }
+            }
+        }
+        viewModelScope.launch {
+            downloadManager.failedDownloads.collect { failed ->
+                _uiState.update { it.copy(failedDownloads = failed) }
             }
         }
     }
@@ -890,7 +903,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         showMessage("Downloading: ${track.title}")
         downloadManager.downloadTrack(
             track = track,
-            quality = settingsStore.settings.value.audioQuality
+            quality = settingsStore.settings.value.downloadQuality
         ) { result ->
             result.onSuccess {
                 showMessage("Downloaded for offline playback")
@@ -918,7 +931,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         showMessage("Downloading $downloadable track${if (downloadable == 1) "" else "s"}…")
         downloadManager.downloadBatch(
             tracks = tracks,
-            quality = settingsStore.settings.value.audioQuality,
+            quality = settingsStore.settings.value.downloadQuality,
             alreadyDownloadedUrls = _uiState.value.downloadedUrls
         ) { ok, failed, total ->
             if (total == 0) {
@@ -929,6 +942,51 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 showMessage("Downloaded $ok/$total tracks ($failed failed)")
             }
         }
+    }
+
+    fun retryFailedDownload(url: String) {
+        if (settingsStore.settings.value.wifiOnlyDownloads && !downloadManager.isOnUnmeteredNetwork()) {
+            showMessage("Connect to Wi-Fi to retry download")
+            return
+        }
+        downloadManager.retryFailed(url, settingsStore.settings.value.downloadQuality) { res ->
+            res.onSuccess { showMessage("Downloaded ${it.title}") }
+                .onFailure { err -> showMessage(err.message ?: "Retry failed") }
+        }
+    }
+
+    fun retryAllFailedDownloads() {
+        if (settingsStore.settings.value.wifiOnlyDownloads && !downloadManager.isOnUnmeteredNetwork()) {
+            showMessage("Connect to Wi-Fi to retry downloads")
+            return
+        }
+        downloadManager.retryAllFailed(settingsStore.settings.value.downloadQuality) { ok, failed, total ->
+            if (total > 0) {
+                showMessage("Retried: $ok succeeded" + if (failed > 0) ", $failed failed" else "")
+            }
+        }
+    }
+
+    fun dismissFailedDownload(url: String) = downloadManager.clearFailed(url)
+
+    fun clearAllFailedDownloads() = downloadManager.clearAllFailed()
+
+    fun cancelAllDownloads() {
+        downloadManager.cancelAllDownloads()
+        showMessage("Canceled all active downloads")
+    }
+
+    fun exportDownloadToMusic(entity: DownloadedTrackEntity) {
+        viewModelScope.launch {
+            downloadManager.exportToPublicMusic(entity)
+                .onSuccess { dest -> showMessage("Saved to $dest") }
+                .onFailure { err -> showMessage(err.message ?: "Export failed") }
+        }
+    }
+
+    fun setDownloadQuality(quality: AudioQuality) {
+        settingsStore.setDownloadQuality(quality)
+        showMessage("Download quality: ${quality.label}")
     }
 
     fun scanLocalAudio() {
@@ -1574,13 +1632,25 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         lyricsJob = viewModelScope.launch {
             _uiState.update { it.copy(isLyricsLoading = true, lyricsOffsetMs = savedOffset) }
             val result = try {
-                lyricsRepository.fetchLyrics(title, artist)
+                val online = lyricsRepository.fetchLyrics(title, artist)
+                if (!online.isEmpty || trackUrl == null) online
+                else loadOfflineLyrics(trackUrl)
             } catch (ce: CancellationException) {
                 throw ce
             } catch (_: Throwable) {
-                LyricsResult()
+                if (trackUrl != null) loadOfflineLyrics(trackUrl) else LyricsResult()
             }
             _uiState.update { it.copy(lyrics = result, isLyricsLoading = false) }
+        }
+    }
+
+    private fun loadOfflineLyrics(trackUrl: String): LyricsResult {
+        val raw = downloadManager.readOfflineLyrics(trackUrl) ?: return LyricsResult()
+        val parsed = LyricsRepository.parseLrc(raw)
+        return if (parsed.isNotEmpty()) {
+            LyricsResult(syncedLines = parsed, source = "Offline Cache")
+        } else {
+            LyricsResult(plainLyrics = raw, source = "Offline Cache")
         }
     }
 

@@ -16,8 +16,19 @@ object ChangelogData {
 
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
-            versionLabel = "v1.9.13",
+            versionLabel = "v1.9.14",
             tagLabel = "Latest",
+            changes = listOf(
+                "Upgraded offline downloads (Android & Desktop) with HTTP Range resume, Content-Length completeness checks, and automatic retry with backoff.",
+                "Added live download speed, bytes progress, Active Downloads & Failed Downloads cards with Retry / Retry All / Cancel All in Library.",
+                "Added automatic offline lyrics (.lrc) caching when downloading tracks so synced lyrics work offline.",
+                "Added dedicated Download Audio Quality setting (independent from streaming quality) and saved in backups.",
+                "Added Export to Music/YTM-Floss folder with clean 'Artist - Title.ext' filenames (MediaStore on Android 10+).",
+                "Adaptive batch concurrency (3 parallel on Wi-Fi, 1 on mobile data) and duplicate-download race fixes on Desktop."
+            )
+        ),
+        ChangelogRelease(
+            versionLabel = "v1.9.13",
             changes = listOf(
                 "Fixed API 24 compatibility in Lock Screen Player (fixes missing v1.9.12 APK release so direct in-app updates work again).",
                 "Hardened the in-app updater to ignore partial releases without an APK asset instead of blocking Android users with Open Release."

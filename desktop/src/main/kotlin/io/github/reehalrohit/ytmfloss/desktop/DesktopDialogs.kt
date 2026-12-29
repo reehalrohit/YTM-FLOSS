@@ -775,6 +775,10 @@ fun DesktopChangelogDialog(
     onDismiss: () -> Unit
 ) {
     val notes = listOf(
+        "Desktop v1.9.14" to listOf(
+            "Upgraded Desktop downloads with HTTP Range resume, Content-Length completeness verification, automatic retries, active-job deduplication, and sanitized 'Artist - Title.ext' export.",
+            "Aligned version with Android v1.9.14 (live download queue/speed/retry UI, offline lyrics caching, Download Quality picker, and Music/YTM-Floss export)."
+        ),
         "Desktop v1.9.13" to listOf(
             "Aligned version with Android v1.9.13 (Lock Screen Player API 24 lint fix & direct in-app update guard)."
         ),

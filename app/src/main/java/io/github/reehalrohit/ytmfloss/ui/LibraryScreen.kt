@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -46,6 +47,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -403,6 +405,8 @@ fun LibraryScreen(
                     }
                 }
                 3 -> {
+                    val activeList = state.activeDownloadTransfers.values.toList()
+                    val failedList = state.failedDownloads
                     val filteredDownloads = remember(state.downloads, filterQuery) {
                         val q = filterQuery.trim()
                         if (q.isEmpty()) state.downloads
@@ -410,7 +414,7 @@ fun LibraryScreen(
                             it.title.contains(q, ignoreCase = true) || it.artist.contains(q, ignoreCase = true)
                         }
                     }
-                    if (filteredDownloads.isEmpty()) {
+                    if (filteredDownloads.isEmpty() && activeList.isEmpty() && failedList.isEmpty()) {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text(
                                 text = if (filterQuery.isNotBlank()) "No matching downloads" else stringResource(R.string.library_downloads_empty),
@@ -427,35 +431,153 @@ fun LibraryScreen(
                         val offlineTracks = remember(filteredDownloads) {
                             filteredDownloads.map { it.toTrackItem() }
                         }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = stringResource(
-                                    R.string.downloads_storage_fmt,
-                                    DownloadManager.formatBytes(totalBytes)
-                                ),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = YtmSubtext,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextButton(
-                                onClick = {
-                                    offlineTracks.firstOrNull()?.let { vm.playTrack(it, offlineTracks) }
-                                }
-                            ) {
-                                Icon(Icons.Rounded.PlayArrow, null, tint = YtmAccent, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(stringResource(R.string.action_play_all), color = YtmAccent)
-                            }
-                        }
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(bottom = 24.dp)
                         ) {
+                            if (activeList.isNotEmpty()) {
+                                item(key = "dl_active_header") {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            "Downloading (${activeList.size})",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = YtmAccent,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        TextButton(onClick = vm::cancelAllDownloads, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                                            Text("Cancel All", color = YtmSubtext, style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                }
+                                items(activeList, key = { "dl_act_${it.url}" }) { item ->
+                                    Surface(
+                                        color = YtmSurfaceElevated,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 3.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(item.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                val meta = buildString {
+                                                    if (item.progressPct < 0) append("Resolving stream…")
+                                                    else {
+                                                        append("${item.progressPct}%")
+                                                        if (item.totalBytes > 0L) {
+                                                            append(" • ${DownloadManager.formatBytes(item.downloadedBytes)} / ${DownloadManager.formatBytes(item.totalBytes)}")
+                                                        }
+                                                        val spd = io.github.reehalrohit.ytmfloss.data.DownloadTransferPolicy.formatSpeed(item.speedBytesPerSec)
+                                                        if (spd.isNotEmpty()) append(" • $spd")
+                                                    }
+                                                }
+                                                Text(meta, style = MaterialTheme.typography.labelSmall, color = YtmSubtext, maxLines = 1)
+                                                Spacer(Modifier.height(4.dp))
+                                                if (item.progressPct >= 0) {
+                                                    LinearProgressIndicator(
+                                                        progress = { item.progressPct / 100f },
+                                                        color = YtmAccent,
+                                                        trackColor = Color.White.copy(alpha = 0.14f),
+                                                        modifier = Modifier.fillMaxWidth().height(3.dp)
+                                                    )
+                                                } else {
+                                                    LinearProgressIndicator(
+                                                        color = YtmAccent,
+                                                        trackColor = Color.White.copy(alpha = 0.14f),
+                                                        modifier = Modifier.fillMaxWidth().height(3.dp)
+                                                    )
+                                                }
+                                            }
+                                            IconButton(onClick = { vm.cancelDownload(item.url) }, modifier = Modifier.size(34.dp)) {
+                                                Icon(Icons.Rounded.Close, "Cancel", tint = YtmSubtext, modifier = Modifier.size(18.dp))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if (failedList.isNotEmpty()) {
+                                item(key = "dl_failed_header") {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            "Failed (${failedList.size})",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFFFF6B6B),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        TextButton(onClick = vm::retryAllFailedDownloads, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                                            Text("Retry All", color = YtmAccent, style = MaterialTheme.typography.labelSmall)
+                                        }
+                                        TextButton(onClick = vm::clearAllFailedDownloads, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                                            Text("Dismiss", color = YtmSubtext, style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                }
+                                items(failedList, key = { "dl_fail_${it.url}" }) { item ->
+                                    Surface(
+                                        color = Color(0xFFFF6B6B).copy(alpha = 0.10f),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 3.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(item.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(item.errorMessage ?: "Download failed", style = MaterialTheme.typography.labelSmall, color = Color(0xFFFF9A9A), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                            IconButton(onClick = { vm.retryFailedDownload(item.url) }, modifier = Modifier.size(34.dp)) {
+                                                Icon(Icons.Rounded.Refresh, "Retry", tint = YtmAccent, modifier = Modifier.size(18.dp))
+                                            }
+                                            IconButton(onClick = { vm.dismissFailedDownload(item.url) }, modifier = Modifier.size(34.dp)) {
+                                                Icon(Icons.Rounded.Close, "Dismiss", tint = YtmSubtext, modifier = Modifier.size(18.dp))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if (filteredDownloads.isNotEmpty()) {
+                                item(key = "dl_summary_header") {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = stringResource(
+                                                R.string.downloads_storage_fmt,
+                                                DownloadManager.formatBytes(totalBytes)
+                                            ),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = YtmSubtext,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        TextButton(
+                                            onClick = {
+                                                offlineTracks.firstOrNull()?.let { vm.playTrack(it, offlineTracks) }
+                                            }
+                                        ) {
+                                            Icon(Icons.Rounded.PlayArrow, null, tint = YtmAccent, modifier = Modifier.size(18.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(stringResource(R.string.action_play_all), color = YtmAccent)
+                                        }
+                                    }
+                                }
+                            }
                             items(filteredDownloads, key = { "dl_${it.url}" }) { entity ->
                                 val track = entity.toTrackItem()
                                 val isCurrent = state.currentTrack?.url == track.url
@@ -490,6 +612,14 @@ fun LibraryScreen(
                                             color = YtmSubtext,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    IconButton(onClick = { vm.exportDownloadToMusic(entity) }) {
+                                        Icon(
+                                            Icons.Rounded.FileDownload,
+                                            contentDescription = "Save to Music folder",
+                                            tint = YtmSubtext,
+                                            modifier = Modifier.size(20.dp)
                                         )
                                     }
                                     IconButton(onClick = { vm.removeDownload(track.url) }) {

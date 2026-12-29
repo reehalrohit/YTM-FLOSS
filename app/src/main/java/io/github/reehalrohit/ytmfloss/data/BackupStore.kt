@@ -86,6 +86,7 @@ object BackupCodec {
                     put("playbackMode", settings.playbackMode.name)
                     put("automixEnabled", settings.automixEnabled)
                     put("lockScreenPlayerEnabled", settings.lockScreenPlayerEnabled)
+                    put("downloadQuality", settings.downloadQuality.name)
                 }
             )
         }
@@ -202,7 +203,10 @@ object BackupCodec {
                     skipAiSongs = s.optBoolean("skipAiSongs", false),
                     playbackMode = PlaybackMode.fromStored(s.optString("playbackMode", "")),
                     automixEnabled = s.optBoolean("automixEnabled", false),
-                    lockScreenPlayerEnabled = s.optBoolean("lockScreenPlayerEnabled", false)
+                    lockScreenPlayerEnabled = s.optBoolean("lockScreenPlayerEnabled", false),
+                    downloadQuality = AudioQuality.entries.firstOrNull {
+                        it.name == s.optString("downloadQuality", AudioQuality.HIGH.name)
+                    } ?: AudioQuality.HIGH
                 )
             }
             LibraryBackup(
