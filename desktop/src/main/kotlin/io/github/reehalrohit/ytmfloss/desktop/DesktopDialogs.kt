@@ -775,6 +775,10 @@ fun DesktopChangelogDialog(
     onDismiss: () -> Unit
 ) {
     val notes = listOf(
+        "Desktop v1.9.9" to listOf(
+            "Added Google Sign-In (via browser), Cookies import/paste (raw header, cookies.txt, Cookie-Editor JSON), and YouTube Music Sync (Liked Songs, History, Playlists, and live like sync).",
+            "Session cookies are encrypted locally with AES-256-GCM in ~/.ytm-floss/account.json (never included in backups or sent to third parties)."
+        ),
         "Desktop v1.9.8" to listOf(
             "Aligned version with Android v1.9.8 (Audio & Video playback toggle)."
         ),
@@ -1062,4 +1066,186 @@ fun DesktopSupportDialog(
         }
     )
 }
+
+@Composable
+fun DesktopAccountDialog(
+    accountState: DesktopAccountState,
+    isSyncing: Boolean,
+    accent: Color,
+    surface: Color,
+    onOpenBrowserLogin: () -> Unit,
+    onImportCookiesFile: () -> String?,
+    onSaveCookies: (String) -> Boolean,
+    onSyncNow: () -> Unit,
+    onSignOut: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var cookieInput by remember { mutableStateOf("") }
+    var showCookieEditor by remember { mutableStateOf(!accountState.isSignedIn) }
+    var localError by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = surface,
+        title = {
+            Text(
+                if (accountState.isSignedIn) "Google Account & Sync" else "Sign in to YouTube Music",
+                color = Color.White,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.widthIn(min = 460.dp, max = 540.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (accountState.isSignedIn) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF14141C))
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(accent.copy(alpha = 0.22f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                (accountState.name?.firstOrNull() ?: 'Y').uppercase(),
+                                color = accent,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 18.sp
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                accountState.name ?: "YouTube Music Connected",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp
+                            )
+                            accountState.handle?.let { h ->
+                                Text(h, color = Color(0xFFBBBBCC), fontSize = 12.sp)
+                            }
+                            if (accountState.lastSyncedMs > 0L) {
+                                val fmt = remember(accountState.lastSyncedMs) {
+                                    java.text.DateFormat.getDateTimeInstance(
+                                        java.text.DateFormat.SHORT,
+                                        java.text.DateFormat.SHORT
+                                    ).format(java.util.Date(accountState.lastSyncedMs))
+                                }
+                                Text("Last synced: $fmt", color = accent, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = onSyncNow,
+                            enabled = !isSyncing,
+                            colors = ButtonDefaults.buttonColors(containerColor = accent),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (isSyncing) "Syncing..." else "Sync Now")
+                        }
+                        OutlinedButton(onClick = { showCookieEditor = !showCookieEditor }) {
+                            Text(if (showCookieEditor) "Hide Cookies" else "Update Cookies")
+                        }
+                    }
+                }
+
+                if (showCookieEditor) {
+                    Text(
+                        "1. Click \"Sign in with Google\" to open music.youtube.com in your browser (supports 2FA & passkeys).\n" +
+                            "2. Copy your Cookie header from DevTools (F12 → Network → request → Cookie), OR import a cookies.txt / Cookie-Editor JSON file.",
+                        color = Color(0xFFCCCCDD),
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = onOpenBrowserLogin,
+                            colors = ButtonDefaults.buttonColors(containerColor = accent),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Sign in with Google (Browser)")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val loaded = onImportCookiesFile()
+                                if (!loaded.isNullOrBlank()) {
+                                    cookieInput = loaded
+                                    localError = null
+                                }
+                            }
+                        ) {
+                            Text("Import File")
+                        }
+                    }
+                    OutlinedTextField(
+                        value = cookieInput,
+                        onValueChange = {
+                            cookieInput = it
+                            localError = null
+                        },
+                        label = { Text("Paste Cookie header, cookies.txt, or JSON") },
+                        placeholder = { Text("SAPISID=...; __Secure-3PAPISID=...;") },
+                        modifier = Modifier.fillMaxWidth().height(120.dp),
+                        maxLines = 6
+                    )
+                    localError?.let { err ->
+                        Text(err, color = Color(0xFFFF6B6B), fontSize = 12.sp)
+                    }
+                    Button(
+                        onClick = {
+                            val ok = onSaveCookies(cookieInput)
+                            if (ok) {
+                                cookieInput = ""
+                                localError = null
+                                showCookieEditor = false
+                            } else {
+                                localError = "No valid Google auth cookies found (need SAPISID or __Secure-3PAPISID)."
+                            }
+                        },
+                        enabled = cookieInput.isNotBlank() && !isSyncing,
+                        colors = ButtonDefaults.buttonColors(containerColor = accent),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (accountState.isSignedIn) "Save Updated Cookies & Sync" else "Save Cookies & Sync")
+                    }
+                }
+
+                Text(
+                    "Encrypted locally in ~/.ytm-floss/account.json (AES-256-GCM, owner-only permissions). Sent only to music.youtube.com for sync — never uploaded to third parties or included in backups.",
+                    color = Color(0xFF9E9EB0),
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = Color.White)
+            }
+        },
+        dismissButton = {
+            if (accountState.isSignedIn) {
+                TextButton(
+                    onClick = {
+                        onSignOut()
+                        onDismiss()
+                    }
+                ) {
+                    Text("Sign Out", color = Color(0xFFFF6B6B))
+                }
+            }
+        }
+    )
+}
+
 

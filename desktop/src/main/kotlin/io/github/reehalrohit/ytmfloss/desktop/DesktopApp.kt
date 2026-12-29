@@ -122,6 +122,11 @@ fun YtmFlossDesktopApp(
     var showSupportDialog by remember { mutableStateOf(false) }
     var supportAutoChecked by remember { mutableStateOf(false) }
     var showStorageLimitDialog by remember { mutableStateOf(false) }
+    val accountStore = remember { DesktopAccountStore() }
+    val syncClient = remember(accountStore) { DesktopYtMusicSyncClient(accountStore) }
+    val accountState by accountStore.accountState.collectAsState()
+    var showAccountDialog by remember { mutableStateOf(false) }
+    var isSyncingAccount by remember { mutableStateOf(false) }
     var availableUpdate by remember { mutableStateOf<DesktopUpdateInfo?>(DesktopUpdateChecker.loadPersistedRequiredUpdate()) }
     var isCheckingUpdate by remember { mutableStateOf(false) }
 
@@ -620,12 +625,38 @@ fun YtmFlossDesktopApp(
         }
     }
 
+    fun runAccountSync() {
+        if (isSyncingAccount) return
+        if (!accountState.isSignedIn) {
+            showAccountDialog = true
+            return
+        }
+        isSyncingAccount = true
+        scope.launch {
+            runCatching {
+                val summary = syncClient.syncAll()
+                updateLibrary { cur -> DesktopYtMusicSyncClient.mergeIntoLibrary(cur, summary) }
+                summary
+            }.onSuccess { s ->
+                showMessage("Synced ${s.likedCount} liked, ${s.playlistCount} playlist(s), and ${s.historyCount} history tracks.")
+            }.onFailure { err ->
+                showMessage(err.message ?: "YouTube Music sync failed.")
+            }
+            isSyncingAccount = false
+        }
+    }
+
     val isLiked = currentTrack != null && library.likedTracks.any { it.url == currentTrack?.url }
     fun toggleLike(track: DesktopTrack) {
         val already = library.likedTracks.any { it.url == track.url }
         updateLibrary { cur ->
             val updated = if (already) cur.likedTracks.filterNot { it.url == track.url } else listOf(track) + cur.likedTracks
             cur.copy(likedTracks = updated)
+        }
+        if (accountState.isSignedIn && !DesktopLocalAudio.isLocalUri(track.url)) {
+            scope.launch {
+                syncClient.syncLikeStatus(track.url, liked = !already)
+            }
         }
         if (!already && library.settings.autoDownloadLiked && !DesktopLocalAudio.isLocalUri(track.url)) {
             startDownload(track)
@@ -704,6 +735,30 @@ fun YtmFlossDesktopApp(
                         Icon(Icons.Rounded.Link, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Open Link", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    OutlinedButton(
+                        onClick = { showAccountDialog = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            if (accountState.isSignedIn) accentColor.copy(alpha = 0.55f) else DesktopHairlineStrong
+                        ),
+                        contentPadding = PaddingValues(vertical = 9.dp, horizontal = 12.dp)
+                    ) {
+                        Icon(
+                            if (accountState.isSignedIn) Icons.Rounded.AccountCircle else Icons.Rounded.Login,
+                            null,
+                            tint = if (accountState.isSignedIn) accentColor else Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            accountState.name?.take(16) ?: if (accountState.isSignedIn) "Account & Sync" else "Google Sign In",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
                     }
                     Spacer(Modifier.weight(1f))
                     if (ecoActive) {
@@ -979,8 +1034,16 @@ fun YtmFlossDesktopApp(
                                 crashCount = DesktopCrashStore.load().size,
                                 scrobblePending = scrobbler.currentConfig().pendingCount,
                                 isCheckingUpdate = isCheckingUpdate,
+                                accountState = accountState,
+                                isSyncingAccount = isSyncingAccount,
                                 surfaceColor = surfaceColor,
                                 accentColor = accentColor,
+                                onOpenAccount = { showAccountDialog = true },
+                                onSyncAccount = ::runAccountSync,
+                                onSignOutAccount = {
+                                    accountStore.signOut()
+                                    showMessage("Signed out from YouTube Music.")
+                                },
                                 onUpdate = { next ->
                                     val prevEq = library.settings.eqSettings
                                     updateLibrary { it.copy(settings = next) }
@@ -1390,6 +1453,36 @@ fun YtmFlossDesktopApp(
                     enforceStorageCap(currentTrack?.url)
                 },
                 onDismiss = { showStorageLimitDialog = false }
+            )
+        }
+        if (showAccountDialog && availableUpdate == null) {
+            DesktopAccountDialog(
+                accountState = accountState,
+                isSyncing = isSyncingAccount,
+                accent = accentColor,
+                surface = surfaceColor,
+                onOpenBrowserLogin = {
+                    openExternal("https://music.youtube.com")
+                    showMessage("Opened music.youtube.com in your browser. Sign in with Google, then copy or import your cookies.")
+                },
+                onImportCookiesFile = {
+                    val f = chooseOpenFile("Import Cookies File", "Cookies (*.txt, *.json)", "txt", "json")
+                    if (f != null && f.isFile) runCatching { fileText(f) }.getOrNull() else null
+                },
+                onSaveCookies = { raw ->
+                    val ok = accountStore.saveCookies(raw)
+                    if (ok) {
+                        showMessage("Cookies encrypted & saved. Syncing YouTube Music...")
+                        runAccountSync()
+                    }
+                    ok
+                },
+                onSyncNow = ::runAccountSync,
+                onSignOut = {
+                    accountStore.signOut()
+                    showMessage("Signed out from YouTube Music.")
+                },
+                onDismiss = { showAccountDialog = false }
             )
         }
         availableUpdate?.let { upd ->
@@ -2365,8 +2458,13 @@ private fun SettingsView(
     crashCount: Int,
     scrobblePending: Int,
     isCheckingUpdate: Boolean,
+    accountState: DesktopAccountState,
+    isSyncingAccount: Boolean,
     surfaceColor: Color,
     accentColor: Color,
+    onOpenAccount: () -> Unit,
+    onSyncAccount: () -> Unit,
+    onSignOutAccount: () -> Unit,
     onUpdate: (DesktopSettings) -> Unit,
     onRefreshPower: () -> Unit,
     onClearCaches: () -> Unit,
@@ -2388,6 +2486,51 @@ private fun SettingsView(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item { Text("Settings", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold) }
+
+        item {
+            SettingsCard("Google Account & YouTube Music Sync", surfaceColor) {
+                if (accountState.isSignedIn) {
+                    Text(
+                        (accountState.name ?: "Connected") + (accountState.handle?.let { " • $it" } ?: ""),
+                        color = Color.White,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp
+                    )
+                    if (accountState.lastSyncedMs > 0L) {
+                        val fmt = remember(accountState.lastSyncedMs) {
+                            java.text.DateFormat.getDateTimeInstance(
+                                java.text.DateFormat.SHORT,
+                                java.text.DateFormat.SHORT
+                            ).format(java.util.Date(accountState.lastSyncedMs))
+                        }
+                        Text("Last synced: $fmt", color = accentColor, fontSize = 11.sp)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = onSyncAccount,
+                            enabled = !isSyncingAccount,
+                            colors = ButtonDefaults.buttonColors(containerColor = accentColor)
+                        ) {
+                            Text(if (isSyncingAccount) "Syncing..." else "Sync Now")
+                        }
+                        OutlinedButton(onClick = onOpenAccount) { Text("Manage / Update Cookies") }
+                        OutlinedButton(onClick = onSignOutAccount) { Text("Sign Out") }
+                    }
+                } else {
+                    Text(
+                        "Sign in with Google via browser and paste or import cookies.txt / Cookie-Editor JSON to sync your Liked Songs, History, and Playlists.",
+                        color = TextSecondary,
+                        fontSize = 12.sp
+                    )
+                    Button(
+                        onClick = onOpenAccount,
+                        colors = ButtonDefaults.buttonColors(containerColor = accentColor)
+                    ) {
+                        Text("Sign in with Google / Import Cookies")
+                    }
+                }
+            }
+        }
 
         item {
             SettingsCard("Performance & Battery Saver", surfaceColor) {
