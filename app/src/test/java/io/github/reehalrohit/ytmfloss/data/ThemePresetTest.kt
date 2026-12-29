@@ -8,9 +8,9 @@ class ThemePresetTest {
     @Test
     fun fromStored_resolvesKnownPresetsAndFallbacks() {
         assertEquals(AppThemePreset.SAKURA_BLOSSOM, AppThemePreset.fromStored("SAKURA_BLOSSOM"))
-        assertEquals(AppThemePreset.FEMBOY_PASTEL, AppThemePreset.fromStored("femboy_pastel"))
-        assertEquals(AppThemePreset.SISSY_GLAM, AppThemePreset.fromStored("SISSY_GLAM"))
-        assertEquals(AppThemePreset.CROSSDRESSER_CHIC, AppThemePreset.fromStored("CROSSDRESSER_CHIC"))
+        assertEquals(AppThemePreset.COTTON_CANDY, AppThemePreset.fromStored("cotton_candy"))
+        assertEquals(AppThemePreset.SATIN_MAGENTA, AppThemePreset.fromStored("SATIN_MAGENTA"))
+        assertEquals(AppThemePreset.PLUM_ORCHID, AppThemePreset.fromStored("PLUM_ORCHID"))
         assertEquals(AppThemePreset.AMOLED, AppThemePreset.fromStored(null, fallbackAmoled = true))
         assertEquals(AppThemePreset.OBSIDIAN, AppThemePreset.fromStored("unknown", fallbackAmoled = false))
     }

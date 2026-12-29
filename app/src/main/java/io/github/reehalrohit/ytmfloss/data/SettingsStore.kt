@@ -73,8 +73,8 @@ enum class AppThemePreset(
         secondaryHex = 0xFFE9D5FF,
         subtextHex = 0xFFCABCE0
     ),
-    FEMBOY_PASTEL(
-        label = "Femboy Pastel",
+    COTTON_CANDY(
+        label = "Cotton Candy",
         subtitle = "Cotton-candy pink & baby blue",
         bgHex = 0xFF120D1C,
         surfaceHex = 0xFF1D152B,
@@ -83,8 +83,8 @@ enum class AppThemePreset(
         secondaryHex = 0xFF67D2FF,
         subtextHex = 0xFFD8C3DF
     ),
-    SISSY_GLAM(
-        label = "Sissy Glam",
+    SATIN_MAGENTA(
+        label = "Satin Magenta",
         subtitle = "Glossy satin pink & magenta",
         bgHex = 0xFF1B0917,
         surfaceHex = 0xFF2B1125,
@@ -93,8 +93,8 @@ enum class AppThemePreset(
         secondaryHex = 0xFFFFA8DF,
         subtextHex = 0xFFE5B8D8
     ),
-    CROSSDRESSER_CHIC(
-        label = "Crossdresser Chic",
+    PLUM_ORCHID(
+        label = "Plum Orchid",
         subtitle = "Plum, orchid & champagne rose",
         bgHex = 0xFF140B16,
         surfaceHex = 0xFF221325,
