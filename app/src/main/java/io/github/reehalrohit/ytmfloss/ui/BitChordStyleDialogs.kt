@@ -57,7 +57,7 @@ fun LibraryFilterBar(
         shape = RoundedCornerShape(14.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = YtmAccent,
-            unfocusedBorderColor = Color.White.copy(alpha = 0.14f),
+            unfocusedBorderColor = YtmHairlineStrong,
             focusedTextColor = Color.White,
             unfocusedTextColor = Color.White,
             focusedContainerColor = YtmSurfaceElevated,
@@ -122,7 +122,7 @@ fun UpdateAvailableDialog(
                 Text(
                     text = "App access is blocked until you update YTM Floss to v${info.version}. Updating is required to continue using the app.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.90f)
+                    color = YtmOnSurface.copy(alpha = 0.90f)
                 )
                 Row(
                     modifier = Modifier
@@ -169,7 +169,7 @@ fun UpdateAvailableDialog(
                     Text(
                         text = info.notes.ifBlank { "Stability improvements and minor bug fixes." },
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.88f)
+                        color = YtmOnSurface.copy(alpha = 0.88f)
                     )
                 }
                 when (downloadState) {
@@ -277,7 +277,7 @@ fun StatsForNerdsDialog(
         containerColor = YtmSurfaceElevated,
         title = {
             Column {
-                Text("Stats for Nerds", fontWeight = FontWeight.Bold, color = Color.White)
+                Text("Stats for Nerds", fontWeight = FontWeight.Bold, color = YtmOnSurface)
                 if (!trackTitle.isNullOrBlank()) {
                     Text(
                         text = trackTitle,
@@ -336,7 +336,7 @@ private fun StatLine(label: String, value: String) {
         Text(
             text = value,
             style = MaterialTheme.typography.bodySmall,
-            color = Color.White,
+            color = YtmOnSurface,
             fontWeight = FontWeight.Medium
         )
     }
@@ -363,7 +363,7 @@ fun ScrobblingDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = YtmSurfaceElevated,
-        title = { Text("Scrobbling", fontWeight = FontWeight.Bold, color = Color.White) },
+        title = { Text("Scrobbling", fontWeight = FontWeight.Bold, color = YtmOnSurface) },
         text = {
             Column(
                 modifier = Modifier
@@ -385,7 +385,7 @@ fun ScrobblingDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("ListenBrainz", color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text("ListenBrainz", color = YtmOnSurface, fontWeight = FontWeight.SemiBold)
                         Text(
                             if (status.hasListenBrainzToken) "Token saved" else "No token set",
                             style = MaterialTheme.typography.labelSmall,
@@ -424,7 +424,7 @@ fun ScrobblingDialog(
                     }
                 }
 
-                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                HorizontalDivider(color = YtmHairline)
 
                 // Last.fm section (user-supplied credentials)
                 Row(
@@ -433,7 +433,7 @@ fun ScrobblingDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Last.fm", color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text("Last.fm", color = YtmOnSurface, fontWeight = FontWeight.SemiBold)
                         Text(
                             if (status.hasLastFmSession) {
                                 status.lastFmUsername.ifBlank { "Session connected" }
@@ -499,7 +499,7 @@ fun ScrobblingDialog(
                     }
                 }
 
-                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                HorizontalDivider(color = YtmHairline)
 
                 // Outbox status
                 Text(

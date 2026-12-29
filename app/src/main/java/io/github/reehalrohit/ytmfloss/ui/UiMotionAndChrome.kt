@@ -27,8 +27,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-internal val YtmHairline = Color.White.copy(alpha = 0.08f)
-internal val YtmHairlineStrong = Color.White.copy(alpha = 0.14f)
+internal val YtmHairline: Color
+    get() = if (YtmIsLight) Color(0xFF0A0A0E).copy(alpha = 0.09f) else Color.White.copy(alpha = 0.08f)
+internal val YtmHairlineStrong: Color
+    get() = if (YtmIsLight) Color(0xFF0A0A0E).copy(alpha = 0.16f) else Color.White.copy(alpha = 0.14f)
+internal val YtmChipBg: Color
+    get() = if (YtmIsLight) Color(0xFF0A0A0E).copy(alpha = 0.06f) else Color.White.copy(alpha = 0.07f)
+internal val YtmCardStroke: Color
+    get() = if (YtmIsLight) Color(0xFF0A0A0E).copy(alpha = 0.07f) else Color.White.copy(alpha = 0.06f)
 
 /**
  * Compact 3-bar animated equalizer indicator shown over the currently playing track artwork.
@@ -128,6 +134,7 @@ fun GlassCircleBadge(
             .clip(CircleShape)
             .background(
                 if (accentTint.alpha > 0f) accentTint.copy(alpha = 0.16f)
+                else if (YtmIsLight) Color(0xFF0A0A0E).copy(alpha = 0.06f)
                 else Color.White.copy(alpha = 0.06f)
             )
             .border(

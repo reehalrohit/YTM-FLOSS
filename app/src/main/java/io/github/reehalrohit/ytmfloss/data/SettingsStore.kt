@@ -199,10 +199,10 @@ enum class AppThemePreset(
     ),
     PAPER_LIGHT(
         label = "Paper Light",
-        subtitle = "Crisp daylight white & cobalt blue",
-        bgHex = 0xFFF8FAFC,
+        subtitle = "Crisp daylight canvas & cobalt blue",
+        bgHex = 0xFFF3F5F9,
         surfaceHex = 0xFFFFFFFF,
-        elevatedHex = 0xFFEFF2F7,
+        elevatedHex = 0xFFE8ECF3,
         accentHex = 0xFF2563EB,
         secondaryHex = 0xFF3B82F6,
         subtextHex = 0xFF475569,
@@ -211,10 +211,10 @@ enum class AppThemePreset(
     ),
     WARM_CREAM(
         label = "Warm Cream",
-        subtitle = "Soft ivory & terracotta amber",
-        bgHex = 0xFFFAF6F0,
+        subtitle = "Warm ivory canvas & terracotta amber",
+        bgHex = 0xFFF5EFE6,
         surfaceHex = 0xFFFFFFFF,
-        elevatedHex = 0xFFF2ECE2,
+        elevatedHex = 0xFFEBE2D5,
         accentHex = 0xFFC2410C,
         secondaryHex = 0xFFEA580C,
         subtextHex = 0xFF57534E,
@@ -265,7 +265,8 @@ data class AppSettings(
     val automixEnabled: Boolean = false,
     val lockScreenPlayerEnabled: Boolean = false,
     val downloadQuality: AudioQuality = AudioQuality.HIGH,
-    val customAccentHex: Long = 0L
+    val customAccentHex: Long = 0L,
+    val fontFamily: AppFontFamily = AppFontFamily.PLUS_JAKARTA
 ) {
     val region: ChartRegion
         get() = SUPPORTED_REGIONS.firstOrNull { it.code == regionCode } ?: SUPPORTED_REGIONS.first()
@@ -409,6 +410,7 @@ class SettingsStore private constructor(context: Context) {
             fallbackAmoled = amoledTheme
         )
         val customAccentHex = prefs.getLong(KEY_CUSTOM_ACCENT_HEX, 0L)
+        val fontFamily = AppFontFamily.fromStored(prefs.getString(KEY_FONT_FAMILY, null))
         return AppSettings(
             regionCode = regionCode,
             audioQuality = audioQuality,
@@ -435,7 +437,8 @@ class SettingsStore private constructor(context: Context) {
             automixEnabled = automixEnabled,
             lockScreenPlayerEnabled = lockScreenPlayerEnabled,
             downloadQuality = downloadQuality,
-            customAccentHex = customAccentHex
+            customAccentHex = customAccentHex,
+            fontFamily = fontFamily
         )
     }
 
@@ -467,6 +470,7 @@ class SettingsStore private constructor(context: Context) {
             putBoolean(KEY_LOCK_SCREEN_PLAYER, updated.lockScreenPlayerEnabled)
             putString(KEY_DOWNLOAD_QUALITY, updated.downloadQuality.name)
             putLong(KEY_CUSTOM_ACCENT_HEX, updated.customAccentHex)
+            putString(KEY_FONT_FAMILY, updated.fontFamily.name)
         }
         _settings.value = updated
     }
@@ -524,6 +528,10 @@ class SettingsStore private constructor(context: Context) {
     fun setCustomAccentHex(argbHex: Long) {
         val normalized = if ((argbHex and 0x00FFFFFFL) == 0L) 0L else (argbHex or 0xFF000000L)
         persistAndEmit(_settings.value.copy(customAccentHex = normalized))
+    }
+
+    fun setFontFamily(fontFamily: AppFontFamily) {
+        persistAndEmit(_settings.value.copy(fontFamily = fontFamily))
     }
 
     fun setSponsorBlockEnabled(enabled: Boolean) {
@@ -602,6 +610,7 @@ class SettingsStore private constructor(context: Context) {
         private const val KEY_AMOLED_THEME = "amoled_theme"
         private const val KEY_THEME_PRESET = "theme_preset"
         private const val KEY_CUSTOM_ACCENT_HEX = "custom_accent_hex"
+        private const val KEY_FONT_FAMILY = "font_family"
         private const val KEY_SPONSOR_BLOCK = "sponsor_block_enabled"
         private const val KEY_WIFI_ONLY_DOWNLOADS = "wifi_only_downloads"
         private const val KEY_AUDIO_OFFLOAD = "audio_offload_enabled"

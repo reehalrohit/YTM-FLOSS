@@ -140,7 +140,7 @@ fun HomeScreen(
                             Icon(
                                 imageVector = Icons.Rounded.AccountCircle,
                                 contentDescription = stringResource(R.string.account_title),
-                                tint = if (state.accountState.isSignedIn) YtmAccent else Color.White,
+                                tint = if (state.accountState.isSignedIn) YtmAccent else YtmOnBg,
                                 modifier = Modifier.size(21.dp)
                             )
                         }
@@ -170,16 +170,16 @@ fun HomeScreen(
                                 )
                             },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = Color.White,
-                                selectedLabelColor = Color.Black,
-                                containerColor = Color.White.copy(alpha = 0.07f),
-                                labelColor = Color.White
+                                selectedContainerColor = YtmOnBg,
+                                selectedLabelColor = YtmBg,
+                                containerColor = YtmChipBg,
+                                labelColor = YtmOnBg
                             ),
                             border = FilterChipDefaults.filterChipBorder(
                                 enabled = true,
                                 selected = selected,
                                 borderColor = YtmHairline,
-                                selectedBorderColor = Color.White
+                                selectedBorderColor = YtmOnBg
                             ),
                             shape = RoundedCornerShape(12.dp)
                         )
@@ -221,7 +221,7 @@ fun HomeScreen(
                                 vm.loadHome(isRefresh = false)
                             }
                         }) {
-                            Text(stringResource(R.string.action_retry), color = Color.White)
+                            Text(stringResource(R.string.action_retry), color = YtmOnBg)
                         }
                     }
                 }
@@ -287,7 +287,7 @@ fun HomeScreen(
                             )
                             Spacer(modifier = Modifier.height(12.dp))
                             OutlinedButton(onClick = { vm.loadHome(isRefresh = false) }) {
-                                Text(stringResource(R.string.action_retry), color = Color.White)
+                                Text(stringResource(R.string.action_retry), color = YtmOnBg)
                             }
                         }
                     }
@@ -315,7 +315,7 @@ fun HomeScreen(
                                                 .clip(RoundedCornerShape(14.dp))
                                                 .background(
                                                     if (isCurrent) YtmAccent.copy(alpha = 0.22f)
-                                                    else Color.White.copy(alpha = 0.06f)
+                                                    else YtmChipBg
                                                 )
                                                 .clickable(role = Role.Button) {
                                                     vm.playTrack(track, state.recentTracks)
@@ -336,7 +336,7 @@ fun HomeScreen(
                                                     text = track.title,
                                                     style = MaterialTheme.typography.labelLarge,
                                                     fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
-                                                    color = if (isCurrent) YtmAccent else Color.White,
+                                                    color = if (isCurrent) YtmAccent else YtmOnBg,
                                                     maxLines = 2,
                                                     lineHeight = 14.sp,
                                                     overflow = TextOverflow.Ellipsis
@@ -373,7 +373,7 @@ fun HomeScreen(
                                     modifier = Modifier
                                         .width(156.dp)
                                         .clip(RoundedCornerShape(16.dp))
-                                        .background(Color.White.copy(alpha = 0.04f))
+                                        .background(YtmChipBg)
                                         .clickable(role = Role.Button) {
                                             mix.tracks.firstOrNull()?.let { first ->
                                                 vm.playTrack(first, mix.tracks)
@@ -404,7 +404,7 @@ fun HomeScreen(
                                                 "MIX",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.ExtraBold,
-                                                color = Color.White
+                                                color = YtmOnBg
                                             )
                                         }
                                         Box(
@@ -596,7 +596,7 @@ private fun SectionHeader(title: String, subtitle: String) {
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = (-0.25).sp,
-                color = Color.White
+                color = YtmOnBg
             )
         }
     }
@@ -617,7 +617,7 @@ private fun ChartSquareCard(track: TrackItem, rank: Int?, onClick: () -> Unit) {
         modifier = Modifier
             .width(152.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(Color.White.copy(alpha = 0.03f))
+            .background(YtmChipBg)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(bottom = 8.dp)
     ) {

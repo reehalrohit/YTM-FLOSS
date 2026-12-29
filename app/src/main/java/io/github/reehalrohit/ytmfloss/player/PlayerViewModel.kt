@@ -1233,6 +1233,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     settingsStore.setThemePreset(s.themePreset)
                     settingsStore.setAmoledTheme(s.amoledTheme)
                     settingsStore.setCustomAccentHex(s.customAccentHex)
+                    settingsStore.setFontFamily(s.fontFamily)
                     settingsStore.setSponsorBlockEnabled(s.sponsorBlockEnabled)
                     settingsStore.setWifiOnlyDownloads(s.wifiOnlyDownloads)
                     setAudioOffloadEnabled(s.audioOffloadEnabled)
@@ -1428,6 +1429,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setCustomAccentHex(argbHex: Long) {
         settingsStore.setCustomAccentHex(argbHex)
+    }
+
+    fun setFontFamily(fontFamily: io.github.reehalrohit.ytmfloss.data.AppFontFamily) {
+        settingsStore.setFontFamily(fontFamily)
     }
 
     fun setSponsorBlockEnabled(enabled: Boolean) {

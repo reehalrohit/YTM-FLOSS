@@ -68,7 +68,7 @@ fun ArtistListRow(
                 text = artist.name,
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.SemiBold,
-                color = Color.White,
+                color = YtmOnSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -165,7 +165,7 @@ fun ArtistInfoScreen(
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 OutlinedButton(onClick = onRetry) {
-                    Text(stringResource(R.string.action_retry), color = Color.White)
+                    Text(stringResource(R.string.action_retry), color = YtmOnSurface)
                 }
                 Spacer(modifier = Modifier.weight(1f))
             }
@@ -225,7 +225,7 @@ fun ArtistInfoScreen(
                             .clip(CircleShape)
                             .background(Color.Black.copy(alpha = 0.45f))
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = YtmOnSurface)
                     }
 
                     Row(
@@ -259,7 +259,7 @@ fun ArtistInfoScreen(
                                     text = artist.name,
                                     style = MaterialTheme.typography.headlineSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White,
+                                    color = YtmOnSurface,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false)
@@ -307,9 +307,9 @@ fun ArtistInfoScreen(
                             onClick = { onShuffleTopTracks(artist.topTracks) },
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(Icons.Rounded.Shuffle, null, tint = Color.White)
+                            Icon(Icons.Rounded.Shuffle, null, tint = YtmOnSurface)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.action_shuffle), color = Color.White)
+                            Text(stringResource(R.string.action_shuffle), color = YtmOnSurface)
                         }
                     }
                 }
@@ -348,7 +348,7 @@ fun ArtistInfoScreen(
                         text = stringResource(R.string.artist_top_songs),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        color = YtmOnSurface,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
                     )
                 }
@@ -372,7 +372,7 @@ fun ArtistInfoScreen(
                         text = stringResource(R.string.artist_albums),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        color = YtmOnSurface,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
                     )
                     LazyRow(
@@ -392,7 +392,7 @@ fun ArtistInfoScreen(
                         text = stringResource(R.string.artist_videos),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        color = YtmOnSurface,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
                     )
                 }
@@ -416,7 +416,7 @@ fun ArtistInfoScreen(
                         text = stringResource(R.string.artist_playlists),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        color = YtmOnSurface,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
                     )
                     LazyRow(
@@ -452,7 +452,7 @@ private fun AlbumSquareCard(item: AlbumItem, onClick: () -> Unit) {
             text = item.title,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.SemiBold,
-            color = Color.White,
+            color = YtmOnSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

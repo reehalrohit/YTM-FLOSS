@@ -62,7 +62,7 @@ fun SupportDevelopmentDialog(
                     Icon(
                         imageVector = Icons.Rounded.VolunteerActivism,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = YtmOnSurface,
                         modifier = Modifier.size(28.dp)
                     )
                 }
@@ -71,7 +71,7 @@ fun SupportDevelopmentDialog(
                     text = "Support Development",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.ExtraBold,
-                    color = Color.White,
+                    color = YtmOnSurface,
                     textAlign = TextAlign.Center
                 )
             }
@@ -117,7 +117,7 @@ fun SupportDevelopmentDialog(
                             SelectionContainer {
                                 Text(
                                     text = upiId,
-                                    color = Color.White,
+                                    color = YtmOnSurface,
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 14.sp
