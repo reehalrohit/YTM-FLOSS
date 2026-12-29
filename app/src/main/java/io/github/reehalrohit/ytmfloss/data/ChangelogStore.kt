@@ -16,8 +16,14 @@ object ChangelogData {
 
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
-            versionLabel = "v1.9.8",
+            versionLabel = "v1.9.9",
             tagLabel = "Latest",
+            changes = listOf(
+                "Aligned version with YTM Floss Desktop v1.9.9 (added Google Login, Cookies import/paste, and YouTube Music Sync on Desktop)."
+            )
+        ),
+        ChangelogRelease(
+            versionLabel = "v1.9.8",
             changes = listOf(
                 "Added Audio & Video playback toggle directly on the full-screen player.",
                 "Added default Playback Mode (Audio / Video) option in Settings (saved in backups).",
