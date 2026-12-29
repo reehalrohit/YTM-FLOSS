@@ -775,6 +775,9 @@ fun DesktopChangelogDialog(
     onDismiss: () -> Unit
 ) {
     val notes = listOf(
+        "Desktop v1.9.7" to listOf(
+            "Aligned version with Android v1.9.7 HTTP 403 fallback and playback recovery fixes."
+        ),
         "Desktop v1.9.6" to listOf(
             "Stability improvements and minor bug fixes."
         ),

@@ -16,8 +16,17 @@ object ChangelogData {
 
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
-            versionLabel = "v1.9.6",
+            versionLabel = "v1.9.7",
             tagLabel = "Latest",
+            changes = listOf(
+                "Fixed HTTP 403 playback errors on Invidious fallback streams by preferring proxied local=true stream URLs over IP-locked direct URLs.",
+                "Fixed retry loop so HTTP 403 failures on Piped/Invidious/Audius skip the failing source and advance to alternate uploads.",
+                "Replaced dead TVHTML5_SIMPLY_EMBEDDED_PLAYER InnerTube fallback with VISIONOS and preserved backup audio formats for instant Stage 1 recovery.",
+                "Invalidated cached stream URLs on manual Retry after playback errors."
+            )
+        ),
+        ChangelogRelease(
+            versionLabel = "v1.9.6",
             changes = listOf(
                 "Stability improvements and minor bug fixes."
             )

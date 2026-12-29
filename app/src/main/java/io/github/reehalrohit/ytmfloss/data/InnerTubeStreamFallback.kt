@@ -29,7 +29,8 @@ sealed interface InnerTubePlayerOutcome {
         val bitrateKbps: Int,
         val audioFormat: String,
         val clientLabel: String,
-        val userAgent: String
+        val userAgent: String,
+        val fallbackStreams: List<AudioStreamCandidate> = emptyList()
     ) : InnerTubePlayerOutcome
 
     data class Redirected(val replacementVideoId: String) : InnerTubePlayerOutcome
@@ -128,12 +129,16 @@ object InnerTubeStreamFallback {
             androidSdkVersion = 32
         ),
         ClientSpec(
-            label = "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
+            label = "VISIONOS",
             endpoint = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
-            userAgent = TV_EMBEDDED_USER_AGENT,
-            clientName = "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
-            clientVersion = "2.0",
-            clientNameHeaderId = "85"
+            userAgent = VISIONOS_USER_AGENT_FALLBACK,
+            clientName = "VISIONOS",
+            clientVersion = "1.04",
+            clientNameHeaderId = "101",
+            deviceMake = "Apple",
+            deviceModel = "RealityDevice17,1",
+            osName = "visionOS",
+            osVersion = "26.6.0"
         )
     )
 
@@ -369,11 +374,16 @@ object InnerTubeStreamFallback {
 
         if (audioFormats.isEmpty()) return null
 
-        val selectedIdx = YtMusicRepository.pickStreamIndexByQuality(
-            bitrates = audioFormats.map { it.bitrateKbps },
-            quality = quality
+        val orderedCandidates = YtMusicRepository.orderAudioCandidates(
+            candidates = audioFormats.map {
+                AudioStreamCandidate(url = it.url, bitrateKbps = it.bitrateKbps, formatName = it.formatName)
+            },
+            quality = quality,
+            excludeUrls = excludeStreamUrls
         )
-        val picked = audioFormats[selectedIdx]
+        if (orderedCandidates.isEmpty()) return null
+        val picked = orderedCandidates.first()
+        val fallbacks = orderedCandidates.drop(1).take(3)
 
         val thumbs = details?.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
         var bestThumb: String? = null
@@ -400,7 +410,8 @@ object InnerTubeStreamFallback {
             bitrateKbps = picked.bitrateKbps,
             audioFormat = picked.formatName,
             clientLabel = clientLabel,
-            userAgent = userAgent
+            userAgent = userAgent,
+            fallbackStreams = fallbacks
         )
     }
 }

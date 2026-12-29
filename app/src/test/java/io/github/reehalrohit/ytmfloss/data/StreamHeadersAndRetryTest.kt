@@ -108,7 +108,8 @@ class StreamHeadersAndRetryTest {
         val androidSpec = InnerTubeStreamFallback.FALLBACK_CLIENTS.first { it.label == "ANDROID" }
         val payload = InnerTubeStreamFallback.buildPlayerPayload("vid1", androidSpec, "en", "IN")
         assertTrue(payload.contains("\"params\":\"2AMB\""))
-        assertTrue(labels.contains("TVHTML5_SIMPLY_EMBEDDED_PLAYER"))
+        assertTrue(labels.contains("VISIONOS"))
+        assertTrue(!labels.contains("TVHTML5_SIMPLY_EMBEDDED_PLAYER"))
     }
 
     @Test

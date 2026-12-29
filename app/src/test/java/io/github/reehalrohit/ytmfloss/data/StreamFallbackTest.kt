@@ -49,6 +49,8 @@ class StreamFallbackTest {
             as InnerTubePlayerOutcome.StreamFound
         assertEquals("https://stream/opus64", low.streamUrl)
         assertEquals("OPUS", low.audioFormat)
+        assertEquals(1, high.fallbackStreams.size)
+        assertEquals("https://stream/opus64", high.fallbackStreams.first().url)
     }
 
     @Test

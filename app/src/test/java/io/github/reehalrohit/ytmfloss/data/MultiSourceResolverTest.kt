@@ -58,6 +58,45 @@ class MultiSourceResolverTest {
 
         val med = MultiSourceResolver.parseInvidiousStreams(json, AudioQuality.MEDIUM)
         assertEquals("https://i.example/m4a", med!!.streamUrl)
+
+        val proxiedJson = """
+            {
+              "title": "Inv Song",
+              "author": "Inv Artist",
+              "lengthSeconds": 195,
+              "adaptiveFormats": [
+                {"type": "audio/mp4; codecs=\"mp4a.40.2\"", "itag": "139", "url": "https://rr1---sn.googlevideo.com/videoplayback?itag=139", "bitrate": "50000"},
+                {"type": "audio/mp4; codecs=\"mp4a.40.2\"", "itag": "140", "url": "https://rr1---sn.googlevideo.com/videoplayback?itag=140", "bitrate": "128000"}
+              ]
+            }
+        """.trimIndent()
+        val proxied = MultiSourceResolver.parseInvidiousStreams(
+            jsonBody = proxiedJson,
+            quality = AudioQuality.MEDIUM,
+            instanceBase = "https://inv.example",
+            videoId = "abc123"
+        )
+        assertNotNull(proxied)
+        assertEquals("https://inv.example/latest_version?id=abc123&itag=140&local=true", proxied!!.streamUrl)
+        assertTrue(MultiSourceResolver.isInvidiousLocalProxyUrl(proxied.streamUrl))
+        assertFalse(MultiSourceResolver.isInvidiousLocalProxyUrl("https://rr1---sn.googlevideo.com/videoplayback?itag=140"))
+        assertEquals("Invidious", MultiSourceResolver.detectSourceTag(proxied.formatLabel))
+        assertEquals("Piped", MultiSourceResolver.detectSourceTag("M4A • Piped"))
+        assertEquals("Audius", MultiSourceResolver.detectSourceTag("MP3 • Audius Open"))
+        assertEquals(null, MultiSourceResolver.detectSourceTag("M4A"))
+
+        val proxyExcluded = MultiSourceResolver.parseInvidiousStreams(
+            jsonBody = proxiedJson,
+            quality = AudioQuality.MEDIUM,
+            excludeStreamUrls = setOf(
+                "https://inv.example/latest_version?id=abc123&itag=140&local=true",
+                "https://inv.example/latest_version?id=abc123&itag=139&local=true"
+            ),
+            instanceBase = "https://inv.example",
+            videoId = "abc123"
+        )
+        assertNotNull(proxyExcluded)
+        assertEquals("https://rr1---sn.googlevideo.com/videoplayback?itag=140", proxyExcluded!!.streamUrl)
     }
 
     @Test
