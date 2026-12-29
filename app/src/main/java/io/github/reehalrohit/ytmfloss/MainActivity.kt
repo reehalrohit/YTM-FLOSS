@@ -110,7 +110,15 @@ class MainActivity : ComponentActivity() {
                 amoledOverlay = appSettings.amoledTheme,
                 customAccentHex = appSettings.customAccentHex
             )
-            MaterialTheme(colorScheme = activeColorScheme()) {
+            val isLightTheme = io.github.reehalrohit.ytmfloss.ui.YtmIsLight
+            LaunchedEffect(isLightTheme, appSettings.themePreset, appSettings.amoledTheme, appSettings.customAccentHex) {
+                androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = isLightTheme
+                    isAppearanceLightNavigationBars = isLightTheme
+                }
+                io.github.reehalrohit.ytmfloss.widget.MusicWidgetProvider.updateAll(this@MainActivity)
+            }
+            MaterialTheme(colorScheme = io.github.reehalrohit.ytmfloss.ui.rememberAnimatedColorScheme()) {
                 Surface(modifier = Modifier.fillMaxSize(), color = YtmBg) {
                     YtmApp(
                         incomingDeepLink = incomingLink,
@@ -305,6 +313,28 @@ fun YtmApp(
                 withContext(Dispatchers.IO) {
                     context.contentResolver.openOutputStream(uri)?.use { out ->
                         out.write(m3u.toByteArray(Charsets.UTF_8))
+                    } ?: error("Could not open output stream")
+                }
+            }.onSuccess {
+                Toast.makeText(context, context.getString(R.string.backup_export_success), Toast.LENGTH_SHORT).show()
+            }.onFailure {
+                Toast.makeText(context, context.getString(R.string.backup_export_error), Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val exportCsvLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        val pl = pendingExportPlaylist
+        pendingExportPlaylist = null
+        if (uri == null || pl == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                val csv = vm.exportPlaylistCsv(pl.id)
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(csv.toByteArray(Charsets.UTF_8))
                     } ?: error("Could not open output stream")
                 }
             }.onSuccess {
@@ -835,6 +865,10 @@ fun YtmApp(
             onExportM3u = {
                 pendingExportPlaylist = pl
                 exportM3uLauncher.launch("${BackupCodec.sanitizeFileName(pl.name)}.m3u")
+            },
+            onExportCsv = {
+                pendingExportPlaylist = pl
+                exportCsvLauncher.launch("${BackupCodec.sanitizeFileName(pl.name)}.csv")
             },
             onShareText = {
                 scope.launch {

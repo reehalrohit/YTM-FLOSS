@@ -15,12 +15,20 @@ data class ResolvedThemePalette(
     val accentHex: Long,
     val secondaryHex: Long,
     val subtextHex: Long,
-    val onAccentHex: Long
+    val onAccentHex: Long,
+    val onBgHex: Long = 0xFFFFFFFFL,
+    val onSurfaceHex: Long = 0xFFFFFFFFL,
+    val isLight: Boolean = false
+)
+
+data class DecodedThemeCode(
+    val preset: AppThemePreset,
+    val amoledOverlay: Boolean,
+    val customAccentHex: Long
 )
 
 /**
- * Pure-Kotlin theme palette resolver and WCAG 2.1 contrast helper.
- * Shared across MainActivity, LockScreenPlayerActivity, and ThemePickerDialog.
+ * Pure-Kotlin theme palette resolver, WCAG 2.1 contrast helper, and shareable theme code codec.
  */
 object ThemePaletteEngine {
     const val AMOLED_BG_HEX = 0xFF000000L
@@ -28,6 +36,7 @@ object ThemePaletteEngine {
     const val AMOLED_ELEVATED_HEX = 0xFF141418L
     private const val INK_DARK_HEX = 0xFF0A0A0EL
     private const val INK_LIGHT_HEX = 0xFFFFFFFFL
+    private const val CODE_PREFIX = "YTMTHEME"
 
     val CURATED_ACCENTS: List<Long> = listOf(
         0xFFFF2E55L, // Crimson
@@ -50,6 +59,7 @@ object ThemePaletteEngine {
         customAccentHex: Long = 0L
     ): ResolvedThemePalette {
         val useAmoled = amoledOverlay || preset == AppThemePreset.AMOLED
+        val effectiveIsLight = preset.isLight && !useAmoled
         val bgHex = if (useAmoled) AMOLED_BG_HEX else preset.bgHex
         val surfaceHex = if (useAmoled) AMOLED_SURFACE_HEX else preset.surfaceHex
         val elevatedHex = if (useAmoled) AMOLED_ELEVATED_HEX else preset.elevatedHex
@@ -60,18 +70,64 @@ object ThemePaletteEngine {
             preset.accentHex
         }
         val secondaryHex = if (hasCustomAccent) {
-            blendTowardWhite(accentHex, 0.36f)
+            blendToward(accentHex, if (effectiveIsLight) 0xFF000000L else 0xFFFFFFFFL, 0.30f)
         } else {
             preset.secondaryHex
         }
+        val subtextHex = if (useAmoled && preset.isLight) 0xFFA2A2B5L else preset.subtextHex
         return ResolvedThemePalette(
             bgHex = bgHex,
             surfaceHex = surfaceHex,
             elevatedHex = elevatedHex,
             accentHex = accentHex,
             secondaryHex = secondaryHex,
-            subtextHex = preset.subtextHex,
-            onAccentHex = onColorHex(accentHex)
+            subtextHex = subtextHex,
+            onAccentHex = onColorHex(accentHex),
+            onBgHex = onColorHex(bgHex),
+            onSurfaceHex = onColorHex(surfaceHex),
+            isLight = effectiveIsLight
+        )
+    }
+
+    /**
+     * Encodes current theme settings into a compact copy/pasteable string, e.g.
+     * `YTMTHEME:MIDNIGHT_OCEAN:1:#38BDF8` or `YTMTHEME:PAPER_LIGHT:0:NONE`.
+     */
+    fun encodeThemeCode(
+        preset: AppThemePreset,
+        amoledOverlay: Boolean,
+        customAccentHex: Long
+    ): String {
+        val amoledFlag = if (amoledOverlay) "1" else "0"
+        val accentPart = if ((customAccentHex and 0x00FFFFFFL) != 0L) {
+            formatHexColor(customAccentHex)
+        } else {
+            "NONE"
+        }
+        return "$CODE_PREFIX:${preset.name}:$amoledFlag:$accentPart"
+    }
+
+    fun decodeThemeCode(raw: String): DecodedThemeCode? {
+        val parts = raw.trim().split(':')
+        if (parts.size != 4 || !parts[0].equals(CODE_PREFIX, ignoreCase = true)) return null
+        val preset = AppThemePreset.entries.firstOrNull {
+            it.name.equals(parts[1].trim(), ignoreCase = true)
+        } ?: return null
+        val amoled = when (parts[2].trim()) {
+            "1", "true" -> true
+            "0", "false" -> false
+            else -> return null
+        }
+        val accentRaw = parts[3].trim()
+        val customAccent = if (accentRaw.equals("NONE", ignoreCase = true) || accentRaw.isEmpty()) {
+            0L
+        } else {
+            parseHexColor(accentRaw) ?: return null
+        }
+        return DecodedThemeCode(
+            preset = preset,
+            amoledOverlay = amoled || preset == AppThemePreset.AMOLED,
+            customAccentHex = customAccent
         )
     }
 
@@ -126,15 +182,13 @@ object ThemePaletteEngine {
         return if (darkRatio >= lightRatio) INK_DARK_HEX else INK_LIGHT_HEX
     }
 
-    private fun blendTowardWhite(argb: Long, fraction: Float): Long {
+    private fun blendToward(argb: Long, targetArgb: Long, fraction: Float): Long {
         val f = fraction.coerceIn(0f, 1f)
-        fun mix(ch: Long): Long {
-            val c = (ch and 0xFFL).toFloat()
-            return (c + (255f - c) * f).toLong().coerceIn(0L, 255L)
+        fun mix(shift: Int): Long {
+            val a = ((argb shr shift) and 0xFFL).toFloat()
+            val b = ((targetArgb shr shift) and 0xFFL).toFloat()
+            return (a + (b - a) * f).toLong().coerceIn(0L, 255L)
         }
-        val r = mix(argb shr 16)
-        val g = mix(argb shr 8)
-        val b = mix(argb)
-        return 0xFF000000L or (r shl 16) or (g shl 8) or b
+        return 0xFF000000L or (mix(16) shl 16) or (mix(8) shl 8) or mix(0)
     }
 }

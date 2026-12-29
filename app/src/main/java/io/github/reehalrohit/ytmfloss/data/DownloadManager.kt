@@ -291,6 +291,26 @@ class DownloadManager private constructor(context: Context) {
         if (lrcFile.exists() && lrcFile.length() > 0L) lrcFile.readText() else null
     }.getOrNull()
 
+    fun hasOfflineLyrics(trackUrl: String): Boolean = runCatching {
+        val lrcFile = File(downloadsDir, "${sha256Hex(trackUrl).take(24)}.lrc")
+        lrcFile.exists() && lrcFile.length() > 0L
+    }.getOrDefault(false)
+
+    suspend fun backfillMissingLyrics(
+        tracks: List<TrackItem>,
+        onProgress: (done: Int, total: Int, cached: Int) -> Unit = { _, _, _ -> }
+    ): Int {
+        val missing = tracks.distinctBy { it.url }.filter { !hasOfflineLyrics(it.url) }
+        if (missing.isEmpty()) return 0
+        var cached = 0
+        missing.forEachIndexed { idx, track ->
+            cacheOfflineLyrics(track.url, track.title, track.artist)
+            if (hasOfflineLyrics(track.url)) cached++
+            onProgress(idx + 1, missing.size, cached)
+        }
+        return cached
+    }
+
     fun isOnUnmeteredNetwork(): Boolean {
         val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             ?: return true

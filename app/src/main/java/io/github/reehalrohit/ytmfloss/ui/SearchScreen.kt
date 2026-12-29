@@ -11,6 +11,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NorthWest
@@ -150,8 +151,84 @@ fun SearchScreen(
                     selectedBorderColor = Color(0xFFCC0FE0)
                 )
             )
+            FilterChip(
+                selected = state.searchFilter == 3,
+                onClick = { vm.selectSearchFilter(3) },
+                label = { Text("Offline", fontWeight = if (state.searchFilter == 3) FontWeight.Bold else FontWeight.Medium) },
+                leadingIcon = { Icon(Icons.Rounded.DownloadDone, null, modifier = Modifier.size(16.dp)) },
+                shape = RoundedCornerShape(12.dp),
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = YtmAccent,
+                    selectedLabelColor = YtmOnAccent,
+                    selectedLeadingIconColor = YtmOnAccent,
+                    containerColor = Color.White.copy(alpha = 0.07f),
+                    labelColor = Color.White
+                ),
+                border = FilterChipDefaults.filterChipBorder(
+                    enabled = true,
+                    selected = state.searchFilter == 3,
+                    borderColor = YtmHairline,
+                    selectedBorderColor = YtmAccent
+                )
+            )
         }
         Spacer(modifier = Modifier.height(10.dp))
+
+        if (state.searchFilter == 3) {
+            val localPool = androidx.compose.runtime.remember(state.downloads, state.likedTracks, state.recentTracks) {
+                (state.downloads.map { it.toTrackItem() } + state.likedTracks + state.recentTracks)
+                    .distinctBy { it.url }
+            }
+            val offlineMatches = androidx.compose.runtime.remember(localPool, state.query) {
+                io.github.reehalrohit.ytmfloss.data.LibraryFilter.filterTracks(localPool, state.query)
+            }
+            if (offlineMatches.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = Icons.Rounded.SearchOff,
+                            contentDescription = null,
+                            tint = YtmSubtext.copy(alpha = 0.45f),
+                            modifier = Modifier.size(56.dp)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = if (state.query.isBlank()) "Search downloads & liked tracks offline"
+                            else "No offline matches for \"${state.query}\"",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = YtmSubtext
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom = 20.dp)) {
+                    items(
+                        items = offlineMatches,
+                        key = { "off_${it.url}" },
+                        contentType = { "track_row" }
+                    ) { track ->
+                        val isCurrent = state.currentTrack?.url == track.url
+                        TrackListRow(
+                            track = track,
+                            isCurrent = isCurrent,
+                            isPlaying = isCurrent && state.isPlaying,
+                            isLiked = state.likedUrls.contains(track.url),
+                            isDownloaded = state.downloadedUrls.contains(track.url),
+                            downloadProgress = state.downloadingProgress[track.url],
+                            onToggleLike = { vm.toggleLike(track) },
+                            onMoreClick = { onTrackMore(track) },
+                            onPlayNext = { vm.playNextInQueue(track) },
+                            onAddToQueue = { vm.addToQueue(track) },
+                            onClick = {
+                                focusManager.clearFocus()
+                                vm.playTrack(track, offlineMatches)
+                            }
+                        )
+                    }
+                }
+            }
+            return@Column
+        }
 
         if (state.isSearching) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = YtmAccent)

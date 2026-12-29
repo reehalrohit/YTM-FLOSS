@@ -145,6 +145,95 @@ object BackupCodec {
     }
 
     /**
+     * Encodes a playlist as RFC-4180 CSV (`Title,Artist,URL,DurationSeconds,ThumbnailUrl`).
+     */
+    fun encodePlaylistCsv(tracks: List<TrackItem>): String = buildString {
+        appendLine("Title,Artist,URL,DurationSeconds,ThumbnailUrl")
+        tracks.forEach { t ->
+            appendLine(
+                listOf(
+                    escapeCsv(t.title),
+                    escapeCsv(t.artist),
+                    escapeCsv(t.url),
+                    t.durationSeconds.coerceAtLeast(0L).toString(),
+                    escapeCsv(t.thumbnailUrl.orEmpty())
+                ).joinToString(",")
+            )
+        }
+    }
+
+    /**
+     * Parses a CSV playlist exported by [encodePlaylistCsv] (or compatible 2+ column CSV with URL).
+     */
+    fun decodePlaylistCsv(rawCsv: String, fallbackName: String = "Imported Playlist"): LibraryBackup {
+        val lines = rawCsv.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+        if (lines.isEmpty()) return LibraryBackup()
+        val startIdx = if (lines.first().lowercase().startsWith("title,")) 1 else 0
+        val tracks = buildList {
+            for (i in startIdx until lines.size) {
+                val cols = parseCsvRow(lines[i])
+                if (cols.size < 3) continue
+                val title = cols[0].trim()
+                val artist = cols[1].trim()
+                val url = cols[2].trim()
+                if (title.isEmpty() || url.isEmpty()) continue
+                val dur = cols.getOrNull(3)?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+                val thumb = cols.getOrNull(4)?.trim()?.ifBlank { null }
+                add(
+                    TrackItem(
+                        title = title,
+                        artist = artist.ifBlank { "Unknown Artist" },
+                        url = url,
+                        thumbnailUrl = thumb,
+                        durationSeconds = dur
+                    )
+                )
+            }
+        }
+        return if (tracks.isEmpty()) LibraryBackup()
+        else LibraryBackup(playlists = listOf(BackupPlaylist(name = fallbackName.ifBlank { "Imported Playlist" }, tracks = tracks)))
+    }
+
+    private fun escapeCsv(value: String): String {
+        val needsQuotes = value.any { it == ',' || it == '"' || it == '\n' || it == '\r' }
+        return if (needsQuotes) "\"${value.replace("\"", "\"\"")}\"" else value
+    }
+
+    private fun parseCsvRow(line: String): List<String> {
+        val out = mutableListOf<String>()
+        val sb = StringBuilder()
+        var inQuotes = false
+        var i = 0
+        while (i < line.length) {
+            val ch = line[i]
+            if (inQuotes) {
+                if (ch == '"') {
+                    if (i + 1 < line.length && line[i + 1] == '"') {
+                        sb.append('"')
+                        i++
+                    } else {
+                        inQuotes = false
+                    }
+                } else {
+                    sb.append(ch)
+                }
+            } else {
+                when (ch) {
+                    '"' -> inQuotes = true
+                    ',' -> {
+                        out.add(sb.toString())
+                        sb.clear()
+                    }
+                    else -> sb.append(ch)
+                }
+            }
+            i++
+        }
+        out.add(sb.toString())
+        return out
+    }
+
+    /**
      * Parses either a full backup JSON or a single exported playlist JSON into a [LibraryBackup].
      */
     fun decode(rawJson: String): LibraryBackup {

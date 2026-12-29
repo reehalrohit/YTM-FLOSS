@@ -39,11 +39,23 @@ object PlaylistTools {
      * YouTube URLs (e.g. music.youtube.com vs youtu.be or identical title+artist).
      */
     fun duplicateKey(track: TrackItem): String {
+        val cleanTitle = track.title
+            .lowercase(Locale.US)
+            .replace(Regex("\\[[^\\]]*]|\\([^)]*\\)"), " ")
+            .replace(Regex("\\b(official|audio|video|music|lyrics?|lyric|visualizer|hd|4k|feat\\.?|ft\\.?)\\b"), " ")
+            .replace(Regex("[^a-z0-9\\s]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        val cleanArtist = track.artist
+            .lowercase(Locale.US)
+            .replace(Regex("\\s*-\\s*topic$"), "")
+            .replace(Regex("[^a-z0-9\\s]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        if (cleanTitle.isNotEmpty() && cleanArtist.isNotEmpty()) return "ta:$cleanTitle|$cleanArtist"
         val videoId = YtAccountStore.extractVideoIdFromUrl(track.url)
         if (!videoId.isNullOrBlank()) return "id:$videoId"
-        val cleanTitle = track.title.trim().lowercase(Locale.US)
-        val cleanArtist = track.artist.trim().lowercase(Locale.US)
-        return if (cleanTitle.isNotEmpty()) "ta:$cleanTitle|$cleanArtist" else "url:${track.url.trim()}"
+        return if (cleanTitle.isNotEmpty()) "t:$cleanTitle" else "url:${track.url.trim()}"
     }
 
     fun countDuplicates(tracks: List<TrackItem>): Int =

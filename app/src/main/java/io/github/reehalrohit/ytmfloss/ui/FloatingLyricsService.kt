@@ -19,9 +19,11 @@ import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
 import io.github.reehalrohit.ytmfloss.MainActivity
+import io.github.reehalrohit.ytmfloss.data.DownloadManager
 import io.github.reehalrohit.ytmfloss.data.LyricsExtrasStore
 import io.github.reehalrohit.ytmfloss.data.LyricsRepository
 import io.github.reehalrohit.ytmfloss.data.LyricsResult
+import io.github.reehalrohit.ytmfloss.data.SettingsStore
 import io.github.reehalrohit.ytmfloss.player.PlaybackStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -32,6 +34,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Opt-in floating lyrics overlay bubble inspired by Yigder/Prism.
@@ -47,6 +50,8 @@ class FloatingLyricsService : Service() {
     private var trackTitleText: TextView? = null
     private var currentLyrics: LyricsResult = LyricsResult()
     private var currentTrackUrl: String = ""
+    private var currentTrackTitle: String = ""
+    private var currentOffsetMs: Long = 0L
     private var fetchJob: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -84,6 +89,15 @@ class FloatingLyricsService : Service() {
             y = 180
         }
 
+        val settings = SettingsStore.getInstance(this).settings.value
+        val palette = ThemePaletteEngine.resolve(
+            preset = settings.effectiveThemePreset(),
+            amoledOverlay = settings.amoledTheme,
+            customAccentHex = settings.customAccentHex
+        )
+        val accentRgb = (palette.accentHex and 0x00FFFFFFL).toInt()
+        val strokeColor = Color.argb(135, (accentRgb shr 16) and 0xFF, (accentRgb shr 8) and 0xFF, accentRgb and 0xFF)
+
         val density = resources.displayMetrics.density
         val padH = (16 * density).toInt()
         val padV = (10 * density).toInt()
@@ -93,9 +107,9 @@ class FloatingLyricsService : Service() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(padH, padV, (12 * density).toInt(), padV)
             background = GradientDrawable().apply {
-                setColor(Color.argb(228, 18, 18, 28))
+                setColor(Color.argb(232, 16, 16, 24))
                 cornerRadius = 28 * density
-                setStroke((1 * density).toInt(), Color.argb(90, 255, 46, 85))
+                setStroke((1.2f * density).toInt().coerceAtLeast(1), strokeColor)
             }
         }
 
@@ -192,6 +206,8 @@ class FloatingLyricsService : Service() {
                 .collect { track ->
                     if (track == null) {
                         currentTrackUrl = ""
+                        currentTrackTitle = ""
+                        currentOffsetMs = 0L
                         currentLyrics = LyricsResult()
                         lyricText?.text = "♪ Waiting for playback…"
                         trackTitleText?.text = "YTM Floss"
@@ -199,14 +215,36 @@ class FloatingLyricsService : Service() {
                     }
                     if (track.url != currentTrackUrl) {
                         currentTrackUrl = track.url
+                        currentTrackTitle = track.title
                         trackTitleText?.text = "${track.title} • ${track.artist}"
                         lyricText?.text = "Loading lyrics…"
                         fetchJob?.cancel()
                         fetchJob = scope.launch {
-                            val custom = LyricsExtrasStore.getInstance(this@FloatingLyricsService)
-                                .getCustomLyrics(track.url)
-                            val fetched = custom ?: lyricsRepo.fetchLyrics(track.title, track.artist)
+                            val extras = LyricsExtrasStore.getInstance(this@FloatingLyricsService)
+                            val savedOffset = withContext(Dispatchers.IO) { extras.getOffsetMs(track.url) }
+                            val fetched = withContext(Dispatchers.IO) {
+                                val custom = extras.getCustomLyrics(track.url)
+                                if (custom != null && !custom.isEmpty) return@withContext custom
+
+                                val offlineRaw = runCatching {
+                                    DownloadManager.getInstance(this@FloatingLyricsService).readOfflineLyrics(track.url)
+                                }.getOrNull()
+                                val offlineParsed = offlineRaw?.takeIf { it.isNotBlank() }?.let { raw ->
+                                    val synced = LyricsRepository.parseLrc(raw)
+                                    if (synced.isNotEmpty()) LyricsResult(syncedLines = synced, source = "Offline")
+                                    else LyricsResult(plainLyrics = raw.trim(), source = "Offline")
+                                }
+                                if (offlineParsed != null && offlineParsed.syncedLines.isNotEmpty()) {
+                                    return@withContext offlineParsed
+                                }
+
+                                val remote = runCatching {
+                                    lyricsRepo.fetchLyrics(track.title, track.artist)
+                                }.getOrDefault(LyricsResult())
+                                if (!remote.isEmpty) remote else (offlineParsed ?: LyricsResult())
+                            }
                             if (track.url == currentTrackUrl) {
+                                currentOffsetMs = savedOffset
                                 currentLyrics = fetched
                                 if (fetched.syncedLines.isEmpty()) {
                                     lyricText?.text = "♪ ${track.title}"
@@ -217,17 +255,35 @@ class FloatingLyricsService : Service() {
                 }
         }
         scope.launch {
+            var lastOffsetCheckMs = 0L
             while (true) {
                 val lines = currentLyrics.syncedLines
                 if (lines.isNotEmpty() && currentTrackUrl.isNotBlank()) {
-                    val offset = LyricsExtrasStore.getInstance(this@FloatingLyricsService).getOffsetMs(currentTrackUrl)
-                    val pos = PlaybackStore.position.value.positionMs + offset
-                    val idx = lines.indexOfLast { it.timeMs <= pos }
-                    if (idx >= 0) {
-                        lyricText?.text = lines[idx].text
+                    val now = System.currentTimeMillis()
+                    if (now - lastOffsetCheckMs > 1_500L) {
+                        lastOffsetCheckMs = now
+                        currentOffsetMs = LyricsExtrasStore.getInstance(this@FloatingLyricsService)
+                            .getOffsetMs(currentTrackUrl)
+                    }
+                    val posSnap = PlaybackStore.position.value
+                    val durMs = if (posSnap.durationMs > 0L) posSnap.durationMs
+                    else (PlaybackStore.state.value.currentDetails?.durationSeconds ?: 0L) * 1000L
+                    val effectivePos = LockScreenLyricsSync.effectivePositionMs(posSnap.positionMs, currentOffsetMs)
+                    val display = when {
+                        LockScreenLyricsSync.isLikelyMismatched(lines, durMs, currentTrackTitle) ->
+                            "♪ $currentTrackTitle"
+                        LockScreenLyricsSync.isPastFinalLyric(lines, effectivePos) ->
+                            "♪ Instrumental outro"
+                        else -> {
+                            val idx = findActiveLyricIndex(lines, effectivePos, lookaheadMs = 200L)
+                            if (idx >= 0) lines[idx].text else "♪"
+                        }
+                    }
+                    if (lyricText?.text?.toString() != display) {
+                        lyricText?.text = display
                     }
                 }
-                delay(250L)
+                delay(150L)
             }
         }
     }

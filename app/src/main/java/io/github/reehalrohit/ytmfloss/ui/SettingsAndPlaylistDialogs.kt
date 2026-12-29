@@ -1085,6 +1085,7 @@ fun ExportPlaylistFormatDialog(
     playlistName: String,
     onExportJson: () -> Unit,
     onExportM3u: () -> Unit,
+    onExportCsv: () -> Unit = {},
     onShareText: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1121,6 +1122,15 @@ fun ExportPlaylistFormatDialog(
                     onClick = {
                         onDismiss()
                         onExportM3u()
+                    }
+                )
+                ExportFormatOption(
+                    icon = Icons.Rounded.TableChart,
+                    title = "CSV Spreadsheet (.csv)",
+                    subtitle = "Excel / Sheets friendly Title, Artist, URL table",
+                    onClick = {
+                        onDismiss()
+                        onExportCsv()
                     }
                 )
                 ExportFormatOption(
