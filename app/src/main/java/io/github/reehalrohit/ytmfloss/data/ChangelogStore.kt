@@ -16,8 +16,14 @@ object ChangelogData {
 
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
-            versionLabel = "v1.9.5",
+            versionLabel = "v1.9.6",
             tagLabel = "Latest",
+            changes = listOf(
+                "Stability improvements and minor bug fixes."
+            )
+        ),
+        ChangelogRelease(
+            versionLabel = "v1.9.5",
             changes = listOf(
                 "Mandatory update: app access requires v1.9.5 or newer.",
                 "Hardened mandatory update gate to persist required updates across offline restarts and block playback/shortcuts while outdated."

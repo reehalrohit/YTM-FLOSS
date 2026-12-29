@@ -775,6 +775,9 @@ fun DesktopChangelogDialog(
     onDismiss: () -> Unit
 ) {
     val notes = listOf(
+        "Desktop v1.9.6" to listOf(
+            "Stability improvements and minor bug fixes."
+        ),
         "Desktop v1.9.5" to listOf(
             "Mandatory update: app access requires v1.9.5 or newer.",
             "Hardened mandatory update gate to persist required updates across offline restarts and block playback/shortcuts while outdated."
