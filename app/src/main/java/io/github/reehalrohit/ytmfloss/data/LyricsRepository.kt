@@ -34,9 +34,9 @@ class LyricsRepository(
 ) {
 
     private val client: OkHttpClient = baseClient.newBuilder()
-        .connectTimeout(6, TimeUnit.SECONDS)
-        .readTimeout(8, TimeUnit.SECONDS)
-        .callTimeout(10, TimeUnit.SECONDS)
+        .connectTimeout(4, TimeUnit.SECONDS)
+        .readTimeout(5, TimeUnit.SECONDS)
+        .callTimeout(6, TimeUnit.SECONDS)
         .build()
 
     suspend fun fetchLyrics(title: String, artist: String): LyricsResult =
@@ -47,8 +47,8 @@ class LyricsRepository(
             val exact = fetchExact(cleanTitle, cleanArtist)
             if (exact != null && exact.syncedLines.isNotEmpty()) return@withContext exact
 
-            val lrclibSearch = fetchSearch("$cleanTitle $cleanArtist")
-                ?: fetchSearch(cleanTitle)
+            val lrclibSearch = fetchSearch("$cleanTitle $cleanArtist", title)
+                ?: fetchSearch(cleanTitle, title)
             if (lrclibSearch != null && lrclibSearch.syncedLines.isNotEmpty()) {
                 return@withContext lrclibSearch
             }
@@ -102,7 +102,7 @@ class LyricsRepository(
         }
     }
 
-    private suspend fun fetchSearch(query: String): LyricsResult? {
+    private suspend fun fetchSearch(query: String, requestedTitle: String = query): LyricsResult? {
         if (query.isBlank()) return null
         val url = "https://lrclib.net/api/search".toHttpUrl().newBuilder()
             .addQueryParameter("q", query.trim())
@@ -115,14 +115,7 @@ class LyricsRepository(
 
         val body = executeCancellable(request) ?: return null
         return try {
-            val array = JSONArray(body)
-            var plainFallback: LyricsResult? = null
-            for (i in 0 until array.length()) {
-                val parsed = parseJsonRecord(array.getJSONObject(i))
-                if (parsed.syncedLines.isNotEmpty()) return parsed
-                if (plainFallback == null && !parsed.isEmpty) plainFallback = parsed
-            }
-            plainFallback
+            selectBestLrclibCandidate(JSONArray(body), requestedTitle)
         } catch (ce: CancellationException) {
             throw ce
         } catch (_: Throwable) {
@@ -262,13 +255,6 @@ class LyricsRepository(
             })
         }
 
-    private fun parseJsonRecord(obj: JSONObject): LyricsResult {
-        val syncedRaw = obj.optString("syncedLyrics", "").takeIf { it.isNotBlank() && it != "null" }
-        val plainRaw = obj.optString("plainLyrics", "").takeIf { it.isNotBlank() && it != "null" }
-        val synced = syncedRaw?.let(::parseLrc).orEmpty()
-        return LyricsResult(syncedLines = synced, plainLyrics = plainRaw, source = "LRCLIB")
-    }
-
     companion object {
         private const val USER_AGENT = "YTM-Floss/1.0 (https://github.com/reehalrohit/YTM-FLOSS)"
         private val LRC_TAG_REGEX = Regex("\\[(\\d{1,2}):(\\d{2})(?:\\.(\\d{1,3}))?\\]")
@@ -281,6 +267,52 @@ class LyricsRepository(
         private val ARTIST_NOISE_REGEX = Regex("(?i)\\b(vevo|official)\\b|(?-i:VEVO)$")
         private val TRAILING_MUSIC_REGEX = Regex("(?i)\\s+music$")
         private val WHITESPACE_REGEX = Regex("\\s+")
+        private val VERSION_QUALIFIERS_REGEX =
+            Regex("(?i)\\b(remix|live|acoustic|slowed|reverb|sped\\s+up|instrumental|karaoke|cover|unplugged)\\b")
+
+        private fun extractVersionQualifiers(rawTitle: String): Set<String> =
+            VERSION_QUALIFIERS_REGEX.findAll(rawTitle)
+                .map { it.value.lowercase().replace(WHITESPACE_REGEX, " ") }
+                .toSet()
+
+        private fun parseJsonRecord(obj: JSONObject): LyricsResult {
+            val syncedRaw = obj.optString("syncedLyrics", "").takeIf { it.isNotBlank() && it != "null" }
+            val plainRaw = obj.optString("plainLyrics", "").takeIf { it.isNotBlank() && it != "null" }
+            val synced = syncedRaw?.let(::parseLrc).orEmpty()
+            return LyricsResult(syncedLines = synced, plainLyrics = plainRaw, source = "LRCLIB")
+        }
+
+        internal fun selectBestLrclibCandidate(array: JSONArray, requestedTitle: String): LyricsResult? {
+            val wantedQualifiers = extractVersionQualifiers(requestedTitle)
+            var bestSynced: LyricsResult? = null
+            var bestSyncedScore = Int.MIN_VALUE
+            var bestPlain: LyricsResult? = null
+            var bestPlainScore = Int.MIN_VALUE
+
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val parsed = parseJsonRecord(obj)
+                if (parsed.isEmpty) continue
+
+                val candTitle = obj.optString("trackName", obj.optString("name", ""))
+                val candQualifiers = extractVersionQualifiers(candTitle)
+                val exactQualifierMatch = candQualifiers == wantedQualifiers
+                val sharedQualifiers = wantedQualifiers.intersect(candQualifiers).size
+                val mismatchedQualifiers = (wantedQualifiers - candQualifiers).size + (candQualifiers - wantedQualifiers).size
+                val score = (if (exactQualifierMatch) 10 else 0) + (sharedQualifiers * 4) - (mismatchedQualifiers * 5)
+
+                if (parsed.syncedLines.isNotEmpty()) {
+                    if (score > bestSyncedScore) {
+                        bestSyncedScore = score
+                        bestSynced = parsed
+                    }
+                } else if (score > bestPlainScore) {
+                    bestPlainScore = score
+                    bestPlain = parsed
+                }
+            }
+            return bestSynced ?: bestPlain
+        }
 
         internal fun parseLrc(lrc: String): List<LyricLine> {
             val lines = mutableListOf<LyricLine>()

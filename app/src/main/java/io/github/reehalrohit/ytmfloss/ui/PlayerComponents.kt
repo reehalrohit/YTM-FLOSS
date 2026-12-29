@@ -3,12 +3,20 @@ package io.github.reehalrohit.ytmfloss.ui
 import android.content.Intent
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode as AnimRepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -588,25 +596,68 @@ fun FullScreenPlayer(
                 .then(if (supportsNativeBlur) Modifier.blur(36.dp) else Modifier)
                 .alpha(if (supportsNativeBlur) 0.40f else 0.16f)
         )
-        // Layered radial + vertical ambient mesh glow
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.radialGradient(
-                        0f to accentColor.copy(alpha = 0.28f),
-                        0.75f to Color.Transparent
-                    )
+        // Layered slowly drifting dual-orb mesh glow (paused when stopped or in AMOLED mode)
+        val animateMesh = state.isPlaying && !state.settings.amoledTheme
+        val driftPhase = if (animateMesh) {
+            val meshTransition = rememberInfiniteTransition(label = "meshDrift")
+            meshTransition.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 14_000, easing = LinearEasing),
+                    repeatMode = AnimRepeatMode.Reverse
+                ),
+                label = "meshPhase"
+            ).value
+        } else {
+            0.35f
+        }
+        val secondaryOrbColor = remember(accentColor) {
+            Color(
+                red = (accentColor.red * 0.72f + 0.14f).coerceIn(0f, 1f),
+                green = (accentColor.green * 0.58f + 0.08f).coerceIn(0f, 1f),
+                blue = (accentColor.blue * 0.85f + 0.22f).coerceIn(0f, 1f),
+                alpha = 0.22f
+            )
+        }
+        if (!state.settings.amoledTheme) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val primaryCenter = Offset(
+                    x = size.width * (0.22f + 0.52f * driftPhase),
+                    y = size.height * (0.18f + 0.14f * driftPhase)
                 )
-        )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(accentColor.copy(alpha = 0.30f), Color.Transparent),
+                        center = primaryCenter,
+                        radius = size.maxDimension * 0.62f
+                    ),
+                    center = primaryCenter,
+                    radius = size.maxDimension * 0.62f
+                )
+                val secondaryCenter = Offset(
+                    x = size.width * (0.82f - 0.50f * driftPhase),
+                    y = size.height * (0.58f - 0.18f * driftPhase)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(secondaryOrbColor, Color.Transparent),
+                        center = secondaryCenter,
+                        radius = size.maxDimension * 0.55f
+                    ),
+                    center = secondaryCenter,
+                    radius = size.maxDimension * 0.55f
+                )
+            }
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            accentColor.copy(alpha = if (supportsNativeBlur) 0.18f else 0.14f),
-                            YtmBg.copy(alpha = if (supportsNativeBlur) 0.78f else 0.88f),
+                            accentColor.copy(alpha = if (supportsNativeBlur) 0.16f else 0.12f),
+                            YtmBg.copy(alpha = if (supportsNativeBlur) 0.74f else 0.86f),
                             YtmBg
                         )
                     )
