@@ -293,6 +293,7 @@ internal fun PlayerLowerSheet(
                         accentColor = accentColor,
                         offsetMs = state.lyricsOffsetMs,
                         romanize = state.settings.romanizeLyrics,
+                        trackDurationMs = position.durationMs,
                         onAdjustOffset = vm::adjustLyricsOffset,
                         onResetOffset = vm::resetLyricsOffset,
                         onOpenEditLyrics = onOpenEditLyrics

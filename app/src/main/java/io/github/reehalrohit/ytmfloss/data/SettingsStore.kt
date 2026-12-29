@@ -27,7 +27,8 @@ enum class ThemeCategory(val label: String) {
     ALL("All"),
     DARK("Dark"),
     VIBRANT("Vibrant"),
-    SOFT("Soft")
+    SOFT("Soft"),
+    LIGHT("Light")
 }
 
 enum class AppThemePreset(
@@ -39,7 +40,8 @@ enum class AppThemePreset(
     val accentHex: Long,
     val secondaryHex: Long,
     val subtextHex: Long,
-    val category: ThemeCategory = ThemeCategory.DARK
+    val category: ThemeCategory = ThemeCategory.DARK,
+    val isLight: Boolean = false
 ) {
     OBSIDIAN(
         label = "Obsidian Glass",
@@ -194,6 +196,30 @@ enum class AppThemePreset(
         secondaryHex = 0xFFF9A8D4,
         subtextHex = 0xFFD8BFD9,
         category = ThemeCategory.SOFT
+    ),
+    PAPER_LIGHT(
+        label = "Paper Light",
+        subtitle = "Crisp daylight white & cobalt blue",
+        bgHex = 0xFFF8FAFC,
+        surfaceHex = 0xFFFFFFFF,
+        elevatedHex = 0xFFEFF2F7,
+        accentHex = 0xFF2563EB,
+        secondaryHex = 0xFF3B82F6,
+        subtextHex = 0xFF475569,
+        category = ThemeCategory.LIGHT,
+        isLight = true
+    ),
+    WARM_CREAM(
+        label = "Warm Cream",
+        subtitle = "Soft ivory & terracotta amber",
+        bgHex = 0xFFFAF6F0,
+        surfaceHex = 0xFFFFFFFF,
+        elevatedHex = 0xFFF2ECE2,
+        accentHex = 0xFFC2410C,
+        secondaryHex = 0xFFEA580C,
+        subtextHex = 0xFF57534E,
+        category = ThemeCategory.LIGHT,
+        isLight = true
     );
 
     companion object {

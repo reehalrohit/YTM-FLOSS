@@ -551,6 +551,8 @@ fun LibraryScreen(
                             }
                             if (filteredDownloads.isNotEmpty()) {
                                 item(key = "dl_summary_header") {
+                                    var isBackfillingLyrics by remember { mutableStateOf(false) }
+                                    var lyricsStatus by remember { mutableStateOf<String?>(null) }
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -558,18 +560,43 @@ fun LibraryScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = stringResource(
+                                            text = lyricsStatus ?: stringResource(
                                                 R.string.downloads_storage_fmt,
                                                 DownloadManager.formatBytes(totalBytes)
                                             ),
                                             style = MaterialTheme.typography.labelMedium,
-                                            color = YtmSubtext,
-                                            modifier = Modifier.weight(1f)
+                                            color = if (lyricsStatus != null) YtmAccent else YtmSubtext,
+                                            modifier = Modifier.weight(1f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
+                                        TextButton(
+                                            enabled = !isBackfillingLyrics,
+                                            onClick = {
+                                                isBackfillingLyrics = true
+                                                scope.launch {
+                                                    val dm = DownloadManager.getInstance(context)
+                                                    val allTracks = state.downloads.map { it.toTrackItem() }
+                                                    val added = dm.backfillMissingLyrics(allTracks) { done, total, cached ->
+                                                        lyricsStatus = "Lyrics $done/$total ($cached saved)"
+                                                    }
+                                                    isBackfillingLyrics = false
+                                                    lyricsStatus = if (added > 0) "Saved $added lyric file(s)" else "All lyrics already cached"
+                                                }
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                        ) {
+                                            Text(
+                                                if (isBackfillingLyrics) "Caching…" else "Fetch Lyrics",
+                                                color = YtmSubtext,
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
+                                        }
                                         TextButton(
                                             onClick = {
                                                 offlineTracks.firstOrNull()?.let { vm.playTrack(it, offlineTracks) }
-                                            }
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                                         ) {
                                             Icon(Icons.Rounded.PlayArrow, null, tint = YtmAccent, modifier = Modifier.size(18.dp))
                                             Spacer(modifier = Modifier.width(4.dp))

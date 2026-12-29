@@ -16,8 +16,17 @@ object ChangelogData {
 
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
-            versionLabel = "v1.9.16",
+            versionLabel = "v1.9.17",
             tagLabel = "Latest",
+            changes = listOf(
+                "Theme Studio Wave 2: added Paper Light & Warm Cream light themes with automatic dark/light status bar icons, smooth animated theme transitions, and shareable YTMTHEME codes.",
+                "Lyrics Sync Parity: upgraded Floating Lyrics overlay and full-screen Lyrics pane with offline .lrc fallback, full-album mismatch guard, instrumental outro indicator, and dynamic accent border.",
+                "Widget & Playback Upgrades: theme-tinted home screen widget with Like toggle & live offline lyric preview, per-track speed/pitch & long-track resume memory, and bulk Fetch Lyrics backfill in Downloads.",
+                "Library & Search Upgrades: added Offline instant search mode in Search, improved title+artist duplicate detection across different URLs, and CSV spreadsheet playlist export/import."
+            )
+        ),
+        ChangelogRelease(
+            versionLabel = "v1.9.16",
             changes = listOf(
                 "Redesigned Theme Studio (Android & Desktop) with category filters (All / Dark / Vibrant / Soft), mini-UI swatch preview cards, and live preview without closing the picker.",
                 "Added 6 new balanced theme presets: Midnight Ocean, Emerald Forest, Nord Slate, Sunset Amber, Cyber Cyan, and Royal Gold (14 themes total).",

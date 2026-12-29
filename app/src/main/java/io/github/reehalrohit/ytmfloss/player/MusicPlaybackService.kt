@@ -734,6 +734,16 @@ class MusicPlaybackService : MediaLibraryService() {
             }
             MusicWidgetProvider.ACTION_NEXT -> playNext(autoAdvance = false)
             MusicWidgetProvider.ACTION_PREV -> playPrevious()
+            MusicWidgetProvider.ACTION_TOGGLE_LIKE -> {
+                val track = PlaybackStore.state.value.currentTrack
+                if (track != null) {
+                    serviceScope.launch {
+                        libraryStore.toggleLike(track)
+                        updateSessionCustomLayout()
+                        MusicWidgetProvider.updateAll(this@MusicPlaybackService)
+                    }
+                }
+            }
         }
         return super.onStartCommand(intent, flags, startId)
     }

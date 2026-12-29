@@ -118,23 +118,85 @@ val YtmAccent: Color
 val YtmOnAccent: Color
     get() = Color(activeResolvedPalette.onAccentHex)
 
+val YtmOnBg: Color
+    get() = Color(activeResolvedPalette.onBgHex)
+
+val YtmOnSurface: Color
+    get() = Color(activeResolvedPalette.onSurfaceHex)
+
+val YtmIsLight: Boolean
+    get() = activeResolvedPalette.isLight
+
 val YtmSecondaryAccent: Color
     get() = Color(activeResolvedPalette.secondaryHex)
 
 val YtmSubtext: Color
     get() = Color(activeResolvedPalette.subtextHex)
 
-fun activeColorScheme(): ColorScheme = darkColorScheme(
-    primary = YtmAccent,
-    onPrimary = YtmOnAccent,
-    secondary = YtmSecondaryAccent,
-    background = YtmBg,
-    onBackground = Color.White,
-    surface = YtmSurface,
-    onSurface = Color.White,
-    surfaceVariant = YtmSurfaceElevated,
-    onSurfaceVariant = YtmSubtext
-)
+fun activeColorScheme(): ColorScheme = if (YtmIsLight) {
+    lightColorScheme(
+        primary = YtmAccent,
+        onPrimary = YtmOnAccent,
+        secondary = YtmSecondaryAccent,
+        background = YtmBg,
+        onBackground = YtmOnBg,
+        surface = YtmSurface,
+        onSurface = YtmOnSurface,
+        surfaceVariant = YtmSurfaceElevated,
+        onSurfaceVariant = YtmSubtext
+    )
+} else {
+    darkColorScheme(
+        primary = YtmAccent,
+        onPrimary = YtmOnAccent,
+        secondary = YtmSecondaryAccent,
+        background = YtmBg,
+        onBackground = YtmOnBg,
+        surface = YtmSurface,
+        onSurface = YtmOnSurface,
+        surfaceVariant = YtmSurfaceElevated,
+        onSurfaceVariant = YtmSubtext
+    )
+}
+
+@Composable
+fun rememberAnimatedColorScheme(): ColorScheme {
+    val animSpec = remember { tween<Color>(durationMillis = 240) }
+    val primary by animateColorAsState(YtmAccent, animationSpec = animSpec, label = "schemePrimary")
+    val onPrimary by animateColorAsState(YtmOnAccent, animationSpec = animSpec, label = "schemeOnPrimary")
+    val secondary by animateColorAsState(YtmSecondaryAccent, animationSpec = animSpec, label = "schemeSecondary")
+    val background by animateColorAsState(YtmBg, animationSpec = animSpec, label = "schemeBg")
+    val onBackground by animateColorAsState(YtmOnBg, animationSpec = animSpec, label = "schemeOnBg")
+    val surface by animateColorAsState(YtmSurface, animationSpec = animSpec, label = "schemeSurface")
+    val onSurface by animateColorAsState(YtmOnSurface, animationSpec = animSpec, label = "schemeOnSurface")
+    val surfaceVariant by animateColorAsState(YtmSurfaceElevated, animationSpec = animSpec, label = "schemeSurfaceVar")
+    val onSurfaceVariant by animateColorAsState(YtmSubtext, animationSpec = animSpec, label = "schemeOnSurfaceVar")
+    return if (YtmIsLight) {
+        lightColorScheme(
+            primary = primary,
+            onPrimary = onPrimary,
+            secondary = secondary,
+            background = background,
+            onBackground = onBackground,
+            surface = surface,
+            onSurface = onSurface,
+            surfaceVariant = surfaceVariant,
+            onSurfaceVariant = onSurfaceVariant
+        )
+    } else {
+        darkColorScheme(
+            primary = primary,
+            onPrimary = onPrimary,
+            secondary = secondary,
+            background = background,
+            onBackground = onBackground,
+            surface = surface,
+            onSurface = onSurface,
+            surfaceVariant = surfaceVariant,
+            onSurfaceVariant = onSurfaceVariant
+        )
+    }
+}
 
 val YtmDarkScheme = darkColorScheme(
     primary = Color(0xFFFF2E55),

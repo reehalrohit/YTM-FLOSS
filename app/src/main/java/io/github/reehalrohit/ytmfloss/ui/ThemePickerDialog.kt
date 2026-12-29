@@ -1,5 +1,6 @@
 package io.github.reehalrohit.ytmfloss.ui
 
+import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -13,8 +14,10 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -24,6 +27,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -34,9 +40,9 @@ import io.github.reehalrohit.ytmfloss.data.AppThemePreset
 import io.github.reehalrohit.ytmfloss.data.ThemeCategory
 
 /**
- * Visual theme studio dialog with category filters, live mini-UI swatch cards,
- * independent pure-black AMOLED overlay toggle, and custom accent color picker.
- * Selections apply live without closing the dialog so users can preview freely.
+ * Visual theme studio dialog with category filters (incl. Light), live mini-UI swatch cards,
+ * independent pure-black AMOLED overlay toggle, custom accent color picker, and shareable
+ * theme code export/import. Selections apply live without closing the dialog.
  */
 @Composable
 fun ThemePickerDialog(
@@ -48,6 +54,9 @@ fun ThemePickerDialog(
     onSelectCustomAccent: (Long) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+    @Suppress("DEPRECATION")
+    val clipboard = LocalClipboardManager.current
     var selectedCategory by remember { mutableStateOf(ThemeCategory.ALL) }
     var hexInput by remember(customAccentHex) {
         mutableStateOf(
@@ -57,6 +66,8 @@ fun ThemePickerDialog(
         )
     }
     var hexError by remember { mutableStateOf(false) }
+    var codeInput by remember { mutableStateOf("") }
+    var codeError by remember { mutableStateOf(false) }
 
     val filteredPresets = remember(selectedCategory) {
         if (selectedCategory == ThemeCategory.ALL) AppThemePreset.entries
@@ -66,6 +77,8 @@ fun ThemePickerDialog(
     val containerBg by animateColorAsState(targetValue = YtmSurfaceElevated, label = "pickerBg")
     val accent by animateColorAsState(targetValue = YtmAccent, label = "pickerAccent")
     val onAccent by animateColorAsState(targetValue = YtmOnAccent, label = "pickerOnAccent")
+    val onSurface by animateColorAsState(targetValue = YtmOnSurface, label = "pickerOnSurface")
+    val outlineColor = onSurface.copy(alpha = if (YtmIsLight) 0.16f else 0.12f)
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -74,15 +87,16 @@ fun ThemePickerDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 24.dp)
-                .heightIn(max = 680.dp),
+                .padding(horizontal = 16.dp, vertical = 20.dp)
+                .heightIn(max = 720.dp),
             shape = RoundedCornerShape(24.dp),
             color = containerBg,
-            border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.12f))
+            border = BorderStroke(0.75.dp, outlineColor)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -97,7 +111,7 @@ fun ThemePickerDialog(
                             text = "App Theme",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = onSurface
                         )
                         Text(
                             text = "Tap any theme to preview live",
@@ -111,6 +125,7 @@ fun ThemePickerDialog(
                             onToggleAmoled(false)
                             onSelectCustomAccent(0L)
                             hexError = false
+                            codeError = false
                         }
                     ) {
                         Icon(
@@ -138,17 +153,14 @@ fun ThemePickerDialog(
                         Surface(
                             color = if (active) accent else YtmSurface,
                             shape = RoundedCornerShape(50),
-                            border = BorderStroke(
-                                0.75.dp,
-                                if (active) accent else Color.White.copy(alpha = 0.12f)
-                            ),
+                            border = BorderStroke(0.75.dp, if (active) accent else outlineColor),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))
                                 .clickable { selectedCategory = category }
                         ) {
                             Text(
                                 text = "${category.label} ($chipCount)",
-                                color = if (active) onAccent else Color.White.copy(alpha = 0.85f),
+                                color = if (active) onAccent else onSurface.copy(alpha = 0.85f),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                 modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp)
@@ -162,8 +174,7 @@ fun ThemePickerDialog(
                     columns = GridCells.Fixed(2),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f, fill = false)
-                        .heightIn(min = 180.dp, max = 330.dp),
+                        .heightIn(min = 180.dp, max = 280.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -182,7 +193,7 @@ fun ThemePickerDialog(
                     }
                 }
 
-                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                HorizontalDivider(color = outlineColor)
 
                 // Independent AMOLED True Black overlay toggle
                 Row(
@@ -206,7 +217,7 @@ fun ThemePickerDialog(
                             text = "AMOLED True Black Overlay",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color.White
+                            color = onSurface
                         )
                         Text(
                             text = "Pure #000000 background while keeping your accent",
@@ -237,7 +248,7 @@ fun ThemePickerDialog(
                             text = "Custom Accent",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color.White
+                            color = onSurface
                         )
                         if ((customAccentHex and 0x00FFFFFFL) != 0L) {
                             Text(
@@ -270,8 +281,8 @@ fun ThemePickerDialog(
                                     .clip(CircleShape)
                                     .background(Color(dotHex))
                                     .then(
-                                        if (isSelected) Modifier.border(2.dp, Color.White, CircleShape)
-                                        else Modifier.border(0.75.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+                                        if (isSelected) Modifier.border(2.dp, onSurface, CircleShape)
+                                        else Modifier.border(0.75.dp, outlineColor, CircleShape)
                                     )
                                     .clickable {
                                         onSelectCustomAccent(dotHex)
@@ -308,9 +319,9 @@ fun ThemePickerDialog(
                             label = { Text("Hex color", fontSize = 11.sp) },
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = accent,
-                                unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color.White,
+                                unfocusedBorderColor = outlineColor,
+                                focusedTextColor = onSurface,
+                                unfocusedTextColor = onSurface,
                                 focusedLabelColor = accent,
                                 unfocusedLabelColor = YtmSubtext
                             ),
@@ -338,6 +349,88 @@ fun ThemePickerDialog(
                     if (hexError) {
                         Text(
                             text = "Enter a valid 6-digit hex color like #38BDF8",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = outlineColor)
+
+                // Share / Import Theme Code
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Share Theme Code",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = onSurface
+                        )
+                        TextButton(
+                            onClick = {
+                                val code = ThemePaletteEngine.encodeThemeCode(
+                                    preset = currentPreset,
+                                    amoledOverlay = amoledOverlay,
+                                    customAccentHex = customAccentHex
+                                )
+                                clipboard.setText(AnnotatedString(code))
+                                Toast.makeText(context, "Copied $code", Toast.LENGTH_SHORT).show()
+                            }
+                        ) {
+                            Icon(Icons.Rounded.ContentCopy, null, tint = accent, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Copy", color = accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = codeInput,
+                            onValueChange = {
+                                codeInput = it
+                                codeError = false
+                            },
+                            placeholder = { Text("YTMTHEME:MIDNIGHT_OCEAN:1:#38BDF8", color = YtmSubtext, fontSize = 11.sp) },
+                            isError = codeError,
+                            singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = accent,
+                                unfocusedBorderColor = outlineColor,
+                                focusedTextColor = onSurface,
+                                unfocusedTextColor = onSurface
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                val decoded = ThemePaletteEngine.decodeThemeCode(codeInput)
+                                if (decoded != null) {
+                                    onSelectPreset(decoded.preset)
+                                    onToggleAmoled(decoded.amoledOverlay)
+                                    onSelectCustomAccent(decoded.customAccentHex)
+                                    codeInput = ""
+                                    codeError = false
+                                    Toast.makeText(context, "Applied ${decoded.preset.label}", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    codeError = true
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, accent.copy(alpha = 0.55f))
+                        ) {
+                            Text("Import", color = accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    if (codeError) {
+                        Text(
+                            text = "Invalid theme code (expected YTMTHEME:PRESET:0/1:#HEX)",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.error
                         )
@@ -372,6 +465,7 @@ private fun ThemeSwatchCard(
     val surface = Color(palette.surfaceHex)
     val accent = Color(palette.accentHex)
     val onAccent = Color(palette.onAccentHex)
+    val onBg = Color(palette.onBgHex)
     val secondary = Color(palette.secondaryHex)
     val subtext = Color(palette.subtextHex)
 
@@ -382,7 +476,7 @@ private fun ThemeSwatchCard(
             .background(bg)
             .border(
                 width = if (selected) 2.dp else 0.75.dp,
-                color = if (selected) accent else Color.White.copy(alpha = 0.14f),
+                color = if (selected) accent else onBg.copy(alpha = 0.14f),
                 shape = RoundedCornerShape(16.dp)
             )
             .clickable(onClick = onClick)
@@ -414,7 +508,7 @@ private fun ThemeSwatchCard(
                         .fillMaxWidth(0.8f)
                         .height(4.dp)
                         .clip(RoundedCornerShape(50))
-                        .background(Color.White.copy(alpha = 0.85f))
+                        .background(onBg.copy(alpha = 0.85f))
                 )
                 Box(
                     modifier = Modifier
@@ -446,7 +540,7 @@ private fun ThemeSwatchCard(
                 .fillMaxWidth()
                 .height(3.dp)
                 .clip(RoundedCornerShape(50))
-                .background(Color.White.copy(alpha = 0.14f))
+                .background(onBg.copy(alpha = 0.14f))
         ) {
             Box(
                 modifier = Modifier
@@ -466,7 +560,7 @@ private fun ThemeSwatchCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = preset.label,
-                    color = Color.White,
+                    color = onBg,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,

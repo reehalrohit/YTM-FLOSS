@@ -587,7 +587,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun selectSearchFilter(filterIndex: Int) {
         if (_uiState.value.searchFilter == filterIndex) return
         _uiState.update { it.copy(searchFilter = filterIndex, searchError = null) }
-        if (_uiState.value.query.trim().isNotEmpty()) {
+        if (filterIndex != 3 && _uiState.value.query.trim().isNotEmpty()) {
             search()
         }
     }
@@ -1188,6 +1188,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         return BackupCodec.encodePlaylistM3u(name = name, tracks = tracks)
     }
 
+    suspend fun exportPlaylistCsv(playlistId: Long): String {
+        val tracks = libraryStore.getPlaylistTracksOnce(playlistId)
+        return BackupCodec.encodePlaylistCsv(tracks)
+    }
+
     suspend fun exportPlaylistText(playlistId: Long, name: String): String {
         val tracks = libraryStore.getPlaylistTracksOnce(playlistId)
         return BackupCodec.encodePlaylistText(name = name, tracks = tracks)
@@ -1265,6 +1270,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         sourceList: List<TrackItem> = emptyList(),
         openPlayer: Boolean = true
     ) {
+        val memStore = io.github.reehalrohit.ytmfloss.data.TrackPlaybackMemoryStore.getInstance(getApplication())
+        val prevTrack = PlaybackStore.state.value.currentTrack
+        val prevPos = PlaybackStore.position.value
+        if (prevTrack != null && prevTrack.url != track.url && prevPos.durationMs > 0L) {
+            memStore.recordResume(prevTrack.url, prevPos.positionMs, prevPos.durationMs)
+        }
+        val savedMem = memStore.get(track.url)
         _uiState.update {
             it.copy(
                 lyrics = LyricsResult(),
@@ -1279,6 +1291,19 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             sendCustomCommand(PlaybackStore.CMD_PLAY_CURRENT)
         } else {
             pendingPlayCommand = true
+        }
+        if (savedMem != null) {
+            if (kotlin.math.abs(savedMem.speed - 1.0f) >= 0.01f) setPlaybackSpeed(savedMem.speed)
+            if (kotlin.math.abs(savedMem.pitch - 1.0f) >= 0.01f) setPlaybackPitch(savedMem.pitch)
+            if (savedMem.resumePositionMs >= io.github.reehalrohit.ytmfloss.data.TrackPlaybackMemoryCodec.MIN_RESUME_POSITION_MS) {
+                viewModelScope.launch {
+                    kotlinx.coroutines.delay(900L)
+                    if (PlaybackStore.state.value.currentTrack?.url == track.url) {
+                        seekTo(savedMem.resumePositionMs)
+                        showMessage("Resumed from ${io.github.reehalrohit.ytmfloss.ui.formatTime(savedMem.resumePositionMs)}")
+                    }
+                }
+            }
         }
     }
 
@@ -1551,6 +1576,18 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             importBackupJson(trimmed)
             return
         }
+        if (trimmed.lowercase().startsWith("title,artist,url")) {
+            val csvBackup = BackupCodec.decodePlaylistCsv(trimmed, fallbackName)
+            val pl = csvBackup.playlists.firstOrNull()
+            if (pl != null && pl.tracks.isNotEmpty()) {
+                viewModelScope.launch {
+                    val id = libraryStore.createPlaylist(pl.name)
+                    pl.tracks.forEach { libraryStore.addTrackToPlaylist(id, it) }
+                    showMessage("Imported \"${pl.name}\" (${pl.tracks.size} tracks)")
+                }
+                return
+            }
+        }
         val parsed = PlaylistImportCodec.detectAndParse(trimmed, fallbackName)
         if (parsed == null || parsed.entries.isEmpty()) {
             showMessage("Unsupported or empty playlist file")
@@ -1695,6 +1732,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun setPlaybackSpeed(speed: Float) {
         val clamped = speed.coerceIn(0.5f, 2.0f)
         PlaybackStore.update { it.copy(playbackSpeed = clamped) }
+        PlaybackStore.state.value.currentTrack?.url?.let { url ->
+            io.github.reehalrohit.ytmfloss.data.TrackPlaybackMemoryStore.getInstance(getApplication())
+                .saveSpeedPitch(url, clamped, PlaybackStore.state.value.playbackPitch)
+        }
         if (mediaController != null) {
             sendCustomCommand(
                 PlaybackStore.CMD_SET_SPEED,
@@ -1708,6 +1749,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun setPlaybackPitch(pitch: Float) {
         val clamped = pitch.coerceIn(0.5f, 1.5f)
         PlaybackStore.update { it.copy(playbackPitch = clamped) }
+        PlaybackStore.state.value.currentTrack?.url?.let { url ->
+            io.github.reehalrohit.ytmfloss.data.TrackPlaybackMemoryStore.getInstance(getApplication())
+                .saveSpeedPitch(url, PlaybackStore.state.value.playbackSpeed, clamped)
+        }
         if (mediaController != null) {
             sendCustomCommand(
                 PlaybackStore.CMD_SET_PITCH,

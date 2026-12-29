@@ -53,12 +53,14 @@ fun LyricsPane(
     accentColor: Color = YtmAccent,
     offsetMs: Long = 0L,
     romanize: Boolean = false,
+    trackDurationMs: Long = 0L,
     onAdjustOffset: ((Long) -> Unit)? = null,
     onResetOffset: (() -> Unit)? = null,
     onOpenEditLyrics: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var showMismatchedAnyway by remember(track?.url, lyrics.syncedLines) { mutableStateOf(false) }
 
     if (isLoading) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -72,10 +74,47 @@ fun LyricsPane(
     }
 
     if (lyrics.syncedLines.isNotEmpty()) {
+        val isMismatched = !showMismatchedAnyway && LockScreenLyricsSync.isLikelyMismatched(
+            lines = lyrics.syncedLines,
+            trackDurationMs = trackDurationMs,
+            title = track?.title.orEmpty()
+        )
+        if (isMismatched) {
+            Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Synced lyrics unavailable for full album / long mix",
+                        color = Color.White.copy(alpha = 0.85f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                    Text(
+                        text = "The matched lyrics are much shorter than this track.",
+                        color = YtmSubtext,
+                        style = MaterialTheme.typography.bodySmall,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        TextButton(onClick = { showMismatchedAnyway = true }) {
+                            Text("Show anyway", color = accentColor)
+                        }
+                        if (onOpenEditLyrics != null) {
+                            TextButton(onClick = onOpenEditLyrics) {
+                                Text("Paste custom", color = Color.White)
+                            }
+                        }
+                    }
+                }
+            }
+            return
+        }
+
         val listState = rememberLazyListState()
-        val effectivePos = (currentPositionMs + offsetMs).coerceAtLeast(0L)
+        val effectivePos = LockScreenLyricsSync.effectivePositionMs(currentPositionMs, offsetMs)
+        val isOutro = LockScreenLyricsSync.isPastFinalLyric(lyrics.syncedLines, effectivePos)
         val activeIndex = remember(effectivePos, lyrics.syncedLines) {
-            findActiveLyricIndex(lyrics.syncedLines, effectivePos)
+            findActiveLyricIndex(lyrics.syncedLines, effectivePos, lookaheadMs = 200L)
         }
         var translatedLines by remember(lyrics.syncedLines) { mutableStateOf<List<String>?>(null) }
         var showTranslation by remember(lyrics.syncedLines) { mutableStateOf(false) }
@@ -88,6 +127,15 @@ fun LyricsPane(
         }
 
         Column(modifier = Modifier.fillMaxSize()) {
+            if (isOutro) {
+                Text(
+                    text = "♪ Instrumental outro",
+                    color = accentColor.copy(alpha = 0.9f),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
+                )
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
