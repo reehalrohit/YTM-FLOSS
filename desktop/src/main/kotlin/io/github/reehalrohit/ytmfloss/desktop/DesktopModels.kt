@@ -58,7 +58,9 @@ data class DesktopTrackDetails(
     val description: String = "",
     val bitrateKbps: Int = 0,
     val formatLabel: String = "",
-    val uploaderUrl: String? = null
+    val uploaderUrl: String? = null,
+    val hasVideo: Boolean = false,
+    val videoQualityLabel: String? = null
 )
 
 data class DesktopResolvedStream(
@@ -71,7 +73,10 @@ data class DesktopResolvedStream(
     val durationSeconds: Long = 0L,
     val details: DesktopTrackDetails? = null,
     val isLocal: Boolean = false,
-    val sourceLabel: String = "Stream"
+    val sourceLabel: String = "Stream",
+    val hasVideo: Boolean = false,
+    val isVideoStream: Boolean = false,
+    val videoQualityLabel: String? = null
 )
 
 data class DesktopDownloadedTrack(
@@ -215,6 +220,16 @@ enum class DesktopThemePreset(
     }
 }
 
+enum class DesktopPlaybackMode(val label: String) {
+    AUDIO("Audio"),
+    VIDEO("Video");
+
+    companion object {
+        fun fromStored(raw: String?): DesktopPlaybackMode =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: AUDIO
+    }
+}
+
 data class DesktopSettings(
     val regionCode: String = "IN",
     val audioQuality: DesktopAudioQuality = DesktopAudioQuality.HIGH,
@@ -234,7 +249,8 @@ data class DesktopSettings(
     val eqSettings: DesktopEqSettings = DesktopEqSettings(),
     val batterySaverMode: DesktopBatterySaverMode = DesktopBatterySaverMode.AUTO,
     val ecoLowerAudioQuality: Boolean = true,
-    val ecoPauseDecorations: Boolean = true
+    val ecoPauseDecorations: Boolean = true,
+    val playbackMode: DesktopPlaybackMode = DesktopPlaybackMode.AUDIO
 ) {
     val region: DesktopRegion
         get() = DesktopRegion.SUPPORTED.firstOrNull { it.code == regionCode } ?: DesktopRegion.SUPPORTED.first()

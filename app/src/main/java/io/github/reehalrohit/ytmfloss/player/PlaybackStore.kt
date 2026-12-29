@@ -75,7 +75,8 @@ data class PlaybackSnapshot(
 
 data class PlaybackPosition(
     val positionMs: Long = 0L,
-    val durationMs: Long = 0L
+    val durationMs: Long = 0L,
+    val bufferedPositionMs: Long = 0L
 )
 
 object PlaybackStore {
@@ -108,14 +109,23 @@ object PlaybackStore {
         _state.update(transform)
     }
 
-    fun updatePosition(positionMs: Long, durationMs: Long) {
+    fun updatePosition(positionMs: Long, durationMs: Long, bufferedPositionMs: Long = 0L) {
         val clampedPos = positionMs.coerceAtLeast(0L)
         val clampedDur = durationMs.coerceAtLeast(0L)
+        val clampedBuf = bufferedPositionMs.coerceAtLeast(clampedPos)
+            .let { if (clampedDur > 0L) it.coerceAtMost(clampedDur) else it }
         _position.update { current ->
-            if (current.positionMs == clampedPos && current.durationMs == clampedDur) {
+            if (current.positionMs == clampedPos &&
+                current.durationMs == clampedDur &&
+                current.bufferedPositionMs == clampedBuf
+            ) {
                 current
             } else {
-                PlaybackPosition(positionMs = clampedPos, durationMs = clampedDur)
+                PlaybackPosition(
+                    positionMs = clampedPos,
+                    durationMs = clampedDur,
+                    bufferedPositionMs = clampedBuf
+                )
             }
         }
     }
@@ -304,5 +314,23 @@ object PlaybackStore {
             s.copy(queue = updated, currentIndex = newCurrentIdx)
         }
         return removed
+    }
+
+    fun clearUpcomingQueue(): Int {
+        var removedCount = 0
+        _state.update { s ->
+            val current = s.currentTrack
+            if (current == null) {
+                if (s.queue.isEmpty()) return@update s
+                removedCount = s.queue.size
+                s.copy(queue = emptyList(), currentIndex = -1)
+            } else {
+                val updated = listOf(current)
+                removedCount = (s.queue.size - updated.size).coerceAtLeast(0)
+                if (removedCount == 0) return@update s
+                s.copy(queue = updated, currentIndex = 0)
+            }
+        }
+        return removedCount
     }
 }

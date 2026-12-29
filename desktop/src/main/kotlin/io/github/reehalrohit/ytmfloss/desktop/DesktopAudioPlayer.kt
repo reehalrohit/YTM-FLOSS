@@ -23,7 +23,8 @@ data class DesktopPlaybackState(
     val bitrateKbps: Int = 0,
     val sourceLabel: String = "Idle",
     val proxyPort: Int = 0,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val isVideoPlaying: Boolean = false
 )
 
 class DesktopAudioPlayer(
@@ -86,7 +87,7 @@ class DesktopAudioPlayer(
         _state.value = _state.value.copy(
             isBuffering = true, isPlaying = false, positionMs = 0L, durationMs = 0L,
             volume = initialVolume.coerceIn(0f, 1f), formatLabel = formatLabel, bitrateKbps = bitrateKbps,
-            sourceLabel = sourceLabel, errorMessage = null
+            sourceLabel = sourceLabel, errorMessage = null, isVideoPlaying = false
         )
         startUri(file.toURI().toString(), isDirect = true)
     }
@@ -104,7 +105,8 @@ class DesktopAudioPlayer(
             durationMs = (resolved.durationSeconds * 1000L).coerceAtLeast(0L),
             volume = initialVolume.coerceIn(0f, 1f),
             formatLabel = resolved.formatLabel, bitrateKbps = resolved.bitrateKbps,
-            sourceLabel = resolved.sourceLabel, errorMessage = null
+            sourceLabel = resolved.sourceLabel, errorMessage = null,
+            isVideoPlaying = resolved.isVideoStream
         )
         if (resolved.isLocal || DesktopLocalAudio.isLocalUri(resolved.streamUrl)) {
             startUri(resolved.streamUrl, isDirect = true)
@@ -162,6 +164,7 @@ class DesktopAudioPlayer(
                     }
                 }
                 mediaPlayer = player
+                DesktopVideoHost.setPlayer(if (_state.value.isVideoPlaying) player else null)
             } catch (t: Throwable) {
                 _state.value = _state.value.copy(isPlaying = false, isBuffering = false, errorMessage = t.message ?: "Failed to initialize player")
             }
@@ -221,6 +224,7 @@ class DesktopAudioPlayer(
     }
 
     private fun disposeCurrentPlayer() {
+        DesktopVideoHost.setPlayer(null)
         val old = mediaPlayer ?: return
         mediaPlayer = null
         runCatching { old.stop(); old.dispose() }

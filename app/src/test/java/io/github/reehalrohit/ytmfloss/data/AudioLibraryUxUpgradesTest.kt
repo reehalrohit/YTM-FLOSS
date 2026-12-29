@@ -39,15 +39,20 @@ class AudioLibraryUxUpgradesTest {
 
     @Test
     fun audioFxMathClampsEncodesDecodesAndMapsBands() {
-        val raw = listOf(-2500, 300, 0, 1900)
+        val raw = listOf(-2500, 300, 0, 1900, 100, -100, 200, 300, 400, 500)
         val clamped = AudioFxMath.clampBands(raw)
-        assertEquals(listOf(-1500, 300, 0, 1500, 0), clamped)
+        assertEquals(listOf(-1500, 300, 0, 1500, 100, -100, 200, 300, 400, 500), clamped)
         val decoded = AudioFxMath.decodeBands(AudioFxMath.encodeBands(raw))
         assertEquals(clamped, decoded)
+        assertEquals(AudioFxMath.BAND_COUNT, decoded.size)
+        val migrated = AudioFxMath.decodeBands("650,400,0,0,150")
+        assertEquals(AudioFxMath.BAND_COUNT, migrated.size)
+        assertEquals(650, migrated.first())
+        assertEquals(150, migrated.last())
         assertEquals("+3.0 dB", AudioFxMath.formatDb(300))
         assertEquals("-15.0 dB", AudioFxMath.formatDb(-1500))
         val mapped = AudioFxMath.mapBandLevel(0, 5, EqPreset.BASS_BOOST.bandsMb, -1500, 1500)
-        assertEquals(650.toShort(), mapped)
+        assertEquals(700.toShort(), mapped)
     }
 
     @Test

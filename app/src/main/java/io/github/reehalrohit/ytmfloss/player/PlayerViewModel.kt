@@ -388,7 +388,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                             val dur = controller.duration
                             PlaybackStore.updatePosition(
                                 positionMs = controller.currentPosition,
-                                durationMs = if (dur > 0L) dur else fallbackDur
+                                durationMs = if (dur > 0L) dur else fallbackDur,
+                                bufferedPositionMs = controller.bufferedPosition
                             )
                         }
                         delay(500L)
@@ -413,8 +414,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                             ((PlaybackStore.state.value.currentTrack?.durationSeconds ?: 0L) * 1000L)
                         val dur = controller.duration
                         PlaybackStore.updatePosition(
-                            controller.currentPosition,
-                            if (dur > 0L) dur else fallbackDur
+                            positionMs = controller.currentPosition,
+                            durationMs = if (dur > 0L) dur else fallbackDur,
+                            bufferedPositionMs = controller.bufferedPosition
                         )
                         if (pendingPlayCommand) {
                             pendingPlayCommand = false
@@ -1250,6 +1252,25 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         if (PlaybackStore.removeFromQueue(trackUrl)) {
             persistQueueSnapshot()
             showMessage("Removed from queue")
+        }
+    }
+
+    fun clearUpcomingQueue() {
+        val removed = PlaybackStore.clearUpcomingQueue()
+        if (removed > 0) {
+            persistQueueSnapshot()
+            showMessage("Cleared $removed upcoming track${if (removed == 1) "" else "s"}")
+        }
+    }
+
+    fun saveQueueAsPlaylist(name: String) {
+        val trimmed = name.trim()
+        val snapshot = _uiState.value.queue
+        if (trimmed.isEmpty() || snapshot.isEmpty()) return
+        viewModelScope.launch {
+            val id = libraryStore.createPlaylist(trimmed)
+            snapshot.forEach { track -> libraryStore.addTrackToPlaylist(id, track) }
+            showMessage("Saved ${snapshot.size} track${if (snapshot.size == 1) "" else "s"} to \"$trimmed\"")
         }
     }
 

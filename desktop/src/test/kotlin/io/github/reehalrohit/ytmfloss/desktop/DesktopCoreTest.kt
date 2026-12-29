@@ -68,7 +68,8 @@ class DesktopCoreTest {
                 skippedUpdateVersion = "1.9.0",
                 localMusicFolder = "/tmp/music",
                 volume = 0.6f,
-                eqSettings = DesktopEqSettings(true, DesktopEqPreset.BASS, DesktopEqPreset.BASS.gainsDb)
+                eqSettings = DesktopEqSettings(true, DesktopEqPreset.BASS, DesktopEqPreset.BASS.gainsDb),
+                playbackMode = DesktopPlaybackMode.VIDEO
             )
         )
         val decoded = DesktopLibraryCodec.decode(DesktopLibraryCodec.encode(data))
@@ -96,6 +97,7 @@ class DesktopCoreTest {
         assertEquals(0.6f, decoded.settings.volume, 0.01f)
         assertTrue(decoded.settings.eqSettings.enabled)
         assertEquals(DesktopEqPreset.BASS, decoded.settings.eqSettings.preset)
+        assertEquals(DesktopPlaybackMode.VIDEO, decoded.settings.playbackMode)
     }
 
     @Test

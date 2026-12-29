@@ -775,6 +775,11 @@ fun DesktopChangelogDialog(
     onDismiss: () -> Unit
 ) {
     val notes = listOf(
+        "Desktop v1.9.11" to listOf(
+            "Added Audio/Video playback toggle on the player bar and in Settings, with embedded MP4 video playback inside the Details panel.",
+            "Aligned version with Android v1.9.11 (redesigned full-screen player, fullscreen landscape video, queue save/clear, and 10-band EQ parity).",
+            "Cleaned up player bar architecture and deprecated icon warnings."
+        ),
         "Desktop v1.9.10" to listOf(
             "Automated source update aligned with YTM Floss v1.9.10."
         ),

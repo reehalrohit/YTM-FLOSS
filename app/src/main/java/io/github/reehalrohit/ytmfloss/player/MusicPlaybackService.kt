@@ -668,8 +668,9 @@ class MusicPlaybackService : MediaLibraryService() {
                     if (p != null) {
                         val fallback = (PlaybackStore.state.value.currentTrack?.durationSeconds ?: 0L) * 1000L
                         PlaybackStore.updatePosition(
-                            p.currentPosition,
-                            if (dur > 0L) dur else fallback
+                            positionMs = p.currentPosition,
+                            durationMs = if (dur > 0L) dur else fallback,
+                            bufferedPositionMs = p.bufferedPosition
                         )
                     }
                     PlaybackStore.update { it.copy(isBuffering = false) }
