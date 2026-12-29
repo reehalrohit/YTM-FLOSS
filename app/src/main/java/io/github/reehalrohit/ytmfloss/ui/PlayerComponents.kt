@@ -75,41 +75,58 @@ import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private var activeThemePreset by mutableStateOf(io.github.reehalrohit.ytmfloss.data.AppThemePreset.OBSIDIAN)
+private var activeResolvedPalette by mutableStateOf(
+    ThemePaletteEngine.resolve(io.github.reehalrohit.ytmfloss.data.AppThemePreset.OBSIDIAN)
+)
 
-fun applyAppTheme(preset: io.github.reehalrohit.ytmfloss.data.AppThemePreset) {
-    activeThemePreset = preset
+fun applyAppTheme(
+    preset: io.github.reehalrohit.ytmfloss.data.AppThemePreset,
+    amoledOverlay: Boolean = false,
+    customAccentHex: Long = 0L
+) {
+    activeResolvedPalette = ThemePaletteEngine.resolve(
+        preset = preset,
+        amoledOverlay = amoledOverlay,
+        customAccentHex = customAccentHex
+    )
 }
 
 fun applyAmoledTheme(enabled: Boolean) {
-    if (enabled) {
-        activeThemePreset = io.github.reehalrohit.ytmfloss.data.AppThemePreset.AMOLED
-    } else if (activeThemePreset == io.github.reehalrohit.ytmfloss.data.AppThemePreset.AMOLED) {
-        activeThemePreset = io.github.reehalrohit.ytmfloss.data.AppThemePreset.OBSIDIAN
+    activeResolvedPalette = if (enabled) {
+        activeResolvedPalette.copy(
+            bgHex = ThemePaletteEngine.AMOLED_BG_HEX,
+            surfaceHex = ThemePaletteEngine.AMOLED_SURFACE_HEX,
+            elevatedHex = ThemePaletteEngine.AMOLED_ELEVATED_HEX
+        )
+    } else {
+        ThemePaletteEngine.resolve(io.github.reehalrohit.ytmfloss.data.AppThemePreset.OBSIDIAN)
     }
 }
 
 val YtmBg: Color
-    get() = Color(activeThemePreset.bgHex)
+    get() = Color(activeResolvedPalette.bgHex)
 
 val YtmSurface: Color
-    get() = Color(activeThemePreset.surfaceHex)
+    get() = Color(activeResolvedPalette.surfaceHex)
 
 val YtmSurfaceElevated: Color
-    get() = Color(activeThemePreset.elevatedHex)
+    get() = Color(activeResolvedPalette.elevatedHex)
 
 val YtmAccent: Color
-    get() = Color(activeThemePreset.accentHex)
+    get() = Color(activeResolvedPalette.accentHex)
+
+val YtmOnAccent: Color
+    get() = Color(activeResolvedPalette.onAccentHex)
 
 val YtmSecondaryAccent: Color
-    get() = Color(activeThemePreset.secondaryHex)
+    get() = Color(activeResolvedPalette.secondaryHex)
 
 val YtmSubtext: Color
-    get() = Color(activeThemePreset.subtextHex)
+    get() = Color(activeResolvedPalette.subtextHex)
 
 fun activeColorScheme(): ColorScheme = darkColorScheme(
     primary = YtmAccent,
-    onPrimary = Color.White,
+    onPrimary = YtmOnAccent,
     secondary = YtmSecondaryAccent,
     background = YtmBg,
     onBackground = Color.White,

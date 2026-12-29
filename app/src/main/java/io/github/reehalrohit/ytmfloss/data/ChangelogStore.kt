@@ -16,8 +16,18 @@ object ChangelogData {
 
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
-            versionLabel = "v1.9.15",
+            versionLabel = "v1.9.16",
             tagLabel = "Latest",
+            changes = listOf(
+                "Redesigned Theme Studio (Android & Desktop) with category filters (All / Dark / Vibrant / Soft), mini-UI swatch preview cards, and live preview without closing the picker.",
+                "Added 6 new balanced theme presets: Midnight Ocean, Emerald Forest, Nord Slate, Sunset Amber, Cyber Cyan, and Royal Gold (14 themes total).",
+                "Made AMOLED True Black an independent overlay that keeps your selected theme or custom accent color instead of forcing crimson.",
+                "Added Custom Accent Color picker with 12 curated swatches, validated #RRGGBB hex input, and backup/restore support.",
+                "Added automatic WCAG 2.1 contrast calculation so text and icons stay sharp on both bright and dark accents."
+            )
+        ),
+        ChangelogRelease(
+            versionLabel = "v1.9.15",
             changes = listOf(
                 "Upgraded Lock Screen Player lyrics sync with direct 120ms MediaController polling so lines and seek bar stay responsive while the screen is locked.",
                 "Applied saved per-track lyrics timing offset with inline −0.5s / reset / +0.5s nudge controls.",

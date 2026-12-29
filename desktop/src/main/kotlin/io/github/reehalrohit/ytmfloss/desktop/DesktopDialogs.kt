@@ -775,6 +775,11 @@ fun DesktopChangelogDialog(
     onDismiss: () -> Unit
 ) {
     val notes = listOf(
+        "Desktop v1.9.16" to listOf(
+            "Redesigned Settings Theme Studio with category filters, mini Desktop preview swatch cards, 6 new themes (Midnight Ocean, Emerald Forest, Nord Slate, Sunset Amber, Cyber Cyan, Royal Gold), and Custom Accent hex picker.",
+            "AMOLED True Black now works as an overlay on top of any theme preset while preserving your accent color, and fixed hardcoded crimson fallback in idle state and share cards.",
+            "Added automatic WCAG 2.1 contrast ink selection on buttons, chips, and badges."
+        ),
         "Desktop v1.9.15" to listOf(
             "Aligned version with Android v1.9.15 (Lock Screen Player live 120ms lyrics sync, saved offset nudge controls, offline .lrc fallback, full-album mismatch guard, 3-line animated & expandable synced lyrics, and status bar icon contrast fix)."
         ),

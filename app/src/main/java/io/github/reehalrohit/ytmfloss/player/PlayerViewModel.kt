@@ -1225,8 +1225,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     settingsStore.setAutoplayRelated(s.autoplayRelated)
                     settingsStore.setDynamicColors(s.dynamicColors)
                     setSkipSilence(s.skipSilence)
-                    settingsStore.setAmoledTheme(s.amoledTheme)
                     settingsStore.setThemePreset(s.themePreset)
+                    settingsStore.setAmoledTheme(s.amoledTheme)
+                    settingsStore.setCustomAccentHex(s.customAccentHex)
                     settingsStore.setSponsorBlockEnabled(s.sponsorBlockEnabled)
                     settingsStore.setWifiOnlyDownloads(s.wifiOnlyDownloads)
                     setAudioOffloadEnabled(s.audioOffloadEnabled)
@@ -1398,6 +1399,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setThemePreset(preset: io.github.reehalrohit.ytmfloss.data.AppThemePreset) {
         settingsStore.setThemePreset(preset)
+    }
+
+    fun setCustomAccentHex(argbHex: Long) {
+        settingsStore.setCustomAccentHex(argbHex)
     }
 
     fun setSponsorBlockEnabled(enabled: Boolean) {

@@ -81,6 +81,7 @@ object DesktopLibraryCodec {
             put("dynamicColors", s.dynamicColors)
             put("amoledTheme", s.amoledTheme)
             put("themePreset", s.themePreset.name)
+            put("customAccentHex", s.customAccentHex)
             put("sponsorBlockEnabled", s.sponsorBlockEnabled)
             put("hideExplicit", s.hideExplicit)
             put("romanizeLyrics", s.romanizeLyrics)
@@ -187,6 +188,7 @@ object DesktopLibraryCodec {
                         raw = sObj.optString("themePreset", ""),
                         fallbackAmoled = sObj.optBoolean("amoledTheme", false)
                     ),
+                    customAccentHex = sObj.optLong("customAccentHex", 0L),
                     sponsorBlockEnabled = sObj.optBoolean("sponsorBlockEnabled", false),
                     hideExplicit = sObj.optBoolean("hideExplicit", false),
                     romanizeLyrics = sObj.optBoolean("romanizeLyrics", false),
