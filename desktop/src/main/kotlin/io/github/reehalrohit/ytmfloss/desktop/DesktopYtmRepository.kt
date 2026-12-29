@@ -201,27 +201,38 @@ object DesktopYtmRepository {
         result
     }
 
-    suspend fun resolveStream(track: DesktopTrack, quality: DesktopAudioQuality): DesktopResolvedStream =
-        withContext(Dispatchers.IO) {
-            ensureInitialized()
-            val info = StreamInfo.getInfo(ServiceList.YouTube, track.url)
-            val audioStreams = info.audioStreams.filter { !it.content.isNullOrBlank() }
-            if (audioStreams.isEmpty()) throw IllegalStateException("No playable audio streams found for \"${track.title}\"")
-            val m4aStreams = audioStreams.filter { isM4aCompatible(it) }
-            val pool = if (m4aStreams.isNotEmpty()) m4aStreams else audioStreams
-            val ranked = rankByQuality(pool, quality)
-            val primary = ranked.first()
-            val isMp4 = isM4aCompatible(primary)
-            val formatSuffix = primary.format?.suffix?.lowercase(Locale.US)?.ifBlank { if (isMp4) "m4a" else "webm" } ?: if (isMp4) "m4a" else "webm"
-            val mime = primary.format?.mimeType?.takeIf { it.isNotBlank() } ?: if (isMp4) "audio/mp4" else "audio/webm"
-            val bitrate = primary.averageBitrate.coerceAtLeast(0)
-            val label = if (isMp4) "M4A" else primary.format?.name?.uppercase(Locale.US).orEmpty().ifBlank { "AUDIO" }
-            DesktopResolvedStream(
-                streamUrl = primary.content,
-                fallbackUrls = ranked.drop(1).map { it.content }.distinct(),
-                contentType = mime,
-                extension = formatSuffix,
-                bitrateKbps = bitrate,
+    suspend fun resolveStream(
+        track: DesktopTrack,
+        quality: DesktopAudioQuality,
+        mode: DesktopPlaybackMode = DesktopPlaybackMode.AUDIO
+    ): DesktopResolvedStream = withContext(Dispatchers.IO) {
+        ensureInitialized()
+        val info = StreamInfo.getInfo(ServiceList.YouTube, track.url)
+        val audioStreams = info.audioStreams.filter { !it.content.isNullOrBlank() }
+        val muxedVideoStreams = info.videoStreams.filter { vs ->
+            !vs.content.isNullOrBlank() &&
+                !vs.isVideoOnly &&
+                vs.format?.suffix.orEmpty().lowercase(Locale.US) == "mp4"
+        }
+        val rankedVideo = rankVideoByQuality(muxedVideoStreams, quality)
+        val bestVideo = rankedVideo.firstOrNull()
+        val hasVideo = bestVideo != null
+        val videoLabel = bestVideo?.resolution?.takeIf { it.isNotBlank() }
+
+        val m4aStreams = audioStreams.filter { isM4aCompatible(it) }
+        val audioPool = if (m4aStreams.isNotEmpty()) m4aStreams else audioStreams
+        val rankedAudio = rankByQuality(audioPool, quality)
+
+        if (mode == DesktopPlaybackMode.VIDEO && bestVideo != null) {
+            val fallbacks = (rankedVideo.drop(1).map { it.content } + rankedAudio.map { it.content }).distinct()
+            val label = listOfNotNull("MP4", videoLabel).joinToString(" ")
+            val audioBitrate = rankedAudio.firstOrNull()?.averageBitrate?.coerceAtLeast(0) ?: 128
+            return@withContext DesktopResolvedStream(
+                streamUrl = bestVideo.content,
+                fallbackUrls = fallbacks,
+                contentType = "video/mp4",
+                extension = "mp4",
+                bitrateKbps = audioBitrate,
                 formatLabel = label,
                 durationSeconds = info.duration.coerceAtLeast(track.durationSeconds),
                 details = DesktopTrackDetails(
@@ -233,13 +244,67 @@ object DesktopYtmRepository {
                     likeCount = info.likeCount,
                     uploadDate = info.textualUploadDate.orEmpty(),
                     description = info.description?.content.orEmpty(),
-                    bitrateKbps = bitrate,
+                    bitrateKbps = audioBitrate,
                     formatLabel = label,
-                    uploaderUrl = info.uploaderUrl?.takeIf { it.isNotBlank() }
+                    uploaderUrl = info.uploaderUrl?.takeIf { it.isNotBlank() },
+                    hasVideo = true,
+                    videoQualityLabel = videoLabel
                 ),
-                sourceLabel = "Stream"
+                sourceLabel = "Video",
+                hasVideo = true,
+                isVideoStream = true,
+                videoQualityLabel = videoLabel
             )
         }
+
+        if (audioStreams.isEmpty()) throw IllegalStateException("No playable audio streams found for \"${track.title}\"")
+        val primary = rankedAudio.first()
+        val isMp4 = isM4aCompatible(primary)
+        val formatSuffix = primary.format?.suffix?.lowercase(Locale.US)?.ifBlank { if (isMp4) "m4a" else "webm" } ?: if (isMp4) "m4a" else "webm"
+        val mime = primary.format?.mimeType?.takeIf { it.isNotBlank() } ?: if (isMp4) "audio/mp4" else "audio/webm"
+        val bitrate = primary.averageBitrate.coerceAtLeast(0)
+        val label = if (isMp4) "M4A" else primary.format?.name?.uppercase(Locale.US).orEmpty().ifBlank { "AUDIO" }
+        DesktopResolvedStream(
+            streamUrl = primary.content,
+            fallbackUrls = rankedAudio.drop(1).map { it.content }.distinct(),
+            contentType = mime,
+            extension = formatSuffix,
+            bitrateKbps = bitrate,
+            formatLabel = label,
+            durationSeconds = info.duration.coerceAtLeast(track.durationSeconds),
+            details = DesktopTrackDetails(
+                title = info.name.orEmpty().ifBlank { track.title },
+                artist = info.uploaderName.orEmpty().ifBlank { track.artist },
+                url = info.url.orEmpty().ifBlank { track.url },
+                durationSeconds = info.duration.coerceAtLeast(track.durationSeconds),
+                viewCount = info.viewCount,
+                likeCount = info.likeCount,
+                uploadDate = info.textualUploadDate.orEmpty(),
+                description = info.description?.content.orEmpty(),
+                bitrateKbps = bitrate,
+                formatLabel = label,
+                uploaderUrl = info.uploaderUrl?.takeIf { it.isNotBlank() },
+                hasVideo = hasVideo,
+                videoQualityLabel = videoLabel
+            ),
+            sourceLabel = "Stream",
+            hasVideo = hasVideo,
+            isVideoStream = false,
+            videoQualityLabel = videoLabel
+        )
+    }
+
+    private fun rankVideoByQuality(
+        streams: List<org.schabi.newpipe.extractor.stream.VideoStream>,
+        quality: DesktopAudioQuality
+    ): List<org.schabi.newpipe.extractor.stream.VideoStream> {
+        fun heightOf(res: String?): Int = res.orEmpty().filter { it.isDigit() }.toIntOrNull() ?: 0
+        return when (quality) {
+            DesktopAudioQuality.HIGH -> streams.sortedByDescending { heightOf(it.resolution) }
+            DesktopAudioQuality.MEDIUM -> streams.sortedBy { abs(heightOf(it.resolution) - 480) }
+            DesktopAudioQuality.LOW -> streams.sortedBy { if (heightOf(it.resolution) <= 0) Int.MAX_VALUE else heightOf(it.resolution) }
+        }
+    }
 
     private fun isM4aCompatible(stream: AudioStream): Boolean {
         val mime = stream.format?.mimeType.orEmpty().lowercase(Locale.US)

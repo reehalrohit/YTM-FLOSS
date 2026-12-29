@@ -563,7 +563,9 @@ fun YtmApp(
                     track = track,
                     state = state,
                     positionState = vm.playbackPosition,
-                    vm = vm
+                    vm = vm,
+                    onOpenEqualizer = { showEqualizerDialog = true },
+                    onAddToPlaylist = { playlistPickerTrack = it }
                 )
             }
         }

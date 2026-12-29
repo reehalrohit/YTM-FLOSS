@@ -7,7 +7,7 @@ plugins {
     id("org.jetbrains.compose")
 }
 
-val desktopVersion = "1.9.9"
+val desktopVersion = "1.9.10"
 val javafxVersion = "21.0.7"
 val osName = System.getProperty("os.name").lowercase()
 val osArch = System.getProperty("os.arch").lowercase()
@@ -51,6 +51,7 @@ dependencies {
     implementation("org.openjfx:javafx-base:$javafxVersion:$javafxPlatform")
     implementation("org.openjfx:javafx-graphics:$javafxVersion:$javafxPlatform")
     implementation("org.openjfx:javafx-media:$javafxVersion:$javafxPlatform")
+    implementation("org.openjfx:javafx-swing:$javafxVersion:$javafxPlatform")
 
     // Logging binding for SLF4J used transitively by some dependencies
     runtimeOnly("org.slf4j:slf4j-nop:2.0.17")

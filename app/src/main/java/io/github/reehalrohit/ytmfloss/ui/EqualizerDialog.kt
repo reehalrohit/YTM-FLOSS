@@ -18,6 +18,7 @@ import io.github.reehalrohit.ytmfloss.data.EqPreset
 @Composable
 fun EqualizerDialog(
     settings: AudioFxSettings,
+    accentColor: Color = YtmAccent,
     onToggleEnabled: (Boolean) -> Unit,
     onSelectPreset: (EqPreset) -> Unit,
     onChangeBand: (Int, Int) -> Unit,
@@ -36,11 +37,18 @@ fun EqualizerDialog(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("Equalizer & Audio FX", fontWeight = FontWeight.Bold)
+                Column {
+                    Text("10-Band Equalizer", fontWeight = FontWeight.Bold)
+                    Text(
+                        text = if (settings.enabled) settings.preset.label else "Bypassed",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (settings.enabled) accentColor else YtmSubtext
+                    )
+                }
                 Switch(
                     checked = settings.enabled,
                     onCheckedChange = onToggleEnabled,
-                    colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = YtmAccent)
+                    colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = accentColor)
                 )
             }
         },
@@ -50,7 +58,7 @@ fun EqualizerDialog(
                     .fillMaxWidth()
                     .heightIn(max = 460.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
                     modifier = Modifier
@@ -64,7 +72,7 @@ fun EqualizerDialog(
                             onClick = { onSelectPreset(preset) },
                             label = { Text(preset.label, style = MaterialTheme.typography.labelSmall) },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = YtmAccent,
+                                selectedContainerColor = accentColor,
                                 selectedLabelColor = Color.White
                             )
                         )
@@ -75,23 +83,29 @@ fun EqualizerDialog(
 
                 AudioFxMath.BAND_LABELS.forEachIndexed { idx, label ->
                     val level = settings.bandsMb.getOrElse(idx) { 0 }
-                    Column {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(label, style = MaterialTheme.typography.labelMedium, color = Color.White)
-                            Text(
-                                text = AudioFxMath.formatDb(level),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (settings.enabled && level != 0) YtmAccent else YtmSubtext
-                            )
-                        }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            modifier = Modifier.width(42.dp)
+                        )
                         Slider(
                             value = level.toFloat(),
                             onValueChange = { onChangeBand(idx, (it / 50f).toInt() * 50) },
                             valueRange = AudioFxMath.MIN_BAND_MB.toFloat()..AudioFxMath.MAX_BAND_MB.toFloat(),
-                            colors = SliderDefaults.colors(thumbColor = YtmAccent, activeTrackColor = YtmAccent)
+                            colors = SliderDefaults.colors(thumbColor = accentColor, activeTrackColor = accentColor),
+                            modifier = Modifier.weight(1f).height(26.dp)
+                        )
+                        Text(
+                            text = AudioFxMath.formatDb(level),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = if (settings.enabled && level != 0) accentColor else YtmSubtext,
+                            modifier = Modifier.width(56.dp)
                         )
                     }
                 }
@@ -106,15 +120,15 @@ fun EqualizerDialog(
                         Text("Bass Boost", style = MaterialTheme.typography.labelMedium, color = Color.White)
                         Text(
                             text = "${settings.bassBoostStrength / 10}%",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (settings.enabled && settings.bassBoostStrength > 0) YtmAccent else YtmSubtext
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = if (settings.enabled && settings.bassBoostStrength > 0) accentColor else YtmSubtext
                         )
                     }
                     Slider(
                         value = settings.bassBoostStrength.toFloat(),
                         onValueChange = { onChangeBass(it.toInt()) },
                         valueRange = 0f..AudioFxMath.MAX_BASS_STRENGTH.toFloat(),
-                        colors = SliderDefaults.colors(thumbColor = YtmAccent, activeTrackColor = YtmAccent)
+                        colors = SliderDefaults.colors(thumbColor = accentColor, activeTrackColor = accentColor)
                     )
                 }
 
@@ -126,15 +140,15 @@ fun EqualizerDialog(
                         Text("Volume Normalization", style = MaterialTheme.typography.labelMedium, color = Color.White)
                         Text(
                             text = AudioFxMath.formatDb(settings.loudnessGainMb),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (settings.enabled && settings.loudnessGainMb > 0) YtmAccent else YtmSubtext
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = if (settings.enabled && settings.loudnessGainMb > 0) accentColor else YtmSubtext
                         )
                     }
                     Slider(
                         value = settings.loudnessGainMb.toFloat(),
                         onValueChange = { onChangeLoudness((it / 50f).toInt() * 50) },
                         valueRange = 0f..AudioFxMath.MAX_LOUDNESS_MB.toFloat(),
-                        colors = SliderDefaults.colors(thumbColor = YtmAccent, activeTrackColor = YtmAccent)
+                        colors = SliderDefaults.colors(thumbColor = accentColor, activeTrackColor = accentColor)
                     )
                 }
 
@@ -154,7 +168,7 @@ fun EqualizerDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Done", color = YtmAccent)
+                Text("Done", color = accentColor)
             }
         }
     )

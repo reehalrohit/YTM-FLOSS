@@ -11,16 +11,16 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Built-in equalizer presets expressed in millibels (-1500..+1500 mB = -15..+15 dB)
- * across 5 canonical bands (60Hz, 230Hz, 910Hz, 3.6kHz, 14kHz).
+ * across 10 canonical bands matching Desktop (32Hz..16kHz).
  */
 enum class EqPreset(val label: String, val bandsMb: List<Int>, val bassBoost: Int, val loudnessMb: Int) {
-    FLAT("Flat", listOf(0, 0, 0, 0, 0), 0, 0),
-    BASS_BOOST("Bass", listOf(650, 400, 0, 0, 150), 600, 150),
-    VOCAL("Vocal", listOf(-200, 100, 500, 400, 100), 0, 100),
-    ROCK("Rock", listOf(500, 250, -150, 300, 500), 250, 100),
-    POP("Pop", listOf(-100, 250, 450, 200, -100), 150, 100),
-    LATE_NIGHT("Night", listOf(300, 150, 0, -250, -400), 200, 450),
-    CUSTOM("Custom", listOf(0, 0, 0, 0, 0), 0, 0)
+    FLAT("Flat", List(10) { 0 }, 0, 0),
+    BASS_BOOST("Bass", listOf(700, 600, 450, 200, 0, 0, 50, 100, 150, 150), 600, 150),
+    VOCAL("Vocal", listOf(-200, -150, 0, 200, 400, 450, 300, 150, 0, -100), 0, 100),
+    ROCK("Rock", listOf(500, 400, 250, -100, -200, -50, 250, 400, 500, 500), 250, 100),
+    POP("Pop", listOf(-100, 150, 350, 400, 200, 0, 150, 250, 150, -50), 150, 100),
+    LATE_NIGHT("Night", listOf(300, 250, 150, 50, 0, -50, -200, -350, -450, -500), 200, 450),
+    CUSTOM("Custom", List(10) { 0 }, 0, 0)
 }
 
 data class AudioFxSettings(
@@ -32,22 +32,41 @@ data class AudioFxSettings(
 )
 
 object AudioFxMath {
-    const val BAND_COUNT = 5
+    const val BAND_COUNT = 10
+    const val LEGACY_BAND_COUNT = 5
     const val MIN_BAND_MB = -1500
     const val MAX_BAND_MB = 1500
     const val MAX_BASS_STRENGTH = 1000
     const val MAX_LOUDNESS_MB = 1500
-    val BAND_LABELS = listOf("60Hz", "230Hz", "910Hz", "3.6kHz", "14kHz")
+    val BAND_LABELS = listOf("32Hz", "64Hz", "125Hz", "250Hz", "500Hz", "1kHz", "2kHz", "4kHz", "8kHz", "16kHz")
 
     fun clampBands(raw: List<Int>): List<Int> =
         List(BAND_COUNT) { idx -> raw.getOrElse(idx) { 0 }.coerceIn(MIN_BAND_MB, MAX_BAND_MB) }
+
+    /** Smoothly expands a legacy 5-band curve into 10 canonical bands. */
+    fun migrateLegacyBands(legacy: List<Int>): List<Int> {
+        if (legacy.isEmpty()) return EqPreset.FLAT.bandsMb
+        val src = List(LEGACY_BAND_COUNT) { idx -> legacy.getOrElse(idx) { 0 }.coerceIn(MIN_BAND_MB, MAX_BAND_MB) }
+        return List(BAND_COUNT) { idx ->
+            val norm = idx.toFloat() / (BAND_COUNT - 1).toFloat()
+            val pos = (norm * (LEGACY_BAND_COUNT - 1)).coerceIn(0f, (LEGACY_BAND_COUNT - 1).toFloat())
+            val low = pos.toInt()
+            val high = (low + 1).coerceAtMost(LEGACY_BAND_COUNT - 1)
+            val frac = pos - low
+            (src[low] + ((src[high] - src[low]) * frac).toInt()).coerceIn(MIN_BAND_MB, MAX_BAND_MB)
+        }
+    }
 
     fun encodeBands(bands: List<Int>): String = clampBands(bands).joinToString(",")
 
     fun decodeBands(raw: String?): List<Int> {
         if (raw.isNullOrBlank()) return EqPreset.FLAT.bandsMb
         val parsed = raw.split(",").mapNotNull { it.trim().toIntOrNull() }
-        return if (parsed.isEmpty()) EqPreset.FLAT.bandsMb else clampBands(parsed)
+        return when {
+            parsed.isEmpty() -> EqPreset.FLAT.bandsMb
+            parsed.size == LEGACY_BAND_COUNT -> migrateLegacyBands(parsed)
+            else -> clampBands(parsed)
+        }
     }
 
     fun formatDb(millibels: Int): String {
@@ -60,7 +79,7 @@ object AudioFxMath {
     }
 
     /**
-     * Maps our 5 canonical band levels onto a hardware Equalizer with any number of bands.
+     * Maps our 10 canonical band levels onto a hardware Equalizer with any number of bands.
      */
     fun mapBandLevel(
         targetBandIndex: Int,

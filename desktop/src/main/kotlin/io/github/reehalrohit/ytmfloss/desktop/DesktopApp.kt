@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
@@ -356,7 +357,7 @@ fun YtmFlossDesktopApp(
                     initialVolume = library.settings.volume
                 )
             } else {
-                runCatching { DesktopYtmRepository.resolveStream(track, effectiveQuality) }
+                runCatching { DesktopYtmRepository.resolveStream(track, effectiveQuality, library.settings.playbackMode) }
                     .onSuccess { resolved ->
                         isResolving = false
                         currentDetails = resolved.details
@@ -747,7 +748,7 @@ fun YtmFlossDesktopApp(
                         contentPadding = PaddingValues(vertical = 9.dp, horizontal = 12.dp)
                     ) {
                         Icon(
-                            if (accountState.isSignedIn) Icons.Rounded.AccountCircle else Icons.Rounded.Login,
+                            if (accountState.isSignedIn) Icons.Rounded.AccountCircle else Icons.AutoMirrored.Rounded.Login,
                             null,
                             tint = if (accountState.isSignedIn) accentColor else Color.White,
                             modifier = Modifier.size(16.dp)
@@ -1139,6 +1140,8 @@ fun YtmFlossDesktopApp(
                         currentTrack = currentTrack,
                         currentDetails = currentDetails,
                         positionMs = playback.positionMs,
+                        isVideoPlaying = playback.isVideoPlaying,
+                        playbackMode = library.settings.playbackMode,
                         lyrics = lyrics,
                         isLyricsLoading = isLyricsLoading,
                         lyricsOffsetMs = currentOffsetMs,
@@ -1186,9 +1189,10 @@ fun YtmFlossDesktopApp(
             }
 
             // Bottom Player Bar
-            PlayerBar(
+            DesktopPlayerBar(
                 track = currentTrack,
                 playback = playback,
+                playbackMode = library.settings.playbackMode,
                 isResolving = isResolving,
                 errorText = resolveError ?: playback.errorMessage,
                 isLiked = isLiked,
@@ -1228,6 +1232,19 @@ fun YtmFlossDesktopApp(
                 onDownload = { currentTrack?.let(::startDownload) },
                 onToggleShuffle = { shuffleEnabled = !shuffleEnabled },
                 onCycleRepeat = { repeatMode = repeatMode.next() },
+                onTogglePlaybackMode = {
+                    val nextMode = if (library.settings.playbackMode == DesktopPlaybackMode.VIDEO) {
+                        DesktopPlaybackMode.AUDIO
+                    } else {
+                        DesktopPlaybackMode.VIDEO
+                    }
+                    updateLibrary { it.copy(settings = it.settings.copy(playbackMode = nextMode)) }
+                    if (nextMode == DesktopPlaybackMode.VIDEO) {
+                        showRightPanel = true
+                        rightTab = 2
+                    }
+                    currentTrack?.let { active -> playTrack(active, queue) }
+                },
                 onOpenSpeed = { showSpeedDialog = true },
                 onOpenSleep = { showSleepDialog = true },
                 onOpenStats = { showStatsForNerds = true },
@@ -1558,7 +1575,7 @@ private fun SidebarItem(label: String, icon: ImageVector, selected: Boolean, acc
 }
 
 @Composable
-private fun RemoteArtwork(url: String?, modifier: Modifier, cornerRadius: Int = 8) {
+internal fun RemoteArtwork(url: String?, modifier: Modifier, cornerRadius: Int = 8) {
     var bmp by remember(url) { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(url) { bmp = DesktopImageLoader.load(url) }
     Box(
@@ -2598,6 +2615,19 @@ private fun SettingsView(
                     }
                 }
                 Spacer(Modifier.height(6.dp))
+                Text("Playback mode", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DesktopPlaybackMode.entries.forEach { mode ->
+                        val selected = settings.playbackMode == mode
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onUpdate(settings.copy(playbackMode = mode)) },
+                            label = { Text(mode.label) },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = accentColor, selectedLabelColor = Color.White)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
                 OutlinedButton(onClick = onOpenEq) {
                     Icon(Icons.Rounded.Equalizer, null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
@@ -2803,6 +2833,8 @@ private fun RightPanel(
     currentTrack: DesktopTrack?,
     currentDetails: DesktopTrackDetails?,
     positionMs: Long,
+    isVideoPlaying: Boolean,
+    playbackMode: DesktopPlaybackMode,
     lyrics: DesktopLyricsResult,
     isLyricsLoading: Boolean,
     lyricsOffsetMs: Long,
@@ -2946,7 +2978,27 @@ private fun RightPanel(
                         if (currentTrack == null) {
                             Text("Nothing playing yet.", color = TextSecondary, fontSize = 13.sp)
                         } else {
-                            RemoteArtwork(currentTrack.thumbnailUrl, Modifier.fillMaxWidth().aspectRatio(1.4f), 10)
+                            if (isVideoPlaying) {
+                                DesktopVideoView(accentColor = accentColor)
+                            } else {
+                                Box {
+                                    RemoteArtwork(currentTrack.thumbnailUrl, Modifier.fillMaxWidth().aspectRatio(1.4f), 10)
+                                    if (playbackMode == DesktopPlaybackMode.VIDEO && currentDetails != null && !currentDetails.hasVideo) {
+                                        Text(
+                                            "Audio only",
+                                            color = Color.White,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .padding(8.dp)
+                                                .clip(RoundedCornerShape(50))
+                                                .background(Color.Black.copy(alpha = 0.72f))
+                                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                            }
                             Spacer(Modifier.height(8.dp))
                             Text(currentTrack.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                             Text(
@@ -2980,190 +3032,6 @@ private fun RightPanel(
             }
         }
     }
-    }
-}
-
-@Composable
-private fun PlayerBar(
-    track: DesktopTrack?,
-    playback: DesktopPlaybackState,
-    isResolving: Boolean,
-    errorText: String?,
-    isLiked: Boolean,
-    isDownloaded: Boolean,
-    downloadPct: Int?,
-    shuffleEnabled: Boolean,
-    repeatMode: DesktopRepeatMode,
-    sleepRemainingSec: Int,
-    sleepEndOfTrack: Boolean,
-    showRightPanel: Boolean,
-    surfaceColor: Color,
-    accentColor: Color,
-    onTogglePlay: () -> Unit,
-    onPrev: () -> Unit,
-    onNext: () -> Unit,
-    onSeek: (Long) -> Unit,
-    onVolumeChange: (Float) -> Unit,
-    onToggleMute: () -> Unit,
-    onToggleLike: () -> Unit,
-    onDownload: () -> Unit,
-    onToggleShuffle: () -> Unit,
-    onCycleRepeat: () -> Unit,
-    onOpenSpeed: () -> Unit,
-    onOpenSleep: () -> Unit,
-    onOpenStats: () -> Unit,
-    onToggleRightPanel: () -> Unit,
-    onOpenArtist: () -> Unit
-) {
-    val dur = playback.durationMs.coerceAtLeast(1L)
-    var isDragging by remember { mutableStateOf(false) }
-    var dragFraction by remember { mutableStateOf(0f) }
-    val posFraction = if (isDragging) dragFraction else (playback.positionMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
-
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(
-                androidx.compose.ui.graphics.Brush.horizontalGradient(
-                    0f to accentColor.copy(alpha = 0.14f),
-                    0.35f to surfaceColor,
-                    1f to surfaceColor
-                )
-            )
-    ) {
-        HorizontalDivider(color = DesktopHairlineStrong, thickness = 0.75.dp)
-        Row(
-            Modifier.fillMaxWidth().height(92.dp).padding(horizontal = 18.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Left: track info
-            Row(Modifier.width(284.dp), verticalAlignment = Alignment.CenterVertically) {
-                RemoteArtwork(track?.thumbnailUrl, Modifier.size(56.dp), 12)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(track?.title ?: "Nothing playing", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        errorText ?: track?.artist ?: "Select a song to start listening",
-                        color = if (errorText != null) Color(0xFFFF8A80) else TextSecondary,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.clickable(enabled = track?.uploaderUrl != null) { onOpenArtist() }
-                    )
-                }
-                if (track != null) {
-                    IconButton(onClick = onToggleLike, modifier = Modifier.size(30.dp)) {
-                        Icon(if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, null, tint = if (isLiked) accentColor else TextSecondary, modifier = Modifier.size(18.dp))
-                    }
-                    if (!DesktopLocalAudio.isLocalUri(track.url)) {
-                        when {
-                            downloadPct != null -> Text(if (downloadPct < 0) "..." else "$downloadPct%", color = accentColor, fontSize = 10.sp)
-                            isDownloaded -> Icon(Icons.Rounded.OfflinePin, null, tint = accentColor, modifier = Modifier.size(18.dp))
-                            else -> IconButton(onClick = onDownload, modifier = Modifier.size(30.dp)) {
-                                Icon(Icons.Rounded.Download, null, tint = TextSecondary, modifier = Modifier.size(18.dp))
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Center: transport & seekbar
-            Column(Modifier.weight(1f).padding(horizontal = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    IconButton(onClick = onToggleShuffle, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Rounded.Shuffle, null, tint = if (shuffleEnabled) accentColor else TextSecondary, modifier = Modifier.size(18.dp))
-                    }
-                    IconButton(onClick = onPrev, modifier = Modifier.size(34.dp)) {
-                        Icon(Icons.Rounded.SkipPrevious, null, tint = Color.White, modifier = Modifier.size(24.dp))
-                    }
-                    Box(
-                        Modifier.size(44.dp).clip(CircleShape).background(accentColor).clickable(onClick = onTogglePlay),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (isResolving || playback.isBuffering) {
-                            CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
-                        } else {
-                            Icon(if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(26.dp))
-                        }
-                    }
-                    IconButton(onClick = onNext, modifier = Modifier.size(34.dp)) {
-                        Icon(Icons.Rounded.SkipNext, null, tint = Color.White, modifier = Modifier.size(24.dp))
-                    }
-                    IconButton(onClick = onCycleRepeat, modifier = Modifier.size(32.dp)) {
-                        Icon(
-                            if (repeatMode == DesktopRepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                            null,
-                            tint = if (repeatMode != DesktopRepeatMode.OFF) accentColor else TextSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(DesktopFormat.time((posFraction * dur).toLong()), color = TextSecondary, fontSize = 11.sp, modifier = Modifier.width(38.dp))
-                    Slider(
-                        value = posFraction,
-                        onValueChange = { isDragging = true; dragFraction = it },
-                        onValueChangeFinished = {
-                            onSeek((dragFraction * dur).toLong())
-                            isDragging = false
-                        },
-                        modifier = Modifier.weight(1f).height(20.dp),
-                        colors = SliderDefaults.colors(thumbColor = accentColor, activeTrackColor = accentColor)
-                    )
-                    Text(DesktopFormat.time(playback.durationMs), color = TextSecondary, fontSize = 11.sp, modifier = Modifier.width(38.dp))
-                }
-            }
-
-            // Right: speed, sleep, bitrate badge, volume, panel toggle
-            Row(Modifier.width(300.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
-                Text(
-                    DesktopFormat.speed(playback.speed),
-                    color = if (kotlin.math.abs(playback.speed - 1f) > 0.01f) accentColor else TextSecondary,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { onOpenSpeed() }.padding(horizontal = 6.dp, vertical = 4.dp)
-                )
-                IconButton(onClick = onOpenSleep, modifier = Modifier.size(28.dp)) {
-                    Icon(
-                        Icons.Rounded.Bedtime,
-                        null,
-                        tint = if (sleepRemainingSec > 0 || sleepEndOfTrack) accentColor else TextSecondary,
-                        modifier = Modifier.size(17.dp)
-                    )
-                }
-                if (playback.formatLabel.isNotBlank()) {
-                    Text(
-                        if (playback.bitrateKbps > 0) "${playback.formatLabel} ${playback.bitrateKbps}k" else playback.formatLabel,
-                        color = TextSecondary,
-                        fontSize = 10.sp,
-                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF282834))
-                            .clickable { onOpenStats() }.padding(horizontal = 6.dp, vertical = 3.dp)
-                    )
-                }
-                IconButton(onClick = onToggleMute, modifier = Modifier.size(28.dp)) {
-                    Icon(
-                        if (playback.volume <= 0.01f) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-                        null,
-                        tint = TextSecondary,
-                        modifier = Modifier.size(17.dp)
-                    )
-                }
-                Slider(
-                    value = playback.volume,
-                    onValueChange = onVolumeChange,
-                    modifier = Modifier.width(74.dp).height(20.dp),
-                    colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White)
-                )
-                IconButton(onClick = onToggleRightPanel, modifier = Modifier.size(28.dp)) {
-                    Icon(
-                        Icons.AutoMirrored.Rounded.QueueMusic,
-                        null,
-                        tint = if (showRightPanel) accentColor else TextSecondary,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
-            }
-        }
     }
 }
 

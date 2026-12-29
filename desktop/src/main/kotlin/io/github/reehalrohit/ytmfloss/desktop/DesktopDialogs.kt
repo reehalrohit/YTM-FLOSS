@@ -775,6 +775,11 @@ fun DesktopChangelogDialog(
     onDismiss: () -> Unit
 ) {
     val notes = listOf(
+        "Desktop v1.9.10" to listOf(
+            "Added Audio/Video playback toggle on the player bar and in Settings, with embedded MP4 video playback inside the Details panel.",
+            "Aligned version with Android v1.9.10 (redesigned full-screen player, fullscreen landscape video, queue save/clear, and 10-band EQ parity).",
+            "Cleaned up player bar architecture and deprecated icon warnings."
+        ),
         "Desktop v1.9.9" to listOf(
             "Added Google Sign-In (via browser), Cookies import/paste (raw header, cookies.txt, Cookie-Editor JSON), and YouTube Music Sync (Liked Songs, History, Playlists, and live like sync).",
             "Session cookies are encrypted locally with AES-256-GCM in ~/.ytm-floss/account.json (never included in backups or sent to third parties)."

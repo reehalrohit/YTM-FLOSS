@@ -96,6 +96,7 @@ object DesktopLibraryCodec {
             put("batterySaverMode", s.batterySaverMode.name)
             put("ecoLowerAudioQuality", s.ecoLowerAudioQuality)
             put("ecoPauseDecorations", s.ecoPauseDecorations)
+            put("playbackMode", s.playbackMode.name)
         })
     }.toString()
 
@@ -196,7 +197,8 @@ object DesktopLibraryCodec {
                     eqSettings = DesktopEqSettings(sObj.optBoolean("eqEnabled", false), preset, DesktopEqMath.clampGains(gains)),
                     batterySaverMode = ecoMode,
                     ecoLowerAudioQuality = sObj.optBoolean("ecoLowerAudioQuality", true),
-                    ecoPauseDecorations = sObj.optBoolean("ecoPauseDecorations", true)
+                    ecoPauseDecorations = sObj.optBoolean("ecoPauseDecorations", true),
+                    playbackMode = DesktopPlaybackMode.fromStored(sObj.optString("playbackMode", ""))
                 )
             } else DesktopSettings()
 
