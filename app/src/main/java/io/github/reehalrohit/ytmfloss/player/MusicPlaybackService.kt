@@ -51,6 +51,7 @@ import io.github.reehalrohit.ytmfloss.data.DownloadManager
 import io.github.reehalrohit.ytmfloss.data.InnerTubeStreamFallback
 import io.github.reehalrohit.ytmfloss.data.LibraryStore
 import io.github.reehalrohit.ytmfloss.data.LocalAudioScanner
+import io.github.reehalrohit.ytmfloss.data.MultiSourceResolver
 import io.github.reehalrohit.ytmfloss.data.OkHttpDownloader
 import io.github.reehalrohit.ytmfloss.data.QueuePersistenceStore
 import io.github.reehalrohit.ytmfloss.data.ScrobbleManager
@@ -520,6 +521,8 @@ class MusicPlaybackService : MediaLibraryService() {
     private var activeDetails: TrackDetails? = null
     private var fallbackQueue: ArrayDeque<AudioStreamCandidate> = ArrayDeque()
     private val failedStreamUrls = mutableSetOf<String>()
+    private val failedSources = mutableSetOf<String>()
+    private var activeStreamSource: String? = null
     private var alternateClientTried: Boolean = false
     private var freshExtractionTried: Boolean = false
 
@@ -651,7 +654,22 @@ class MusicPlaybackService : MediaLibraryService() {
                 if (activeAttemptTrackUrl != currentTrack.url) {
                     resetRetryState(currentTrack.url)
                 }
-                activeStreamUrl?.let { failedStreamUrls.add(it) }
+                val failingUrl = activeStreamUrl
+                failingUrl?.let { failedStreamUrls.add(it) }
+                val sourceTag = activeStreamSource ?: MultiSourceResolver.detectSourceTag(
+                    (activeDetails ?: PlaybackStore.state.value.currentDetails)?.audioFormat
+                )
+
+                // If a raw IP-locked googlevideo URL from Invidious fails with HTTP 403, drop other
+                // raw googlevideo URLs from that same response and only try a local=true proxy if queued.
+                if (isBadHttp && sourceTag == "Invidious" && failingUrl != null &&
+                    !MultiSourceResolver.isInvidiousLocalProxyUrl(failingUrl)
+                ) {
+                    val proxyOnly = fallbackQueue.filter {
+                        MultiSourceResolver.isInvidiousLocalProxyUrl(it.url) && it.url !in failedStreamUrls
+                    }
+                    fallbackQueue = ArrayDeque(proxyOnly)
+                }
 
                 // Stage 1: Instantly try the next alternate format (e.g. M4A 128k after WebM Opus 160k 403)
                 if (isBadHttp && fallbackQueue.isNotEmpty()) {
@@ -663,7 +681,12 @@ class MusicPlaybackService : MediaLibraryService() {
                     }
                 }
 
-                // Stage 2: Re-extract preferring alternate InnerTube clients (ANDROID 2AMB / IOS 2AMB / ANDROID_MUSIC)
+                // Exclude a failing third-party source before Stage 2/3 so retries advance to alternate uploads
+                if (isBadHttp && (sourceTag == "Invidious" || sourceTag == "Piped" || sourceTag == "Audius")) {
+                    failedSources.add(sourceTag)
+                }
+
+                // Stage 2: Re-extract preferring alternate InnerTube clients (ANDROID 2AMB / IOS 2AMB / ANDROID_MUSIC / VISIONOS)
                 if (isBadHttp && !alternateClientTried) {
                     alternateClientTried = true
                     YtMusicRepository.invalidatePlaybackCache(
@@ -680,7 +703,7 @@ class MusicPlaybackService : MediaLibraryService() {
                     return
                 }
 
-                // Stage 3: One fresh extraction excluding already-failed URLs
+                // Stage 3: One fresh extraction excluding already-failed URLs & sources
                 if (!freshExtractionTried) {
                     freshExtractionTried = true
                     YtMusicRepository.invalidatePlaybackCache(
@@ -749,7 +772,13 @@ class MusicPlaybackService : MediaLibraryService() {
         ): ListenableFuture<SessionResult> {
             when (customCommand.customAction) {
                 PlaybackStore.CMD_PLAY_CURRENT -> {
-                    PlaybackStore.state.value.currentTrack?.let { resolveAndPlay(it) }
+                    val state = PlaybackStore.state.value
+                    state.currentTrack?.let { track ->
+                        if (state.playerError != null) {
+                            YtMusicRepository.invalidatePlaybackCache(track.url, currentAudioQuality())
+                        }
+                        resolveAndPlay(track)
+                    }
                 }
                 PlaybackStore.CMD_PLAY_NEXT -> playNext(autoAdvance = false)
                 PlaybackStore.CMD_PLAY_PREVIOUS -> playPrevious()
@@ -993,9 +1022,11 @@ class MusicPlaybackService : MediaLibraryService() {
     private fun resetRetryState(trackUrl: String) {
         activeAttemptTrackUrl = trackUrl
         activeStreamUrl = null
+        activeStreamSource = null
         activeDetails = null
         fallbackQueue = ArrayDeque()
         failedStreamUrls.clear()
+        failedSources.clear()
         alternateClientTried = false
         freshExtractionTried = false
     }
@@ -1014,9 +1045,14 @@ class MusicPlaybackService : MediaLibraryService() {
     ) {
         val quality = currentAudioQuality()
         activeStreamUrl = candidate.url
+        val displayFormat = if (activeStreamSource != null && !candidate.formatName.contains(" • ")) {
+            "${candidate.formatName} • $activeStreamSource"
+        } else {
+            candidate.formatName
+        }
         val updatedDetails = (activeDetails ?: PlaybackStore.state.value.currentDetails)?.copy(
             audioBitrateKbps = candidate.bitrateKbps,
-            audioFormat = candidate.formatName
+            audioFormat = displayFormat
         )
         activeDetails = updatedDetails
 
@@ -1190,9 +1226,11 @@ class MusicPlaybackService : MediaLibraryService() {
                     audioQuality = quality,
                     useCache = !isRetry,
                     preferAlternateClient = preferAlternateClient,
-                    excludeStreamUrls = failedStreamUrls.toSet()
+                    excludeStreamUrls = failedStreamUrls.toSet(),
+                    excludeSources = failedSources.toSet()
                 )
                 activeStreamUrl = resolved.streamUrl
+                activeStreamSource = MultiSourceResolver.detectSourceTag(resolved.details.audioFormat)
                 activeDetails = resolved.details
                 fallbackQueue = ArrayDeque(resolved.fallbackStreams.filter { it.url !in failedStreamUrls })
 

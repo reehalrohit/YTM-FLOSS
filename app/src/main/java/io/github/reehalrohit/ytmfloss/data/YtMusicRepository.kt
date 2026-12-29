@@ -411,10 +411,11 @@ class YtMusicRepository {
         audioQuality: AudioQuality = AudioQuality.HIGH,
         useCache: Boolean = true,
         preferAlternateClient: Boolean = false,
-        excludeStreamUrls: Set<String> = emptySet()
+        excludeStreamUrls: Set<String> = emptySet(),
+        excludeSources: Set<String> = emptySet()
     ): ResolvedPlayback = withContext(Dispatchers.IO) {
         val cacheKey = playbackCacheKey(track.url, audioQuality)
-        if (useCache && !preferAlternateClient && excludeStreamUrls.isEmpty()) {
+        if (useCache && !preferAlternateClient && excludeStreamUrls.isEmpty() && excludeSources.isEmpty()) {
             playbackCache.get(cacheKey)?.let { cached ->
                 if (!InnerTubeStreamFallback.isStreamUrlExpiringSoon(cached.streamUrl)) {
                     return@withContext cached
@@ -457,7 +458,7 @@ class YtMusicRepository {
             }
         }
 
-        // Tier 2: InnerTube alternate clients (ANDROID 2AMB / IOS 2AMB / ANDROID_MUSIC / ANDROID_VR) + redirect follow
+        // Tier 2: InnerTube alternate clients (ANDROID 2AMB / IOS 2AMB / ANDROID_MUSIC / ANDROID_VR / VISIONOS) + redirect follow
         val videoId = YtAccountStore.extractVideoIdFromUrl(track.url)
         if (!videoId.isNullOrBlank()) {
             val outcome = InnerTubeStreamFallback.resolve(
@@ -504,27 +505,31 @@ class YtMusicRepository {
 
         // Tier 3: Piped public federated instances fallback (zero PO-token issues)
         if (!videoId.isNullOrBlank()) {
-            val viaPiped = MultiSourceResolver.resolveViaPiped(
-                videoId = videoId,
-                quality = audioQuality,
-                excludeStreamUrls = excludeStreamUrls
-            )
-            if (viaPiped != null) {
-                val resolved = MultiSourceResolver.toResolvedPlayback(track, viaPiped)
-                playbackCache.put(cacheKey, resolved)
-                return@withContext resolved
+            if ("Piped" !in excludeSources) {
+                val viaPiped = MultiSourceResolver.resolveViaPiped(
+                    videoId = videoId,
+                    quality = audioQuality,
+                    excludeStreamUrls = excludeStreamUrls
+                )
+                if (viaPiped != null) {
+                    val resolved = MultiSourceResolver.toResolvedPlayback(track, viaPiped)
+                    playbackCache.put(cacheKey, resolved)
+                    return@withContext resolved
+                }
             }
 
-            // Tier 4: Invidious public federated instances fallback
-            val viaInvidious = MultiSourceResolver.resolveViaInvidious(
-                videoId = videoId,
-                quality = audioQuality,
-                excludeStreamUrls = excludeStreamUrls
-            )
-            if (viaInvidious != null) {
-                val resolved = MultiSourceResolver.toResolvedPlayback(track, viaInvidious)
-                playbackCache.put(cacheKey, resolved)
-                return@withContext resolved
+            // Tier 4: Invidious public federated instances fallback (proxied via local=true)
+            if ("Invidious" !in excludeSources) {
+                val viaInvidious = MultiSourceResolver.resolveViaInvidious(
+                    videoId = videoId,
+                    quality = audioQuality,
+                    excludeStreamUrls = excludeStreamUrls
+                )
+                if (viaInvidious != null) {
+                    val resolved = MultiSourceResolver.toResolvedPlayback(track, viaInvidious)
+                    playbackCache.put(cacheKey, resolved)
+                    return@withContext resolved
+                }
             }
         }
 
@@ -542,11 +547,13 @@ class YtMusicRepository {
         }
 
         // Tier 6: Audius Open Audio Protocol match fallback
-        val viaAudius = MultiSourceResolver.resolveAudiusForTrack(track)
-        if (viaAudius != null) {
-            val resolved = MultiSourceResolver.toResolvedPlayback(track, viaAudius)
-            playbackCache.put(cacheKey, resolved)
-            return@withContext resolved
+        if ("Audius" !in excludeSources) {
+            val viaAudius = MultiSourceResolver.resolveAudiusForTrack(track)
+            if (viaAudius != null) {
+                val resolved = MultiSourceResolver.toResolvedPlayback(track, viaAudius)
+                playbackCache.put(cacheKey, resolved)
+                return@withContext resolved
+            }
         }
 
         throw mapReadableError(primaryError ?: IllegalStateException("No playable audio stream found"))
@@ -719,7 +726,7 @@ class YtMusicRepository {
                 uploaderUrl = track.uploaderUrl
             ),
             relatedTracks = emptyList(),
-            fallbackStreams = emptyList()
+            fallbackStreams = fallbackStreams
         )
     }
 

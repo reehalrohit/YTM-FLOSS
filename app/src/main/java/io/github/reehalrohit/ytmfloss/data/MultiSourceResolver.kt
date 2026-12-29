@@ -162,6 +162,8 @@ object MultiSourceResolver {
 
     /**
      * Resolves a YouTube video ID via public federated Invidious instances.
+     * Passes instanceBase & videoId so adaptive audio formats can be proxied with
+     * `local=true` instead of returning IP-locked googlevideo.com URLs that HTTP 403.
      */
     fun resolveViaInvidious(
         videoId: String,
@@ -173,11 +175,32 @@ object MultiSourceResolver {
         for (base in instances) {
             val url = "${base.trimEnd('/')}/api/v1/videos/$videoId"
             val result = tryFetchJson(url)?.let { body ->
-                parseInvidiousStreams(body, quality, excludeStreamUrls)
+                parseInvidiousStreams(
+                    jsonBody = body,
+                    quality = quality,
+                    excludeStreamUrls = excludeStreamUrls,
+                    instanceBase = base,
+                    videoId = videoId
+                )
             }
             if (result != null) return result
         }
         return null
+    }
+
+    fun isInvidiousLocalProxyUrl(url: String): Boolean =
+        url.contains("/latest_version?", ignoreCase = true) &&
+            url.contains("local=true", ignoreCase = true)
+
+    fun detectSourceTag(audioFormat: String?): String? {
+        if (audioFormat.isNullOrBlank()) return null
+        return when {
+            audioFormat.contains("Invidious", ignoreCase = true) -> "Invidious"
+            audioFormat.contains("Piped", ignoreCase = true) -> "Piped"
+            audioFormat.contains("Audius", ignoreCase = true) -> "Audius"
+            audioFormat.contains("Alt source", ignoreCase = true) -> "Alt source"
+            else -> null
+        }
     }
 
     /**
@@ -275,23 +298,41 @@ object MultiSourceResolver {
     internal fun parseInvidiousStreams(
         jsonBody: String,
         quality: AudioQuality,
-        excludeStreamUrls: Set<String> = emptySet()
+        excludeStreamUrls: Set<String> = emptySet(),
+        instanceBase: String? = null,
+        videoId: String? = null
     ): SourceStreamResult? = runCatching {
         val root = JSONObject(jsonBody)
         val formats = root.optJSONArray("adaptiveFormats") ?: return@runCatching null
-        val candidates = ArrayList<AudioStreamCandidate>()
+        val cleanBase = instanceBase?.trim()?.trimEnd('/')?.takeIf { it.startsWith("https://", ignoreCase = true) }
+        val cleanVid = videoId?.trim()?.takeIf { it.isNotEmpty() }
+        val proxyCandidates = ArrayList<AudioStreamCandidate>()
+        val directCandidates = ArrayList<AudioStreamCandidate>()
         for (i in 0 until formats.length()) {
             val obj = formats.optJSONObject(i) ?: continue
             val mime = obj.optString("type", "")
             if (!mime.startsWith("audio/", ignoreCase = true)) continue
-            val url = obj.optString("url", "").trim()
-            if (url.isEmpty() || url in excludeStreamUrls) continue
+            val rawUrl = obj.optString("url", "").trim()
             val bitrateBps = obj.optInt("bitrate", 0)
             val kbps = if (bitrateBps > 1000) bitrateBps / 1000 else bitrateBps
             val fmt = mime.substringAfter("/").substringBefore(";").uppercase(Locale.US)
-            candidates.add(AudioStreamCandidate(url = url, bitrateKbps = kbps, formatName = fmt))
+            val itag = obj.optString("itag", "")
+                .ifBlank { InnerTubeStreamFallback.extractQueryParam(rawUrl, "itag").orEmpty() }
+                .trim()
+            if (cleanBase != null && cleanVid != null && itag.isNotEmpty() && itag.all { it.isDigit() }) {
+                val proxyUrl = "$cleanBase/latest_version?id=$cleanVid&itag=$itag&local=true"
+                if (proxyUrl !in excludeStreamUrls) {
+                    proxyCandidates.add(AudioStreamCandidate(url = proxyUrl, bitrateKbps = kbps, formatName = fmt))
+                }
+            }
+            if (rawUrl.isNotEmpty() && rawUrl !in excludeStreamUrls) {
+                directCandidates.add(AudioStreamCandidate(url = rawUrl, bitrateKbps = kbps, formatName = fmt))
+            }
         }
-        val ordered = pickOrderedByQuality(candidates, quality)
+        // Prefer Invidious local proxy URLs to avoid IP-locked googlevideo HTTP 403 errors
+        val orderedProxy = pickOrderedByQuality(proxyCandidates, quality)
+        val orderedDirect = pickOrderedByQuality(directCandidates, quality)
+        val ordered = orderedProxy + orderedDirect
         val best = ordered.firstOrNull() ?: return@runCatching null
         val thumb = root.optJSONArray("videoThumbnails")
             ?.let { arr ->
