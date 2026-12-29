@@ -16,8 +16,19 @@ object ChangelogData {
 
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
-            versionLabel = "v1.9.14",
+            versionLabel = "v1.9.15",
             tagLabel = "Latest",
+            changes = listOf(
+                "Upgraded Lock Screen Player lyrics sync with direct 120ms MediaController polling so lines and seek bar stay responsive while the screen is locked.",
+                "Applied saved per-track lyrics timing offset with inline −0.5s / reset / +0.5s nudge controls.",
+                "Added automatic offline .lrc fallback when offline or when remote providers return no lyrics.",
+                "Added mismatch detection for full-album and long-mix uploads (with Show anyway toggle) plus instrumental outro state.",
+                "Redesigned lock-screen lyrics as a 3-line animated preview with romanization and tap-to-expand scrollable synced lyrics (tap any line to seek).",
+                "Fixed dark status/navigation bar icon contrast on the lock screen, real-time clock updates, and animated Like heart feedback."
+            )
+        ),
+        ChangelogRelease(
+            versionLabel = "v1.9.14",
             changes = listOf(
                 "Upgraded offline downloads (Android & Desktop) with HTTP Range resume, Content-Length completeness checks, and automatic retry with backoff.",
                 "Added live download speed, bytes progress, Active Downloads & Failed Downloads cards with Retry / Retry All / Cancel All in Library.",
