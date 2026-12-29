@@ -96,6 +96,7 @@ object UpdateVersionCodec {
                 }
             }
         }
+        if (apkUrl.isNullOrBlank()) return null
         return UpdateInfo(
             version = normalizeVersion(tag),
             releaseUrl = releaseUrl,
@@ -120,12 +121,13 @@ object UpdateVersionCodec {
         return runCatching {
             val obj = JSONObject(rawJson)
             val version = normalizeVersion(obj.optString("version", ""))
-            if (version.isEmpty() || !isNewer(version, currentVersion)) return@runCatching null
+            val apkUrl = obj.optString("apkUrl", "").takeIf { it.isNotBlank() }
+            if (version.isEmpty() || !isNewer(version, currentVersion) || apkUrl == null) return@runCatching null
             UpdateInfo(
                 version = version,
                 releaseUrl = obj.optString("releaseUrl", "")
                     .ifBlank { "https://github.com/reehalrohit/YTM-FLOSS/releases/tag/v$version" },
-                apkUrl = obj.optString("apkUrl", "").takeIf { it.isNotBlank() },
+                apkUrl = apkUrl,
                 apkSha256 = obj.optString("apkSha256", "").takeIf { it.isNotBlank() },
                 apkSizeBytes = obj.optLong("apkSizeBytes", 0L).coerceAtLeast(0L),
                 notes = obj.optString("notes", "")

@@ -775,6 +775,9 @@ fun DesktopChangelogDialog(
     onDismiss: () -> Unit
 ) {
     val notes = listOf(
+        "Desktop v1.9.13" to listOf(
+            "Aligned version with Android v1.9.13 (Lock Screen Player API 24 lint fix & direct in-app update guard)."
+        ),
         "Desktop v1.9.12" to listOf(
             "Added Smart Automix (auto-tuned 3–9s DJ S-curve transitions) and manual Crossfade slider (0–12s) in Settings.",
             "Aligned version with Android v1.9.12 (Smart Automix, rich MediaSession lock-screen controls, and opt-in full-screen Lock Screen Player)."

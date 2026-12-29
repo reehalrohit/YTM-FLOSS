@@ -39,8 +39,8 @@ android {
             ?: "io.github.reehalrohit.ytmfloss"
         minSdk = 24
         targetSdk = 36
-        versionCode = 26
-        versionName = "1.9.12"
+        versionCode = 27
+        versionName = "1.9.13"
     }
 
     signingConfigs {
