@@ -105,8 +105,8 @@ class MainActivity : ComponentActivity() {
             val incomingVoice by pendingVoiceQuery
             val incomingShortcut by pendingShortcut
             val appSettings by settingsStore.settings.collectAsStateWithLifecycle()
-            applyAmoledTheme(appSettings.amoledTheme)
-            MaterialTheme(colorScheme = if (appSettings.amoledTheme) YtmAmoledScheme else YtmDarkScheme) {
+            applyAppTheme(appSettings.effectiveThemePreset())
+            MaterialTheme(colorScheme = activeColorScheme()) {
                 Surface(modifier = Modifier.fillMaxSize(), color = YtmBg) {
                     YtmApp(
                         incomingDeepLink = incomingLink,
@@ -588,6 +588,7 @@ fun YtmApp(
             onToggleDynamicColors = vm::setDynamicColors,
             onToggleSkipSilence = vm::setSkipSilence,
             onToggleAmoledTheme = vm::setAmoledTheme,
+            onSelectThemePreset = vm::setThemePreset,
             onToggleSponsorBlock = vm::setSponsorBlockEnabled,
             onToggleWifiOnlyDownloads = vm::setWifiOnlyDownloads,
             onToggleAudioOffload = vm::setAudioOffloadEnabled,

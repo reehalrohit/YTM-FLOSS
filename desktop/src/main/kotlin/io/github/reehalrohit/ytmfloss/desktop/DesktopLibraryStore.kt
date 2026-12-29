@@ -80,6 +80,7 @@ object DesktopLibraryCodec {
             put("autoplayRelated", s.autoplayRelated)
             put("dynamicColors", s.dynamicColors)
             put("amoledTheme", s.amoledTheme)
+            put("themePreset", s.themePreset.name)
             put("sponsorBlockEnabled", s.sponsorBlockEnabled)
             put("hideExplicit", s.hideExplicit)
             put("romanizeLyrics", s.romanizeLyrics)
@@ -179,6 +180,10 @@ object DesktopLibraryCodec {
                     autoplayRelated = sObj.optBoolean("autoplayRelated", true),
                     dynamicColors = sObj.optBoolean("dynamicColors", true),
                     amoledTheme = sObj.optBoolean("amoledTheme", false),
+                    themePreset = DesktopThemePreset.fromStored(
+                        raw = sObj.optString("themePreset", ""),
+                        fallbackAmoled = sObj.optBoolean("amoledTheme", false)
+                    ),
                     sponsorBlockEnabled = sObj.optBoolean("sponsorBlockEnabled", false),
                     hideExplicit = sObj.optBoolean("hideExplicit", false),
                     romanizeLyrics = sObj.optBoolean("romanizeLyrics", false),

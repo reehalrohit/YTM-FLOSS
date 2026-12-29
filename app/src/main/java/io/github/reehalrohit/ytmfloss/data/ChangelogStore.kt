@@ -16,8 +16,14 @@ object ChangelogData {
 
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
-            versionLabel = "v1.9.3",
+            versionLabel = "v1.9.4",
             tagLabel = "Latest",
+            changes = listOf(
+                "Stability improvements and minor bug fixes."
+            )
+        ),
+        ChangelogRelease(
+            versionLabel = "v1.9.3",
             changes = listOf(
                 "Upgraded InnerTube fallback clients (ANDROID 21.26.364, ANDROID_MUSIC 7.27.52) and added TVHTML5_SIMPLY_EMBEDDED_PLAYER fallback for better playback reliability.",
                 "Expiry-aware playback cache: automatically refreshes expiring googlevideo.com URLs before playback hits HTTP 403.",

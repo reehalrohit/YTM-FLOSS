@@ -34,6 +34,7 @@ import coil.annotation.ExperimentalCoilApi
 import coil.imageLoader
 import io.github.reehalrohit.ytmfloss.R
 import io.github.reehalrohit.ytmfloss.data.AppSettings
+import io.github.reehalrohit.ytmfloss.data.AppThemePreset
 import io.github.reehalrohit.ytmfloss.data.AudioCacheProvider
 import io.github.reehalrohit.ytmfloss.data.AudioQuality
 import io.github.reehalrohit.ytmfloss.data.DownloadEvictionPolicy
@@ -58,6 +59,7 @@ fun SettingsSheet(
     onToggleDynamicColors: (Boolean) -> Unit,
     onToggleSkipSilence: (Boolean) -> Unit,
     onToggleAmoledTheme: (Boolean) -> Unit,
+    onSelectThemePreset: (AppThemePreset) -> Unit = {},
     onToggleSponsorBlock: (Boolean) -> Unit,
     onToggleWifiOnlyDownloads: (Boolean) -> Unit,
     onToggleAudioOffload: (Boolean) -> Unit,
@@ -88,6 +90,7 @@ fun SettingsSheet(
     var showQualityPicker by remember { mutableStateOf(false) }
     var showMobileQualityPicker by remember { mutableStateOf(false) }
     var showStorageLimitPicker by remember { mutableStateOf(false) }
+    var showThemePicker by remember { mutableStateOf(false) }
     var cacheBytes by remember { mutableLongStateOf(0L) }
     val versionInfo = rememberAppVersionInfo()
 
@@ -201,6 +204,12 @@ fun SettingsSheet(
                 subtitle = stringResource(R.string.settings_autoplay_subtitle),
                 checked = settings.autoplayRelated,
                 onCheckedChange = onToggleAutoplay
+            )
+            SettingsRow(
+                icon = Icons.Rounded.ColorLens,
+                title = "App Theme",
+                subtitle = "${settings.effectiveThemePreset().label} • ${settings.effectiveThemePreset().subtitle}",
+                onClick = { showThemePicker = true }
             )
             SettingsSwitchRow(
                 icon = Icons.Rounded.Palette,
@@ -413,6 +422,89 @@ fun SettingsSheet(
                     .padding(horizontal = 8.dp, vertical = 4.dp)
             )
         }
+    }
+
+    if (showThemePicker) {
+        val currentPreset = settings.effectiveThemePreset()
+        AlertDialog(
+            onDismissRequest = { showThemePicker = false },
+            containerColor = YtmSurfaceElevated,
+            title = { Text("App Theme", fontWeight = FontWeight.Bold, color = Color.White) },
+            text = {
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 380.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(AppThemePreset.entries, key = { it.name }) { preset ->
+                        val selected = preset == currentPreset
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (selected) Color(preset.accentHex).copy(alpha = 0.22f)
+                                    else Color(preset.surfaceHex)
+                                )
+                                .clickable {
+                                    onSelectThemePreset(preset)
+                                    showThemePicker = false
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy((-6).dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(androidx.compose.foundation.shape.CircleShape)
+                                        .background(Color(preset.bgHex))
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(androidx.compose.foundation.shape.CircleShape)
+                                        .background(Color(preset.accentHex))
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(androidx.compose.foundation.shape.CircleShape)
+                                        .background(Color(preset.secondaryHex))
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = preset.label,
+                                    color = Color.White,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                Text(
+                                    text = preset.subtitle,
+                                    color = Color(preset.subtextHex),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (selected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = null,
+                                    tint = Color(preset.accentHex)
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showThemePicker = false }) {
+                    Text(stringResource(R.string.action_close), color = YtmAccent)
+                }
+            }
+        )
     }
 
     if (showRegionPicker) {

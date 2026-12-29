@@ -71,52 +71,70 @@ import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private val YtmStandardBg = Color(0xFF0A0A0E)
-private val YtmStandardSurface = Color(0xFF15151E)
-private val YtmStandardSurfaceElevated = Color(0xFF21212E)
+private var activeThemePreset by mutableStateOf(io.github.reehalrohit.ytmfloss.data.AppThemePreset.OBSIDIAN)
 
-private val YtmAmoledBg = Color(0xFF000000)
-private val YtmAmoledSurface = Color(0xFF0A0A0C)
-private val YtmAmoledSurfaceElevated = Color(0xFF16161A)
-
-val YtmAccent = Color(0xFFFF2E55)
-val YtmSubtext = Color(0xFFA2A2B5)
-
-private var isAmoledActive by mutableStateOf(false)
+fun applyAppTheme(preset: io.github.reehalrohit.ytmfloss.data.AppThemePreset) {
+    activeThemePreset = preset
+}
 
 fun applyAmoledTheme(enabled: Boolean) {
-    isAmoledActive = enabled
+    if (enabled) {
+        activeThemePreset = io.github.reehalrohit.ytmfloss.data.AppThemePreset.AMOLED
+    } else if (activeThemePreset == io.github.reehalrohit.ytmfloss.data.AppThemePreset.AMOLED) {
+        activeThemePreset = io.github.reehalrohit.ytmfloss.data.AppThemePreset.OBSIDIAN
+    }
 }
 
 val YtmBg: Color
-    get() = if (isAmoledActive) YtmAmoledBg else YtmStandardBg
+    get() = Color(activeThemePreset.bgHex)
 
 val YtmSurface: Color
-    get() = if (isAmoledActive) YtmAmoledSurface else YtmStandardSurface
+    get() = Color(activeThemePreset.surfaceHex)
 
 val YtmSurfaceElevated: Color
-    get() = if (isAmoledActive) YtmAmoledSurfaceElevated else YtmStandardSurfaceElevated
+    get() = Color(activeThemePreset.elevatedHex)
 
-val YtmDarkScheme = darkColorScheme(
+val YtmAccent: Color
+    get() = Color(activeThemePreset.accentHex)
+
+val YtmSecondaryAccent: Color
+    get() = Color(activeThemePreset.secondaryHex)
+
+val YtmSubtext: Color
+    get() = Color(activeThemePreset.subtextHex)
+
+fun activeColorScheme(): ColorScheme = darkColorScheme(
     primary = YtmAccent,
     onPrimary = Color.White,
-    background = YtmStandardBg,
+    secondary = YtmSecondaryAccent,
+    background = YtmBg,
     onBackground = Color.White,
-    surface = YtmStandardSurface,
+    surface = YtmSurface,
     onSurface = Color.White,
-    surfaceVariant = YtmStandardSurfaceElevated,
+    surfaceVariant = YtmSurfaceElevated,
     onSurfaceVariant = YtmSubtext
 )
 
-val YtmAmoledScheme = darkColorScheme(
-    primary = YtmAccent,
+val YtmDarkScheme = darkColorScheme(
+    primary = Color(0xFFFF2E55),
     onPrimary = Color.White,
-    background = YtmAmoledBg,
+    background = Color(0xFF0A0A0E),
     onBackground = Color.White,
-    surface = YtmAmoledSurface,
+    surface = Color(0xFF15151E),
     onSurface = Color.White,
-    surfaceVariant = YtmAmoledSurfaceElevated,
-    onSurfaceVariant = YtmSubtext
+    surfaceVariant = Color(0xFF21212E),
+    onSurfaceVariant = Color(0xFFA2A2B5)
+)
+
+val YtmAmoledScheme = darkColorScheme(
+    primary = Color(0xFFFF2E55),
+    onPrimary = Color.White,
+    background = Color(0xFF000000),
+    onBackground = Color.White,
+    surface = Color(0xFF0A0A0C),
+    onSurface = Color.White,
+    surfaceVariant = Color(0xFF16161A),
+    onSurfaceVariant = Color(0xFFA2A2B5)
 )
 
 @Composable
@@ -612,13 +630,18 @@ fun FullScreenPlayer(
         } else {
             0.35f
         }
-        val secondaryOrbColor = remember(accentColor) {
-            Color(
-                red = (accentColor.red * 0.72f + 0.14f).coerceIn(0f, 1f),
-                green = (accentColor.green * 0.58f + 0.08f).coerceIn(0f, 1f),
-                blue = (accentColor.blue * 0.85f + 0.22f).coerceIn(0f, 1f),
-                alpha = 0.22f
-            )
+        val secondaryOrbBase = YtmSecondaryAccent
+        val secondaryOrbColor = remember(accentColor, secondaryOrbBase, state.settings.dynamicColors) {
+            if (!state.settings.dynamicColors) {
+                secondaryOrbBase.copy(alpha = 0.28f)
+            } else {
+                Color(
+                    red = (accentColor.red * 0.72f + 0.14f).coerceIn(0f, 1f),
+                    green = (accentColor.green * 0.58f + 0.08f).coerceIn(0f, 1f),
+                    blue = (accentColor.blue * 0.85f + 0.22f).coerceIn(0f, 1f),
+                    alpha = 0.22f
+                )
+            }
         }
         if (!state.settings.amoledTheme) {
             Canvas(modifier = Modifier.fillMaxSize()) {

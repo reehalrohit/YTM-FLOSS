@@ -775,6 +775,9 @@ fun DesktopChangelogDialog(
     onDismiss: () -> Unit
 ) {
     val notes = listOf(
+        "Desktop v1.9.4" to listOf(
+            "Stability improvements and minor bug fixes."
+        ),
         "Desktop v1.9.3" to listOf(
             "Aligned version with YTM Floss v1.9.3 (playback, sources, and stability improvements)."
         ),

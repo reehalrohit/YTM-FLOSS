@@ -87,15 +87,16 @@ fun YtmFlossDesktopApp(
         DesktopImageLoader.setMemoryLimit(if (ecoActive) 40 else 96)
     }
 
+    val activeTheme = library.settings.effectiveThemePreset()
     var dynamicAccentRgb by remember { mutableStateOf(0xFF0033) }
     val accentColor = if (library.settings.dynamicColors && !(ecoActive && library.settings.ecoPauseDecorations)) {
         rgbToComposeColor(dynamicAccentRgb)
-    } else DefaultAccentRed
+    } else Color(activeTheme.accentHex)
 
-    val bgColor = if (library.settings.amoledTheme) Color(0xFF000000) else Color(0xFF0B0B0F)
-    val sidebarColor = if (library.settings.amoledTheme) Color(0xFF050507) else Color(0xFF121218)
-    val surfaceColor = if (library.settings.amoledTheme) Color(0xFF0E0E12) else Color(0xFF181820)
-    val elevatedColor = if (library.settings.amoledTheme) Color(0xFF16161C) else Color(0xFF22222C)
+    val bgColor = Color(activeTheme.bgHex)
+    val sidebarColor = Color(activeTheme.sidebarHex)
+    val surfaceColor = Color(activeTheme.surfaceHex)
+    val elevatedColor = Color(activeTheme.elevatedHex)
 
     var page by remember { mutableStateOf(DesktopPage.HOME) }
     var libraryTab by remember { mutableStateOf(0) } // 0=Liked, 1=History, 2=Playlists, 3=Downloads, 4=Local
@@ -2455,8 +2456,58 @@ private fun SettingsView(
         }
         item {
             SettingsCard("Appearance & Lyrics", surfaceColor) {
+                Text("Theme", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val activePreset = settings.effectiveThemePreset()
+                    DesktopThemePreset.entries.forEach { preset ->
+                        val selected = preset == activePreset
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                onUpdate(
+                                    settings.copy(
+                                        themePreset = preset,
+                                        amoledTheme = preset == DesktopThemePreset.AMOLED
+                                    )
+                                )
+                            },
+                            label = { Text(preset.label, fontSize = 12.sp) },
+                            leadingIcon = {
+                                Row(horizontalArrangement = Arrangement.spacedBy((-4).dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(12.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(preset.accentHex))
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(12.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(preset.secondaryHex))
+                                    )
+                                }
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = Color(preset.accentHex).copy(alpha = 0.25f),
+                                selectedLabelColor = Color.White
+                            )
+                        )
+                    }
+                }
                 ToggleRow("Dynamic accent colors from album art", settings.dynamicColors) { onUpdate(settings.copy(dynamicColors = it)) }
-                ToggleRow("Pure Black AMOLED theme", settings.amoledTheme) { onUpdate(settings.copy(amoledTheme = it)) }
+                ToggleRow("Pure Black AMOLED theme", settings.amoledTheme) { enabled ->
+                    val nextPreset = when {
+                        enabled -> DesktopThemePreset.AMOLED
+                        settings.themePreset == DesktopThemePreset.AMOLED -> DesktopThemePreset.OBSIDIAN
+                        else -> settings.themePreset
+                    }
+                    onUpdate(settings.copy(amoledTheme = enabled, themePreset = nextPreset))
+                }
                 ToggleRow("Hide explicit tracks", settings.hideExplicit) { onUpdate(settings.copy(hideExplicit = it)) }
                 ToggleRow("Romanize Hindi / Punjabi / Korean lyrics", settings.romanizeLyrics) { onUpdate(settings.copy(romanizeLyrics = it)) }
             }
