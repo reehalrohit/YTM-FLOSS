@@ -25,7 +25,10 @@ object MultiSourceResolver {
     )
 
     val INVIDIOUS_INSTANCES = listOf(
-        "https://yt.chocolatemoo53.com"
+        "https://yt.chocolatemoo53.com",
+        "https://invidious.nerdvpn.de",
+        "https://invidious.tiekoetter.com",
+        "https://inv.nadeko.net"
     )
 
     const val AUDIUS_API_BASE = "https://api.audius.co/v1"

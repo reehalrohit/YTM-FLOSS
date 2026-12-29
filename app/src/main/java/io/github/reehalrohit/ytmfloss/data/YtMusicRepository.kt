@@ -415,7 +415,12 @@ class YtMusicRepository {
     ): ResolvedPlayback = withContext(Dispatchers.IO) {
         val cacheKey = playbackCacheKey(track.url, audioQuality)
         if (useCache && !preferAlternateClient && excludeStreamUrls.isEmpty()) {
-            playbackCache.get(cacheKey)?.let { return@withContext it }
+            playbackCache.get(cacheKey)?.let { cached ->
+                if (!InnerTubeStreamFallback.isStreamUrlExpiringSoon(cached.streamUrl)) {
+                    return@withContext cached
+                }
+                playbackCache.remove(cacheKey)
+            }
         }
 
         // Direct open-catalog playback for Audius tracks
@@ -778,8 +783,14 @@ class YtMusicRepository {
         private fun playbackCacheKey(trackUrl: String, quality: AudioQuality): String =
             "$trackUrl|${quality.name}"
 
-        fun hasCachedPlayback(trackUrl: String, quality: AudioQuality): Boolean =
-            playbackCache.get(playbackCacheKey(trackUrl, quality)) != null
+        fun hasCachedPlayback(trackUrl: String, quality: AudioQuality): Boolean {
+            val cached = playbackCache.get(playbackCacheKey(trackUrl, quality)) ?: return false
+            if (InnerTubeStreamFallback.isStreamUrlExpiringSoon(cached.streamUrl)) {
+                playbackCache.remove(playbackCacheKey(trackUrl, quality))
+                return false
+            }
+            return true
+        }
 
         fun invalidatePlaybackCache(trackUrl: String, quality: AudioQuality) {
             playbackCache.remove(playbackCacheKey(trackUrl, quality))

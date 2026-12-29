@@ -16,8 +16,19 @@ object ChangelogData {
 
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
-            versionLabel = "v1.9.2",
+            versionLabel = "v1.9.3",
             tagLabel = "Latest",
+            changes = listOf(
+                "Upgraded InnerTube fallback clients (ANDROID 21.26.364, ANDROID_MUSIC 7.27.52) and added TVHTML5_SIMPLY_EMBEDDED_PLAYER fallback for better playback reliability.",
+                "Expiry-aware playback cache: automatically refreshes expiring googlevideo.com URLs before playback hits HTTP 403.",
+                "Fixed sleep timer so it pauses when playback is paused (no more early stop or muted volume on resume).",
+                "Lyrics accuracy & speed: added remix/live/acoustic version-matching scoring and tightened failover timeouts (4s/5s/6s).",
+                "Upgraded FullScreenPlayer with a slowly drifting dual-orb mesh backdrop (auto-paused when stopped or in AMOLED mode).",
+                "Refreshed Invidious fallback instances (4 healthy HTTPS endpoints from api.invidious.io)."
+            )
+        ),
+        ChangelogRelease(
+            versionLabel = "v1.9.2",
             changes = listOf(
                 "Live music source auto-refresh: app fetches healthy Piped, Invidious, and Audius endpoints from sources/sources.json with 6-hour caching and safe offline fallbacks.",
                 "Updated bundled Invidious fallback instances (added yt.chocolatemoo53.com and invidious.tiekoetter.com; removed stale privacyredirect entry).",

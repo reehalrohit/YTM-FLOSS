@@ -49,13 +49,15 @@ object InnerTubeStreamFallback {
     private const val CPN_ALPHABET = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"
 
     internal const val ANDROID_USER_AGENT =
-        "com.google.android.youtube/19.29.35 (Linux; U; Android 14) gzip"
+        "com.google.android.youtube/21.26.364 (Linux; U; Android 14) gzip"
     internal const val ANDROID_MUSIC_USER_AGENT =
-        "com.google.android.apps.youtube.music/7.21.50 (Linux; U; Android 14) gzip"
+        "com.google.android.apps.youtube.music/7.27.52 (Linux; U; Android 14) gzip"
     internal const val IOS_USER_AGENT =
         "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
     internal const val ANDROID_VR_USER_AGENT =
         "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
+    internal const val TV_EMBEDDED_USER_AGENT =
+        "Mozilla/5.0 (PlayStation; PlayStation 4/12.00) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.4 Safari/605.1.15"
     private const val VISIONOS_USER_AGENT_FALLBACK =
         "com.google.visionos.youtube/1.04(RealityDevice17,1; U; CPU visionOS 26_6_0 like Mac OS X; IN)"
 
@@ -81,7 +83,7 @@ object InnerTubeStreamFallback {
             endpoint = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
             userAgent = ANDROID_USER_AGENT,
             clientName = "ANDROID",
-            clientVersion = "19.29.35",
+            clientVersion = "21.26.364",
             clientNameHeaderId = "3",
             params = "2AMB",
             osName = "Android",
@@ -106,7 +108,7 @@ object InnerTubeStreamFallback {
             endpoint = "https://music.youtube.com/youtubei/v1/player?prettyPrint=false",
             userAgent = ANDROID_MUSIC_USER_AGENT,
             clientName = "ANDROID_MUSIC",
-            clientVersion = "7.21.50",
+            clientVersion = "7.27.52",
             clientNameHeaderId = "21",
             osName = "Android",
             osVersion = "14",
@@ -124,6 +126,14 @@ object InnerTubeStreamFallback {
             osName = "Android",
             osVersion = "12L",
             androidSdkVersion = 32
+        ),
+        ClientSpec(
+            label = "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
+            endpoint = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
+            userAgent = TV_EMBEDDED_USER_AGENT,
+            clientName = "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
+            clientVersion = "2.0",
+            clientNameHeaderId = "85"
         )
     )
 
@@ -210,6 +220,11 @@ object InnerTubeStreamFallback {
             "ANDROID_MUSIC" -> StreamRequestHeaders(userAgent = ANDROID_MUSIC_USER_AGENT)
             "IOS" -> StreamRequestHeaders(userAgent = IOS_USER_AGENT)
             "ANDROID_VR" -> StreamRequestHeaders(userAgent = ANDROID_VR_USER_AGENT)
+            "TVHTML5", "TVHTML5_SIMPLY_EMBEDDED_PLAYER" -> StreamRequestHeaders(
+                userAgent = TV_EMBEDDED_USER_AGENT,
+                origin = "https://www.youtube.com",
+                referer = "https://www.youtube.com/"
+            )
             "WEB_REMIX" -> StreamRequestHeaders(
                 userAgent = OkHttpDownloader.USER_AGENT,
                 origin = "https://music.youtube.com",
@@ -222,6 +237,20 @@ object InnerTubeStreamFallback {
             )
             else -> StreamRequestHeaders(userAgent = OkHttpDownloader.USER_AGENT)
         }
+    }
+
+    /**
+     * Returns true when a `googlevideo.com` URL's `expire=` Unix timestamp is already past
+     * or within [minRemainingSec] seconds of expiring, preventing stale-cache HTTP 403 errors.
+     */
+    fun isStreamUrlExpiringSoon(
+        streamUrl: String,
+        nowEpochSec: Long = System.currentTimeMillis() / 1000L,
+        minRemainingSec: Long = 90L
+    ): Boolean {
+        if (!streamUrl.contains("googlevideo.com", ignoreCase = true)) return false
+        val expireSec = extractQueryParam(streamUrl, "expire")?.toLongOrNull() ?: return false
+        return expireSec <= nowEpochSec + minRemainingSec
     }
 
     /**

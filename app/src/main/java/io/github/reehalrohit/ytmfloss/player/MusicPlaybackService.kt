@@ -1365,13 +1365,22 @@ class MusicPlaybackService : MediaLibraryService() {
         PlaybackStore.update { it.copy(sleepTimerEndOfTrack = false) }
         sleepTimerJob = serviceScope.launch {
             var remaining = minutes * 60
+            PlaybackStore.update { it.copy(sleepTimerRemainingSec = remaining) }
             while (remaining > 0) {
-                PlaybackStore.update { it.copy(sleepTimerRemainingSec = remaining) }
-                if (remaining <= SleepTimerMath.FADE_OUT_WINDOW_SEC) {
-                    exoPlayer?.volume = SleepTimerMath.volumeForRemainingSeconds(remaining)
+                val player = exoPlayer
+                if (player?.isPlaying == true) {
+                    PlaybackStore.update { it.copy(sleepTimerRemainingSec = remaining) }
+                    if (remaining <= SleepTimerMath.FADE_OUT_WINDOW_SEC) {
+                        player.volume = SleepTimerMath.volumeForRemainingSeconds(remaining)
+                    }
+                    delay(1000L)
+                    remaining--
+                } else {
+                    if (player != null && player.volume < 1f) {
+                        player.volume = 1f
+                    }
+                    delay(1000L)
                 }
-                delay(1000L)
-                remaining--
             }
             exoPlayer?.pause()
             exoPlayer?.volume = 1f

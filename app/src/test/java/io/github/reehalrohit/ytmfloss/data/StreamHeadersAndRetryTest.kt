@@ -108,5 +108,32 @@ class StreamHeadersAndRetryTest {
         val androidSpec = InnerTubeStreamFallback.FALLBACK_CLIENTS.first { it.label == "ANDROID" }
         val payload = InnerTubeStreamFallback.buildPlayerPayload("vid1", androidSpec, "en", "IN")
         assertTrue(payload.contains("\"params\":\"2AMB\""))
+        assertTrue(labels.contains("TVHTML5_SIMPLY_EMBEDDED_PLAYER"))
+    }
+
+    @Test
+    fun resolveStreamHeaders_handlesTvEmbeddedClient() {
+        val tv = InnerTubeStreamFallback.resolveStreamHeaders(
+            "https://rr1---sn.googlevideo.com/videoplayback?itag=140&c=TVHTML5_SIMPLY_EMBEDDED_PLAYER"
+        )
+        assertEquals(InnerTubeStreamFallback.TV_EMBEDDED_USER_AGENT, tv.userAgent)
+        assertEquals("https://www.youtube.com", tv.origin)
+        assertEquals("https://www.youtube.com/", tv.referer)
+    }
+
+    @Test
+    fun isStreamUrlExpiringSoon_detectsExpiredAndNearExpiryUrls() {
+        val now = 1_700_000_000L
+        val expired = "https://rr1---sn.googlevideo.com/videoplayback?expire=${now - 10}"
+        val soon = "https://rr1---sn.googlevideo.com/videoplayback?expire=${now + 60}"
+        val fresh = "https://rr1---sn.googlevideo.com/videoplayback?expire=${now + 3600}"
+        val missing = "https://rr1---sn.googlevideo.com/videoplayback?itag=140"
+        val other = "https://api.audius.co/v1/tracks/1/stream?expire=${now - 10}"
+
+        assertTrue(InnerTubeStreamFallback.isStreamUrlExpiringSoon(expired, nowEpochSec = now))
+        assertTrue(InnerTubeStreamFallback.isStreamUrlExpiringSoon(soon, nowEpochSec = now))
+        assertTrue(!InnerTubeStreamFallback.isStreamUrlExpiringSoon(fresh, nowEpochSec = now))
+        assertTrue(!InnerTubeStreamFallback.isStreamUrlExpiringSoon(missing, nowEpochSec = now))
+        assertTrue(!InnerTubeStreamFallback.isStreamUrlExpiringSoon(other, nowEpochSec = now))
     }
 }
