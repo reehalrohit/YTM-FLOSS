@@ -16,8 +16,17 @@ object ChangelogData {
 
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
-            versionLabel = "v1.9.18",
+            versionLabel = "v1.9.19",
             tagLabel = "Latest",
+            changes = listOf(
+                "Smooth density-independent gestures: upgraded MiniPlayerBar, FullScreenPlayer, and FullScreenPlayerSheet with dp-based thresholds, VelocityTracker flick detection, elastic rubber-band damping, and tactile haptic ticks.",
+                "Added swipe-up-to-expand and live GPU-accelerated horizontal slide feedback on the Mini Player bar.",
+                "Upgraded track swipe rows with cached gradient brushes, light-theme-safe reveal colors, live threshold-crossing haptics, and tactile ticks during queue drag-reordering.",
+                "Optimized scrolling & memory: capped list thumbnail decode size (160px / 144px), added LazyColumn contentType recycling across Home & Library, skipped gradient allocations on non-current rows, tuned Coil for low-RAM devices, and added onTrimMemory cache cleanup."
+            )
+        ),
+        ChangelogRelease(
+            versionLabel = "v1.9.18",
             changes = listOf(
                 "Bundled 4 offline SIL OFL font families (Plus Jakarta Sans as new default, Inter, Outfit, Space Grotesk) plus System font — 100% offline, zero Play Services needed.",
                 "Added tuned Material 3 Typography scale with tight editorial headline tracking and balanced optical hierarchy across the app and Lock Screen Player.",

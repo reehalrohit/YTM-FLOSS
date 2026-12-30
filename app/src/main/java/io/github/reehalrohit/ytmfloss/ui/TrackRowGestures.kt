@@ -54,6 +54,22 @@ fun SwipeableTrackRow(
         },
         positionalThreshold = { totalDistance -> totalDistance * 0.24f }
     )
+    val startBrush = remember(YtmAccent) {
+        Brush.horizontalGradient(listOf(YtmAccent.copy(alpha = 0.36f), YtmAccent.copy(alpha = 0.12f)))
+    }
+    val endBrush = remember(YtmChipBg, YtmHairlineStrong) {
+        Brush.horizontalGradient(listOf(YtmChipBg, YtmHairlineStrong))
+    }
+    val emptyBrush = remember {
+        Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+    }
+    val targetValue = dismissState.targetValue
+    LaunchedEffect(targetValue) {
+        if (targetValue != SwipeToDismissBoxValue.Settled) {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
+
     SwipeToDismissBox(
         state = dismissState,
         enableDismissFromStartToEnd = onPlayNext != null,
@@ -61,15 +77,9 @@ fun SwipeableTrackRow(
         backgroundContent = {
             val direction = dismissState.dismissDirection
             val bgBrush = when (direction) {
-                SwipeToDismissBoxValue.StartToEnd -> Brush.horizontalGradient(
-                    listOf(YtmAccent.copy(alpha = 0.40f), YtmAccent.copy(alpha = 0.14f))
-                )
-                SwipeToDismissBoxValue.EndToStart -> Brush.horizontalGradient(
-                    listOf(YtmChipBg, Color.White.copy(alpha = 0.22f))
-                )
-                SwipeToDismissBoxValue.Settled -> Brush.horizontalGradient(
-                    listOf(Color.Transparent, Color.Transparent)
-                )
+                SwipeToDismissBoxValue.StartToEnd -> startBrush
+                SwipeToDismissBoxValue.EndToStart -> endBrush
+                SwipeToDismissBoxValue.Settled -> emptyBrush
             }
             val alignment = when (direction) {
                 SwipeToDismissBoxValue.StartToEnd -> Alignment.CenterStart
@@ -103,7 +113,7 @@ fun SwipeableTrackRow(
 }
 
 /**
- * Drag handle for live queue reordering inside a LazyColumn.
+ * Drag handle for live queue reordering inside a LazyColumn with tactile haptic ticks.
  */
 @Composable
 fun QueueDragHandle(
@@ -113,6 +123,7 @@ fun QueueDragHandle(
     onMove: (from: Int, to: Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptics = LocalHapticFeedback.current
     val currentIndex by rememberUpdatedState(index)
     val currentCount by rememberUpdatedState(itemCount)
     val currentOnMove by rememberUpdatedState(onMove)
@@ -123,7 +134,10 @@ fun QueueDragHandle(
             .size(36.dp)
             .pointerInput(Unit) {
                 detectDragGestures(
-                    onDragStart = { accumulatedDrag = 0f },
+                    onDragStart = {
+                        accumulatedDrag = 0f
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    },
                     onDragEnd = { accumulatedDrag = 0f },
                     onDragCancel = { accumulatedDrag = 0f },
                     onDrag = { change, dragAmount ->
@@ -132,9 +146,11 @@ fun QueueDragHandle(
                         val threshold = rowHeightPx.coerceAtLeast(48f)
                         if (accumulatedDrag >= threshold && currentIndex < currentCount - 1) {
                             accumulatedDrag -= threshold
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             currentOnMove(currentIndex, currentIndex + 1)
                         } else if (accumulatedDrag <= -threshold && currentIndex > 0) {
                             accumulatedDrag += threshold
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             currentOnMove(currentIndex, currentIndex - 1)
                         }
                     }

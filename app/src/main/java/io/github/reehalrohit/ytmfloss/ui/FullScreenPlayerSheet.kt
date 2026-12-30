@@ -86,7 +86,8 @@ internal fun PlayerLowerSheet(
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             // Drag / tap handle to expand or collapse lower sheet
-            Box(
+    val sheetDensity = androidx.compose.ui.platform.LocalDensity.current.density
+    Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(
@@ -97,16 +98,29 @@ internal fun PlayerLowerSheet(
                             onToggleExpanded()
                         }
                     )
-                    .pointerInput(isExpanded) {
+                    .pointerInput(isExpanded, sheetDensity) {
+                        val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
                         detectVerticalDragGestures(
-                            onDragStart = { sheetDragY = 0f },
+                            onDragStart = {
+                                sheetDragY = 0f
+                                tracker.resetTracking()
+                            },
                             onDragCancel = { sheetDragY = 0f },
-                            onVerticalDrag = { _, dragAmount -> sheetDragY += dragAmount },
+                            onVerticalDrag = { change, dragAmount ->
+                                change.consume()
+                                tracker.addPosition(change.uptimeMillis, change.position)
+                                sheetDragY += dragAmount
+                            },
                             onDragEnd = {
-                                if (!isExpanded && sheetDragY < -48f) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onToggleExpanded()
-                                } else if (isExpanded && sheetDragY > 48f) {
+                                val velY = runCatching { tracker.calculateVelocity().y }.getOrDefault(0f)
+                                val dir = GestureMath.resolveSwipeDirection(
+                                    deltaPx = sheetDragY,
+                                    velocityPxPerSec = velY,
+                                    density = sheetDensity,
+                                    distanceThresholdDp = GestureMath.SHEET_TOGGLE_DISTANCE_DP,
+                                    flickDistanceDp = GestureMath.SHEET_TOGGLE_FLICK_DISTANCE_DP
+                                )
+                                if ((!isExpanded && dir == -1) || (isExpanded && dir == 1)) {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onToggleExpanded()
                                 }
@@ -126,7 +140,7 @@ internal fun PlayerLowerSheet(
                             .width(38.dp)
                             .height(4.dp)
                             .clip(RoundedCornerShape(2.dp))
-                            .background(if (isExpanded) accentColor.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.28f))
+                            .background(if (isExpanded) accentColor.copy(alpha = 0.72f) else YtmHairlineStrong)
                     )
                     Icon(
                         imageVector = if (isExpanded) Icons.Rounded.KeyboardArrowDown else Icons.Rounded.KeyboardArrowUp,
@@ -141,16 +155,32 @@ internal fun PlayerLowerSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .pointerInput(selectedSection) {
+                    .pointerInput(selectedSection, sheetDensity) {
+                        val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
                         detectHorizontalDragGestures(
-                            onDragStart = { tabDragX = 0f },
+                            onDragStart = {
+                                tabDragX = 0f
+                                tracker.resetTracking()
+                            },
                             onDragCancel = { tabDragX = 0f },
-                            onHorizontalDrag = { _, dragAmount -> tabDragX += dragAmount },
+                            onHorizontalDrag = { change, dragAmount ->
+                                change.consume()
+                                tracker.addPosition(change.uptimeMillis, change.position)
+                                tabDragX += dragAmount
+                            },
                             onDragEnd = {
-                                if (tabDragX < -70f && selectedSection < 2) {
+                                val velX = runCatching { tracker.calculateVelocity().x }.getOrDefault(0f)
+                                val dir = GestureMath.resolveSwipeDirection(
+                                    deltaPx = tabDragX,
+                                    velocityPxPerSec = velX,
+                                    density = sheetDensity,
+                                    distanceThresholdDp = GestureMath.TAB_SWIPE_DISTANCE_DP,
+                                    flickDistanceDp = GestureMath.TAB_SWIPE_FLICK_DISTANCE_DP
+                                )
+                                if (dir == -1 && selectedSection < 2) {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onSelectSection(selectedSection + 1)
-                                } else if (tabDragX > 70f && selectedSection > 0) {
+                                } else if (dir == 1 && selectedSection > 0) {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onSelectSection(selectedSection - 1)
                                 }

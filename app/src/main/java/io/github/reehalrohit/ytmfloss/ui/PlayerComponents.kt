@@ -225,16 +225,18 @@ internal fun ArtworkBox(
     model: String?,
     contentDescription: String?,
     modifier: Modifier = Modifier,
-    placeholderBg: Color = YtmSurfaceElevated
+    placeholderBg: Color = YtmSurfaceElevated,
+    targetSizePx: Int = 0
 ) {
     val context = LocalContext.current
-    val request = remember(context, model) {
+    val request = remember(context, model, targetSizePx) {
         model?.takeIf { it.isNotBlank() }?.let { url ->
             ImageRequest.Builder(context)
                 .data(url)
+                .apply { if (targetSizePx > 0) size(targetSizePx) }
                 .allowRgb565(true)
                 .precision(Precision.INEXACT)
-                .crossfade(120)
+                .crossfade(90)
                 .build()
         }
     }
@@ -277,9 +279,11 @@ fun TrackListRow(
         onPlayNext = onPlayNext,
         onAddToQueue = onAddToQueue
     ) {
-        val currentRowBg = remember(YtmAccent) {
-            Brush.horizontalGradient(listOf(YtmAccent.copy(alpha = 0.12f), Color.Transparent))
-        }
+        val currentRowBg = if (isCurrent) {
+            remember(YtmAccent) {
+                Brush.horizontalGradient(listOf(YtmAccent.copy(alpha = 0.12f), Color.Transparent))
+            }
+        } else null
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -289,7 +293,7 @@ fun TrackListRow(
                     if (isCurrent) YtmAccent.copy(alpha = 0.14f) else YtmBg
                 )
                 .then(
-                    if (isCurrent) Modifier.background(currentRowBg) else Modifier
+                    if (currentRowBg != null) Modifier.background(currentRowBg) else Modifier
                 )
                 .clickable(role = Role.Button, onClick = onClick)
                 .padding(start = 10.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
@@ -303,6 +307,7 @@ fun TrackListRow(
             ArtworkBox(
                 model = track.thumbnailUrl,
                 contentDescription = track.title,
+                targetSizePx = 160,
                 modifier = Modifier.fillMaxSize()
             )
             if (isCurrent) {
@@ -415,7 +420,22 @@ fun MiniPlayerBar(
     onPrevious: () -> Unit,
     onNext: () -> Unit
 ) {
+    val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current.density
+    val currentOnNext by rememberUpdatedState(onNext)
+    val currentOnPrevious by rememberUpdatedState(onPrevious)
+    val currentOnClick by rememberUpdatedState(onClick)
     var swipeDelta by remember { mutableFloatStateOf(0f) }
+    var verticalDelta by remember { mutableFloatStateOf(0f) }
+    var crossedSkipThreshold by remember { mutableStateOf(false) }
+    val animatedSwipeX by animateFloatAsState(
+        targetValue = if (swipeDelta == 0f) 0f else GestureMath.rubberBandOffset(swipeDelta, 120f * density),
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioNoBouncy),
+        label = "miniSwipeX"
+    )
+    val miniGradient = remember(accentColor) {
+        Brush.horizontalGradient(listOf(accentColor.copy(alpha = 0.16f), Color.Transparent))
+    }
 
     Surface(
         color = YtmSurfaceElevated.copy(alpha = 0.96f),
@@ -429,17 +449,68 @@ fun MiniPlayerBar(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 10.dp, vertical = 6.dp)
-            .pointerInput(onNext, onPrevious) {
+            .graphicsLayer {
+                translationX = animatedSwipeX
+                alpha = (1f - kotlin.math.abs(animatedSwipeX) / (260f * density)).coerceIn(0.72f, 1f)
+            }
+            .pointerInput(density) {
+                val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
                 detectHorizontalDragGestures(
-                    onDragStart = { swipeDelta = 0f },
-                    onDragCancel = { swipeDelta = 0f },
-                    onHorizontalDrag = { _, dragAmount -> swipeDelta += dragAmount },
+                    onDragStart = {
+                        swipeDelta = 0f
+                        crossedSkipThreshold = false
+                        tracker.resetTracking()
+                    },
+                    onDragCancel = {
+                        swipeDelta = 0f
+                        crossedSkipThreshold = false
+                    },
+                    onHorizontalDrag = { change, dragAmount ->
+                        change.consume()
+                        tracker.addPosition(change.uptimeMillis, change.position)
+                        swipeDelta += dragAmount
+                        val thresholdPx = GestureMath.MINI_SKIP_DISTANCE_DP * density
+                        val nowCrossed = kotlin.math.abs(swipeDelta) >= thresholdPx
+                        if (nowCrossed && !crossedSkipThreshold) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        crossedSkipThreshold = nowCrossed
+                    },
                     onDragEnd = {
-                        when {
-                            swipeDelta < -90f -> onNext()
-                            swipeDelta > 90f -> onPrevious()
+                        val velX = runCatching { tracker.calculateVelocity().x }.getOrDefault(0f)
+                        val dir = GestureMath.resolveSwipeDirection(
+                            deltaPx = swipeDelta,
+                            velocityPxPerSec = velX,
+                            density = density,
+                            distanceThresholdDp = GestureMath.MINI_SKIP_DISTANCE_DP,
+                            flickDistanceDp = GestureMath.MINI_SKIP_FLICK_DISTANCE_DP
+                        )
+                        when (dir) {
+                            -1 -> {
+                                if (!crossedSkipThreshold) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                currentOnNext()
+                            }
+                            1 -> {
+                                if (!crossedSkipThreshold) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                currentOnPrevious()
+                            }
                         }
                         swipeDelta = 0f
+                        crossedSkipThreshold = false
+                    }
+                )
+            }
+            .pointerInput(density) {
+                detectVerticalDragGestures(
+                    onDragStart = { verticalDelta = 0f },
+                    onDragCancel = { verticalDelta = 0f },
+                    onVerticalDrag = { _, dragAmount -> verticalDelta += dragAmount },
+                    onDragEnd = {
+                        if (verticalDelta <= -GestureMath.MINI_EXPAND_DISTANCE_DP * density) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            currentOnClick()
+                        }
+                        verticalDelta = 0f
                     }
                 )
             }
@@ -448,14 +519,7 @@ fun MiniPlayerBar(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(
-                            accentColor.copy(alpha = 0.16f),
-                            Color.Transparent
-                        )
-                    )
-                )
+                .background(miniGradient)
         ) {
             Row(
                 modifier = Modifier
@@ -467,6 +531,7 @@ fun MiniPlayerBar(
                     model = track.thumbnailUrl,
                     contentDescription = track.title,
                     placeholderBg = YtmSurface,
+                    targetSizePx = 144,
                     modifier = Modifier
                         .size(48.dp)
                         .clip(RoundedCornerShape(12.dp))

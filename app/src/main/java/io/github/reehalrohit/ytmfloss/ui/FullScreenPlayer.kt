@@ -266,18 +266,34 @@ fun FullScreenPlayer(
             )
 
             Column(modifier = Modifier.fillMaxSize()) {
+                val gestureDensity = androidx.compose.ui.platform.LocalDensity.current.density
                 // Unified Compact Top Bar (swipe down to collapse)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .pointerInput(Unit) {
+                        .pointerInput(gestureDensity) {
+                            val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
                             detectVerticalDragGestures(
+                                onDragStart = { tracker.resetTracking() },
                                 onDragEnd = {
-                                    if (dragOffsetY > 170f) vm.collapsePlayer()
+                                    val velY = runCatching { tracker.calculateVelocity().y }.getOrDefault(0f)
+                                    val dir = GestureMath.resolveSwipeDirection(
+                                        deltaPx = dragOffsetY,
+                                        velocityPxPerSec = velY,
+                                        density = gestureDensity,
+                                        distanceThresholdDp = GestureMath.DISMISS_DISTANCE_DP,
+                                        flickDistanceDp = GestureMath.DISMISS_FLICK_DISTANCE_DP
+                                    )
+                                    if (dir == 1) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        vm.collapsePlayer()
+                                    }
                                     dragOffsetY = 0f
                                 },
                                 onDragCancel = { dragOffsetY = 0f },
-                                onVerticalDrag = { _, dragAmount ->
+                                onVerticalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    tracker.addPosition(change.uptimeMillis, change.position)
                                     dragOffsetY = (dragOffsetY + dragAmount).coerceAtLeast(0f)
                                 }
                             )
@@ -492,34 +508,77 @@ fun FullScreenPlayer(
                                         }
                                     )
                                 }
-                                .pointerInput(state.queue.size) {
+                                .pointerInput(gestureDensity) {
+                                    val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+                                    var crossedSkip = false
                                     detectHorizontalDragGestures(
-                                        onDragStart = { artDragX = 0f },
-                                        onDragCancel = { artDragX = 0f },
-                                        onHorizontalDrag = { _, dragAmount -> artDragX += dragAmount },
+                                        onDragStart = {
+                                            artDragX = 0f
+                                            crossedSkip = false
+                                            tracker.resetTracking()
+                                        },
+                                        onDragCancel = {
+                                            artDragX = 0f
+                                            crossedSkip = false
+                                        },
+                                        onHorizontalDrag = { change, dragAmount ->
+                                            change.consume()
+                                            tracker.addPosition(change.uptimeMillis, change.position)
+                                            artDragX += dragAmount
+                                            val thresholdPx = GestureMath.ART_SKIP_DISTANCE_DP * gestureDensity
+                                            val nowCrossed = abs(artDragX) >= thresholdPx
+                                            if (nowCrossed && !crossedSkip) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            }
+                                            crossedSkip = nowCrossed
+                                        },
                                         onDragEnd = {
-                                            when {
-                                                artDragX < -105f -> {
-                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            val velX = runCatching { tracker.calculateVelocity().x }.getOrDefault(0f)
+                                            val dir = GestureMath.resolveSwipeDirection(
+                                                deltaPx = artDragX,
+                                                velocityPxPerSec = velX,
+                                                density = gestureDensity,
+                                                distanceThresholdDp = GestureMath.ART_SKIP_DISTANCE_DP,
+                                                flickDistanceDp = GestureMath.ART_SKIP_FLICK_DISTANCE_DP
+                                            )
+                                            when (dir) {
+                                                -1 -> {
+                                                    if (!crossedSkip) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                     vm.playNext()
                                                 }
-                                                artDragX > 105f -> {
-                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                1 -> {
+                                                    if (!crossedSkip) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                     vm.playPrevious()
                                                 }
                                             }
                                             artDragX = 0f
+                                            crossedSkip = false
                                         }
                                     )
                                 }
-                                .pointerInput(Unit) {
+                                .pointerInput(gestureDensity) {
+                                    val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
                                     detectVerticalDragGestures(
+                                        onDragStart = { tracker.resetTracking() },
                                         onDragEnd = {
-                                            if (dragOffsetY > 170f) vm.collapsePlayer()
+                                            val velY = runCatching { tracker.calculateVelocity().y }.getOrDefault(0f)
+                                            val dir = GestureMath.resolveSwipeDirection(
+                                                deltaPx = dragOffsetY,
+                                                velocityPxPerSec = velY,
+                                                density = gestureDensity,
+                                                distanceThresholdDp = GestureMath.DISMISS_DISTANCE_DP,
+                                                flickDistanceDp = GestureMath.DISMISS_FLICK_DISTANCE_DP
+                                            )
+                                            if (dir == 1) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                vm.collapsePlayer()
+                                            }
                                             dragOffsetY = 0f
                                         },
                                         onDragCancel = { dragOffsetY = 0f },
-                                        onVerticalDrag = { _, dragAmount ->
+                                        onVerticalDrag = { change, dragAmount ->
+                                            change.consume()
+                                            tracker.addPosition(change.uptimeMillis, change.position)
                                             if (dragAmount > 0f || dragOffsetY > 0f) {
                                                 dragOffsetY = (dragOffsetY + dragAmount).coerceAtLeast(0f)
                                             }
@@ -527,9 +586,10 @@ fun FullScreenPlayer(
                                     )
                                 }
                                 .graphicsLayer {
-                                    translationX = animatedArtX * 0.55f
-                                    rotationZ = if (showVideoSurface) 0f else (animatedArtX / 220f) * 5.0f
-                                    alpha = (1f - (abs(animatedArtX) / 420f)).coerceIn(0.62f, 1f)
+                                    val dampedX = GestureMath.rubberBandOffset(animatedArtX, 160f * gestureDensity)
+                                    translationX = dampedX * 0.65f
+                                    rotationZ = if (showVideoSurface) 0f else (dampedX / (160f * gestureDensity)) * 5.5f
+                                    alpha = (1f - (abs(dampedX) / (340f * gestureDensity))).coerceIn(0.62f, 1f)
                                     val scale = if (showVideoSurface || state.isPlaying) 1f else 0.95f
                                     scaleX = scale
                                     scaleY = scale

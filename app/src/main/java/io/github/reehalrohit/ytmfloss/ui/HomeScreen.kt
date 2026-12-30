@@ -239,7 +239,7 @@ fun HomeScreen(
                         )
                     }
                 } else {
-                    items(state.moodTracks, key = { "mood_${it.url}" }) { track ->
+                    items(state.moodTracks, key = { "mood_${it.url}" }, contentType = { "track_row" }) { track ->
                         TrackListRow(
                             track = track,
                             isCurrent = state.currentTrack?.url == track.url,

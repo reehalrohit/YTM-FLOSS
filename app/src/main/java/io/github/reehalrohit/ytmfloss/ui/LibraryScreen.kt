@@ -389,7 +389,7 @@ fun LibraryScreen(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(bottom = 24.dp)
                         ) {
-                            items(filteredLocal, key = { "loc_${it.url}" }) { track ->
+                            items(filteredLocal, key = { "loc_${it.url}" }, contentType = { "track_row" }) { track ->
                                 TrackListRow(
                                     track = track,
                                     isCurrent = state.currentTrack?.url == track.url,
@@ -605,7 +605,7 @@ fun LibraryScreen(
                                     }
                                 }
                             }
-                            items(filteredDownloads, key = { "dl_${it.url}" }) { entity ->
+                            items(filteredDownloads, key = { "dl_${it.url}" }, contentType = { "download_row" }) { entity ->
                                 val track = entity.toTrackItem()
                                 val isCurrent = state.currentTrack?.url == track.url
                                 Row(
@@ -698,7 +698,7 @@ fun LibraryScreen(
                                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                                     )
                                 }
-                                items(smartPlaylists, key = { it.id }) { sp ->
+                                items(smartPlaylists, key = { it.id }, contentType = { "smart_playlist_card" }) { sp ->
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -733,7 +733,7 @@ fun LibraryScreen(
                                         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp)
                                     )
                                 }
-                                items(state.playlists, key = { "pl_${it.id}" }) { pl ->
+                                items(state.playlists, key = { "pl_${it.id}" }, contentType = { "playlist_row" }) { pl ->
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
