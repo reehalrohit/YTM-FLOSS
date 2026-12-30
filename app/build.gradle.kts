@@ -100,8 +100,8 @@ dependencies {
 
     implementation("androidx.core:core-ktx:1.17.0")
 
-    // NewPipeExtractor & OkHttp (v0.27.2 requires Kotlin 2.5.0 metadata)
-    implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.1")
+    // NewPipeExtractor & OkHttp
+    implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.2")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     // Media3 (ExoPlayer + Background Service + OkHttp pooling)

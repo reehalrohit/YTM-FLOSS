@@ -3102,7 +3102,7 @@ private fun AboutView(surfaceColor: Color, accentColor: Color, onOpenChangelog: 
         item {
             SettingsCard("Open-Source Credits", surfaceColor) {
                 Text(
-                    "Powered by Compose for Desktop, Kotlin, NewPipeExtractor (v0.27.1), OkHttp, JavaFX Media, LRCLIB, SimpMusic, KuGou, Lyrics.ovh, and SponsorBlock.",
+                    "Powered by Compose for Desktop, Kotlin, NewPipeExtractor (v0.27.2), OkHttp, JavaFX Media, LRCLIB, SimpMusic, KuGou, Lyrics.ovh, and SponsorBlock.",
                     color = TextSecondary,
                     fontSize = 12.sp
                 )

@@ -42,7 +42,7 @@ sealed interface InnerTubePlayerOutcome {
 /**
  * Fallback InnerTube resolver & client-header aligner for YouTube / googlevideo.com streams.
  *
- * Addresses two real-world 2026 failure modes in NewPipeExtractor v0.27.1 (VISIONOS/WEB):
+ * Addresses two real-world 2026 failure modes in NewPipeExtractor v0.27.2 (VISIONOS/WEB):
  * 1. UNPLAYABLE / redirected YouTube Music video IDs.
  * 2. HTTP 403 Forbidden caused by sending a desktop Firefox User-Agent to VISIONOS/ANDROID/IOS
  *    googlevideo.com URLs, or by missing `params=2AMB` / `cpn` playback parameters.
