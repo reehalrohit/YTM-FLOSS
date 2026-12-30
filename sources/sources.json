@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "updatedAt": "2026-12-29T10:26:20Z",
-  "newPipeExtractorVersion": "v0.27.1",
+  "newPipeExtractorVersion": "v0.27.2",
   "pipedInstances": [
     "https://api.piped.private.coffee",
     "https://pipedapi.kavin.rocks",
