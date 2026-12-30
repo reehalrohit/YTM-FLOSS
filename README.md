@@ -8,7 +8,9 @@
 [![Android](https://img.shields.io/badge/Android-7.0%2B%20(v1.9.18)-3DDC84?logo=android&logoColor=white)](https://github.com/reehalrohit/YTM-FLOSS/releases/tag/v1.9.18)
 [![Desktop](https://img.shields.io/badge/Desktop-Windows%20%7C%20Linux%20%7C%20macOS%20(v1.9.16)-0078D4?logo=windows&logoColor=white)](https://github.com/reehalrohit/YTM-FLOSS/releases)
 [![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20%26%20Compose%20for%20Desktop-7F52FF?logo=kotlin&logoColor=white)](#tech-stack)
-[![Latest Release](https://img.shields.io/github/v/release/reehalrohit/YTM-FLOSS?label=Release)](https://github.com/reehalrohit/YTM-FLOSS/releases)
+[![Latest Release](https://img.shields.io/github/v/release/reehalrohit/YTM-FLOSS?label=Release)](https://github.com/reehalrohit/YTM-FLOSS/releases/latest)
+[![Total Downloads](https://img.shields.io/github/downloads/reehalrohit/YTM-FLOSS/total?label=Downloads&color=brightgreen)](https://github.com/reehalrohit/YTM-FLOSS/releases)
+[![Latest Downloads](https://img.shields.io/github/downloads/reehalrohit/YTM-FLOSS/latest/total?label=Latest%20Downloads&color=blue)](https://github.com/reehalrohit/YTM-FLOSS/releases/latest)
 
 </div>
 
@@ -72,15 +74,15 @@
 ## Installation
 
 ### Android (7.0+ / API 24+)
-1. Open the [**Releases**](https://github.com/reehalrohit/YTM-FLOSS/releases) page.
+1. Open the [**Latest Release**](https://github.com/reehalrohit/YTM-FLOSS/releases/latest) page.
 2. Download the latest signed `ytm-floss-v*.apk` file.
 3. Allow **Install from unknown sources** if prompted, then install.
 
 ### Desktop (PC — Windows, Linux & macOS)
-Download the matching package from [**Releases**](https://github.com/reehalrohit/YTM-FLOSS/releases):
-- **Windows:** `ytm-floss-windows-setup.exe` / `.msi`, or `ytm-floss-windows-portable.zip`
-- **Linux:** `ytm-floss-linux-amd64.deb` (Debian/Ubuntu) or `ytm-floss-linux-portable.jar`
-- **macOS (Apple Silicon):** `ytm-floss-macos-arm64.dmg` *(currently not attached to `v1.9.18` due to hosted macOS runner timeouts; the latest release with the macOS DMG is [`v1.9.14`](https://github.com/reehalrohit/YTM-FLOSS/releases/tag/v1.9.14))*
+Download the matching package directly:
+- **Windows:** [Setup `.exe`](https://github.com/reehalrohit/YTM-FLOSS/releases/latest/download/ytm-floss-windows-setup.exe) · [Installer `.msi`](https://github.com/reehalrohit/YTM-FLOSS/releases/latest/download/ytm-floss-windows-setup.msi) · [Portable `.zip`](https://github.com/reehalrohit/YTM-FLOSS/releases/latest/download/ytm-floss-windows-portable.zip)
+- **Linux:** [Debian/Ubuntu `.deb`](https://github.com/reehalrohit/YTM-FLOSS/releases/latest/download/ytm-floss-linux-amd64.deb) · [Portable `.jar`](https://github.com/reehalrohit/YTM-FLOSS/releases/latest/download/ytm-floss-linux-portable.jar)
+- **macOS (Apple Silicon):** [`.dmg` (`v1.9.14`)](https://github.com/reehalrohit/YTM-FLOSS/releases/tag/v1.9.14) *(currently not attached to `v1.9.18` due to hosted macOS runner timeouts)*
 
 > Community updates: [t.me/modzone01](https://t.me/modzone01)
 
