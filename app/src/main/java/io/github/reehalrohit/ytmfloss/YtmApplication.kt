@@ -27,6 +27,8 @@ class YtmApplication : Application(), ImageLoaderFactory {
     }
 
     override fun newImageLoader(): ImageLoader {
+        val am = getSystemService(android.app.ActivityManager::class.java)
+        val isLowRam = am?.isLowRamDevice == true
         return ImageLoader.Builder(this)
             .okHttpClient { OkHttpDownloader.getInstance().sharedClient }
             .components {
@@ -34,20 +36,28 @@ class YtmApplication : Application(), ImageLoaderFactory {
             }
             .memoryCache {
                 MemoryCache.Builder(this)
-                    .maxSizePercent(0.20)
+                    .maxSizePercent(if (isLowRam) 0.14 else 0.22)
                     .build()
             }
             .diskCache {
                 DiskCache.Builder()
                     .directory(File(cacheDir, "image_cache"))
-                    .maxSizeBytes(64L * 1024L * 1024L) // 64 MB
+                    .maxSizeBytes(if (isLowRam) 32L * 1024L * 1024L else 64L * 1024L * 1024L)
                     .build()
             }
             // Opaque album art decodes identically in RGB_565 using half the RAM
             .allowRgb565(true)
             // YouTube thumbnail URLs are content-addressed; skip redundant revalidation round-trips
             .respectCacheHeaders(false)
-            .crossfade(120)
+            .bitmapFactoryMaxParallelism(if (isLowRam) 2 else 4)
+            .crossfade(90)
             .build()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_BACKGROUND) {
+            runCatching { coil.Coil.imageLoader(this).memoryCache?.clear() }
+        }
     }
 }
