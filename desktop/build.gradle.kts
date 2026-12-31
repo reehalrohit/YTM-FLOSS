@@ -43,7 +43,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2")
 
     // Core extraction & networking (shared versions with Android :app)
-    implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.2")
+    implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.3")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.json:json:20240303")
 

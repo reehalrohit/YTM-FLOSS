@@ -16,8 +16,14 @@ object ChangelogData {
 
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
-            versionLabel = "v1.9.19",
+            versionLabel = "v1.9.20",
             tagLabel = "Latest",
+            changes = listOf(
+                "Updated NewPipeExtractor to v0.27.3 for improved YouTube Music playback reliability."
+            )
+        ),
+        ChangelogRelease(
+            versionLabel = "v1.9.19",
             changes = listOf(
                 "Smooth density-independent gestures: upgraded MiniPlayerBar, FullScreenPlayer, and FullScreenPlayerSheet with dp-based thresholds, VelocityTracker flick detection, elastic rubber-band damping, and tactile haptic ticks.",
                 "Added swipe-up-to-expand and live GPU-accelerated horizontal slide feedback on the Mini Player bar.",

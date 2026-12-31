@@ -39,8 +39,8 @@ android {
             ?: "io.github.reehalrohit.ytmfloss"
         minSdk = 24
         targetSdk = 36
-        versionCode = 33
-        versionName = "1.9.19"
+        versionCode = 34
+        versionName = "1.9.20"
     }
 
     signingConfigs {
@@ -101,7 +101,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.17.0")
 
     // NewPipeExtractor & OkHttp
-    implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.2")
+    implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.3")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     // Media3 (ExoPlayer + Background Service + OkHttp pooling)

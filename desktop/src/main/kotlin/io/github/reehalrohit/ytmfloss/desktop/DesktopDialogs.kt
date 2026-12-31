@@ -775,6 +775,9 @@ fun DesktopChangelogDialog(
     onDismiss: () -> Unit
 ) {
     val notes = listOf(
+        "Desktop v1.9.20" to listOf(
+            "Automated source update aligned with YTM Floss v1.9.20."
+        ),
         "Desktop v1.9.16" to listOf(
             "Redesigned Settings Theme Studio with category filters, mini Desktop preview swatch cards, 6 new themes (Midnight Ocean, Emerald Forest, Nord Slate, Sunset Amber, Cyber Cyan, Royal Gold), and Custom Accent hex picker.",
             "AMOLED True Black now works as an overlay on top of any theme preset while preserving your accent color, and fixed hardcoded crimson fallback in idle state and share cards.",
