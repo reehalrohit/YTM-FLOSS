@@ -125,7 +125,7 @@ cd YTM-FLOSS
 - `.github/workflows/release.yml` — signed Android APK release on `v*` tags
 - `.github/workflows/release-desktop.yml` — PC builds on `v*` / `desktop-v*` tags and PRs touching `desktop/`
 - `.github/workflows/build-apk.yml` — rolling `nightly` pre-release APK on pushes to `main`
-- `.github/workflows/auto-update-sources.yml` — refreshes music source endpoints via `scripts/update-sources.py`
+- `.github/workflows/auto-update-sources.yml` — checks music source endpoints & `NewPipeExtractor` weekly (Mondays at 03:00 UTC / 08:30 IST) via `scripts/update-sources.py` and auto-releases when updated
 
 Run the interactive helper locally (never commit `.jks` files or passwords) to generate a release keystore and upload all 4 GitHub Actions secrets:
 

@@ -6,8 +6,8 @@ on:
     paths:
       - "sources/sources.json"
   schedule:
-    # Check daily at 03:00 UTC (08:30 IST)
-    - cron: "0 3 * * *"
+    # Check weekly every Monday at 03:00 UTC (08:30 IST)
+    - cron: "0 3 * * 1"
   workflow_dispatch:
     inputs:
       force_release:

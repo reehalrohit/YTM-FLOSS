@@ -405,9 +405,14 @@ def apply_version_bump(old_vc: int, old_ver: str, new_vc: int, new_ver: str, bul
         )
     CHANGELOG_KT.write_text(cl_txt, encoding="utf-8")
 
-    # 3. desktop/build.gradle.kts
+    # 3. desktop/build.gradle.kts (use regex so Desktop re-aligns even if Android bumped alone)
     dg_txt = DESKTOP_GRADLE.read_text(encoding="utf-8")
-    dg_txt = dg_txt.replace(f'val desktopVersion = "{old_ver}"', f'val desktopVersion = "{new_ver}"', 1)
+    dg_txt = re.sub(
+        r'val desktopVersion = "[^"]+"',
+        f'val desktopVersion = "{new_ver}"',
+        dg_txt,
+        count=1,
+    )
     DESKTOP_GRADLE.write_text(dg_txt, encoding="utf-8")
 
     # 4. DesktopDialogs.kt
@@ -424,24 +429,25 @@ def apply_version_bump(old_vc: int, old_ver: str, new_vc: int, new_ver: str, bul
 
     # 5. DesktopLinksAndUpdates.kt
     du_txt = DESKTOP_UPDATES_KT.read_text(encoding="utf-8")
-    du_txt = du_txt.replace(
-        f'const val CURRENT_VERSION = "{old_ver}"',
+    du_txt = re.sub(
+        r'const val CURRENT_VERSION = "[^"]+"',
         f'const val CURRENT_VERSION = "{new_ver}"',
-        1,
+        du_txt,
+        count=1,
     )
     DESKTOP_UPDATES_KT.write_text(du_txt, encoding="utf-8")
 
     # 6. DesktopLyricsRepo.kt
     dl_txt = DESKTOP_LYRICS_KT.read_text(encoding="utf-8")
     DESKTOP_LYRICS_KT.write_text(
-        dl_txt.replace(f"YTM-Floss-Desktop/{old_ver}", f"YTM-Floss-Desktop/{new_ver}"),
+        re.sub(r"YTM-Floss-Desktop/\d+\.\d+\.\d+", f"YTM-Floss-Desktop/{new_ver}", dl_txt),
         encoding="utf-8",
     )
 
     # 7. DesktopSponsorBlock.kt
     ds_txt = DESKTOP_SPONSOR_KT.read_text(encoding="utf-8")
     DESKTOP_SPONSOR_KT.write_text(
-        ds_txt.replace(f"YTM-Floss-Desktop/{old_ver}", f"YTM-Floss-Desktop/{new_ver}"),
+        re.sub(r"YTM-Floss-Desktop/\d+\.\d+\.\d+", f"YTM-Floss-Desktop/{new_ver}", ds_txt),
         encoding="utf-8",
     )
 
